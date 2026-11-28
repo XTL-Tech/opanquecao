@@ -89,6 +89,35 @@ const base='http://127.0.0.1:8765';
   assert.equal(await page.locator('#openCart').isVisible(),false);
   assert.deepEqual(mutations,[]);
   assert.deepEqual(errors,[]);
+  // Isolated enrollment UI: authenticated synthetic account, no real email or WhatsApp.
+  let profile={name:'',phone:'',hasCpf:false,termsAccepted:false,phoneVerified:false};
+  await page.route('**/api/customer-account?*',async route=>{
+    const req=route.request(),action=new URL(req.url()).searchParams.get('action');
+    if(action==='config')return route.fulfill({json:{enabled:true,cpfRequired:true,enrollmentEnabled:true,siteKey:'test'}});
+    if(action==='state')return route.fulfill({json:{email:'cliente@example.invalid',profile}});
+    if(action==='addresses')return route.fulfill({json:{addresses:[],next:null}});
+    if(action==='profile_save'){const b=req.postDataJSON();assert.equal(b.birthDate,'1990-02-28');assert.equal(b.termsAccepted,true);assert.equal(b.cpf,'52998224725');profile={name:b.name,phone:b.phone,hasCpf:true,cpfLast2:'25',birthDate:b.birthDate,termsAccepted:true,phoneVerified:false};return route.fulfill({json:{profile}});}
+    if(action==='phone_challenge')return route.fulfill({json:{code:'12345678',expiresMinutes:30}});
+    return route.fulfill({status:400,json:{error:'Unexpected action'}});
+  });
+  await page.goto(base+'/minha-conta.html');
+  await page.locator('#profileForm').waitFor({state:'visible'});
+  await page.locator('input[name=name]').fill('Cliente Fictício');
+  await page.locator('input[name=cpf]').fill('52998224725');
+  await page.locator('input[name=phone]').fill('51999999999');
+  await page.locator('input[name=birthDate]').fill('1990-02-28');
+  await page.locator('input[name=termsAccepted]').check();
+  await page.locator('#profileForm button[type=submit]').click();
+  await page.locator('#phoneCodeRequest').waitFor({state:'visible'});
+  await page.locator('#phoneCodeRequest').click();
+  await page.locator('#phoneSendCode').waitFor({state:'visible'});
+  assert.match(await page.locator('#phoneSendCode').getAttribute('href'),/12345678/);
+  profile.phoneVerified=true;
+  await page.locator('#phoneCheckStatus').click();
+  await page.waitForFunction(()=>document.getElementById('phoneVerificationStatus').textContent.includes('WhatsApp confirmado'));
+  assert.equal(await page.locator('#phoneSendCode').isVisible(),false);
+  assert.equal(await page.locator('#phoneCodeRequest').isVisible(),false);
+  assert.deepEqual(errors,[]);
   await ctx.close();
   console.log('PASS chromium '+viewport.width+': categories, navigation, slider, search, product modal, closed mode, no real requests');
  }
