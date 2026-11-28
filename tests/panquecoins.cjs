@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('node:assert/strict'),p=require('../lib/panquecoins');
+assert.equal(p.rewardCents(10000),500);
+assert.equal(p.rewardCents(999),49);
+assert.equal(p.rewardCents(0),0);
+assert.throws(()=>p.rewardCents(-1));
+assert.equal(p.minimumCents(require('../cardapio.json')),2300);
+assert.equal(p.minimumCents({categorias:[]}),null);
+assert.equal(p.birthDate('2000-02-29'),'2000-02-29');
+for(const x of ['2020-02-30','2099-01-01','1899-01-01','',null])assert.throws(()=>p.birthDate(x));
+assert.equal(p.enabled(),false);
+console.log('PASS PanqueCoins: 5% efetivos, centavos, panqueca M de entrada, datas e flag desligada');
