@@ -148,6 +148,7 @@ module.exports=async function handler(req,res){
    if(!lite.allowedRole(actor.role)||!lite.allowedAction(method,act))throw new auth.AuthError('Acesso restrito à administração.',403);
    if(method==='GET'&&act==='delivery_map')return respond(res,200,{points:await lite.deliveryMap()});
    if(method==='GET'&&act==='account_history')return respond(res,200,{orders:await lite.history(req.query?.subject)});
+   if(method==='POST'&&act==='account_verify_phone')return respond(res,200,await require('../lib/panquecoins').verifyPhone(actor,payload(req)));
    if(method==='POST'&&act==='account_search')return respond(res,200,{accounts:await lite.accounts(payload(req).term)});
   }
   if(operations.restricted(actor.role)){
