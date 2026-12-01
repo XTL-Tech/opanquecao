@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>Central QR | O Panquecão</title>
+  <link rel="icon" href="/favicons/oficial/favicon-32x32.png">
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&family=Open+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/gourmet.css">
+  <link rel="stylesheet" href="/qr/qr.css">
+</head>
+<body>
+  <header class="gourmet-header">
+    <div class="local-strip"><span>📍 NOVA HARTZ · RS</span><span>Da nossa cozinha para sua família</span></div>
+    <div class="container gourmet-header-inner">
+      <h1 class="restaurant-logo"><a href="/" data-main><img src="/img/logo-disk-panquecao.webp" alt="Disk Panquecão" width="62" height="68"><span class="brand-caption"><strong>O PANQUECÃO</strong><small>MAIS QUE UMA PANQUECA, É O PANQUECÃO</small></span></a></h1>
+      <a class="qr-home" href="/" data-main>Site oficial</a>
+    </div>
+  </header>
+  <main class="qr-shell">
+    <section class="qr-hero">
+      <img src="/img/cardapio/c02-p15.webp" alt="Imagem ilustrativa da especialidade Panquetudo" width="560" height="420">
+      <div class="qr-hero-copy"><span class="qr-kicker">O SABOR QUE NOS UNE</span><h2>Tem sempre lugar para mais um.</h2><p>Com a família, com os amigos ou só para matar a fome.</p></div>
+    </section>
+    <section class="qr-links" aria-label="Atalhos do Panquecão">
+      <a class="qr-action qr-primary" href="/#cardapio" data-main><span aria-hidden="true">🍽️</span><div><strong>Ver cardápio e fazer pedido</strong><small>Escolha seu sabor, delivery ou retirada</small></div></a>
+      <a class="qr-action" href="/local" data-main><span aria-hidden="true">🪑</span><div><strong>Pedir na mesa</strong><small>Já está no Panquecão? Escolha aqui.</small></div></a>
+      <button class="qr-action qr-invite" id="invite" type="button"><span aria-hidden="true">♡</span><div><strong>Chame um amigo pra comer no Panquecão!</strong><small>Compartilhe um convite especial</small></div></button>
+      <a class="qr-action" href="/#como-chegar" data-main><span aria-hidden="true">📍</span><div><strong>Como chegar</strong><small>Localização e rota</small></div></a>
+      <a class="qr-action" href="https://www.google.com/maps/search/?api=1&amp;query=O%20PANQUEC%C3%83O%20DISKPANQUEC%C3%83O%20Nova%20Hartz%20RS" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">★</span><div><strong>Avaliar no Google</strong><small>Encontre nosso perfil e deixe sua avaliação</small></div></a>
+      <a class="qr-action" href="https://www.instagram.com/diskpanquecao/" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">◎</span><div><strong>Instagram</strong><small>Acompanhe nossas novidades</small></div></a>
+      <a class="qr-action" href="https://wa.me/5551997383849" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">💬</span><div><strong>WhatsApp</strong><small>Converse com nossa equipe</small></div></a>
+      <a class="qr-action" href="/minha-conta.html" data-main><span aria-hidden="true">♙</span><div><strong>Minha conta</strong><small>Seja de casa</small></div></a>
+    </section>
+    <p class="qr-footer">O sabor da família. O carinho de quem é daqui.<br>Uma experiência XTL Food</p>
+  </main>
+  <dialog id="inviteDialog" aria-labelledby="inviteTitle"><span class="qr-kicker">COMPARTILHE BONS MOMENTOS</span><h2 id="inviteTitle">Bora comer no Panquecão?</h2><p>Escolha quem você quer chamar para comer com você.</p><p class="qr-message" id="inviteText"></p><a id="shareWhatsApp" class="qr-action qr-primary" target="_blank" rel="noopener noreferrer">Compartilhar pelo WhatsApp</a><button id="copyInvite" class="qr-action" type="button">Copiar convite</button><button id="closeInvite" class="qr-close" type="button">Voltar</button><p id="inviteStatus" role="status"></p></dialog>
+  <script src="/qr/qr.js" defer></script>
+</body>
+</html>
