@@ -36,12 +36,12 @@ body>header.gourmet-header{padding:0!important;background:var(--g-paper)!importa
 .local-strip .xtl-food-top-link:hover{text-decoration:underline}
 .local-strip .xtl-food-top-link:focus-visible{outline:2px solid #a9cfff;outline-offset:2px;border-radius:4px}
 .gourmet-header-inner.container{display:flex;align-items:center;justify-content:space-between;gap:clamp(12px,3vw,36px);max-width:1200px;padding:14px 24px}
-.gourmet-header .restaurant-logo{margin:0;text-align:left;line-height:1.15;flex-shrink:0}
-.gourmet-header .restaurant-logo a{display:flex;align-items:center;gap:12px;text-decoration:none}
-body>header.gourmet-header .restaurant-logo img{width:62px!important;height:68px!important;max-width:none!important;object-fit:contain}
-.gourmet-header .brand-caption{display:grid;color:var(--g-wine)!important;gap:5px}
-.brand-caption strong{font:800 17px/1.1 Montserrat,sans-serif;letter-spacing:-.04em}
-.brand-caption small{font:500 11px/1.1 'Open Sans',sans-serif;color:var(--g-muted)}
+.gourmet-header .restaurant-logo{margin:0;text-align:left;line-height:1.15;letter-spacing:normal;flex-shrink:0;min-width:0}
+.gourmet-header .restaurant-logo a{display:flex;align-items:center;gap:12px;text-decoration:none;min-width:0}
+body>header.gourmet-header .restaurant-logo img{width:84px!important;height:auto!important;max-width:none!important;max-height:none;flex:none;object-fit:contain}
+.gourmet-header .brand-caption{display:grid;color:var(--g-wine)!important;gap:5px;min-width:0;letter-spacing:normal}
+.brand-caption strong{font:800 17px/1.15 Montserrat,sans-serif;letter-spacing:-.02em;overflow-wrap:normal}
+.brand-caption small{font:600 11px/1.4 'Open Sans',sans-serif;color:var(--g-muted);letter-spacing:.015em;word-spacing:normal;overflow-wrap:normal}
 .gourmet-header .site-tabs{display:flex;flex-wrap:nowrap;justify-content:center;align-items:center;gap:4px;padding:0;margin:0;border:0;max-width:none;width:auto}
 .gourmet-header .site-tabs a{display:block;flex:none;white-space:nowrap;min-height:44px;padding:14px 10px;color:var(--g-muted)!important;font-weight:700;font-size:13px;letter-spacing:0}
 .gourmet-header .site-tabs a[aria-current]{color:var(--g-wine)!important;box-shadow:inset 0 -2px var(--g-wine)}
@@ -152,7 +152,8 @@ html.closed-intro:not(.menu-browsing) .premium-cta{color:white}
 
 .local-photo-stack{display:grid;gap:12px;grid-template-columns:1.3fr 1fr;align-items:start;min-width:0}.local-photo{margin:0;min-width:0}.local-photo>a{display:block;background:#dae4d8;border-radius:12px;overflow:hidden}.local-photo img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;color:#394b3f;font-size:13px}.local-photo figcaption{font-size:10px;color:#465849;line-height:1.5;margin-top:6px;overflow-wrap:anywhere}.local-photo figcaption a{color:inherit;text-decoration:underline}.local-photo-city{margin-top:20px}.premium-hero h2{overflow-wrap:anywhere;font-size:clamp(30px,3.9vw,59px)}@media(max-width:700px){.local-photo img{aspect-ratio:4/3}.local-photo-city{margin-top:0}.premium-hero h2{font-size:clamp(28px,7.6vw,43px)}}
 
-.brand-caption small{max-width:180px;line-height:1.35;font-size:10px;white-space:normal}
+.brand-caption small{max-width:215px;white-space:normal}
+@media(max-width:700px){.gourmet-header .restaurant-logo{width:100%}.gourmet-header .restaurant-logo a{gap:clamp(10px,3vw,16px)}body>header.gourmet-header .restaurant-logo img{width:clamp(80px,23vw,100px)!important}.gourmet-header .brand-caption{max-width:215px}.brand-caption strong{font-size:clamp(17px,4.8vw,21px)}.brand-caption small{font-size:clamp(11px,3vw,12px);line-height:1.45}}
 
 /* Nossa história: conteúdo editorial, independente do fluxo de pedidos. */
 .family-story{max-width:1150px;margin:clamp(28px,5vw,64px) auto;padding:clamp(22px,4vw,48px);background:#fffaf2;border:1px solid var(--g-line);border-radius:var(--g-radius);color:var(--g-ink);scroll-margin-top:100px}
