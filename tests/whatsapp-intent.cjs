@@ -111,7 +111,7 @@ const run=async(payload=base,method='POST',host='opanquecao.vercel.app')=>{
     const beforePdfFailure=alerts,docsBeforePdfFailure=documents;
     result=await run({...base,requestId:randomUUID()});
     assert.equal(result.code,202);assert.equal(result.data.pending,true);
-    assert.match(result.data.error,/não foi possível confirmar o cupom/i);
+    assert.match(result.data.error,/confirme pelo WhatsApp antes de tentar novamente/i);
     assert.equal(alerts,beforePdfFailure);
     assert.equal(documents,docsBeforePdfFailure+1);
     documentAvailable=true;

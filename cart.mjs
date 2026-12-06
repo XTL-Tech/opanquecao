@@ -885,7 +885,7 @@ checkoutForm.onsubmit = async event => {
             if((response.status===401||response.status===403)&&fulfillment.type==='delivery'&&deliveryAccountRequired){const e=new Error(data.error||'Confira sua conta.');e.accountRequired=true;throw e;}
             if(response.status===423){const e=new Error('Loja fechada. Volte no próximo expediente.');e.storeClosed=true;throw e;}
             if (!response.ok || data.status !== 'registered' || data.pending) {
-                throw new Error(data.error || 'O registro no bot não pôde ser confirmado.');
+                throw new Error(data.error || 'Não foi possível confirmar seu pré-pedido.');
             }
             registration = {id: data.id, digital:data.digital===true,prepaidPix:data.prepaidPix===true,trackingId,telegramConfirmed:data.telegramConfirmed, test: data.test, signature,deliveryFeeCents:Number.isSafeInteger(data.deliveryFeeCents)?data.deliveryFeeCents:null};
             if(data.tracking===true && !data.test && fulfillment.type==='delivery') rememberDelivery(trackingId);
@@ -899,7 +899,7 @@ checkoutForm.onsubmit = async event => {
             cart.length=0;attempt=null;lastRegistration=null;checkoutForm.reset();setDeliveryMode();orderStatus.textContent='';cartDialog.close();refresh();p.scrollIntoView?.({behavior:'smooth'});return;
         }
         if (registration.test) {
-            orderStatus.textContent = 'TESTE: pré-registro enviado ao bot de homologação. Nenhum WhatsApp foi aberto.';
+            orderStatus.textContent = 'Pré-pedido de teste registrado.';
             return;
         }
         // Não marcar Purchase: o registro no bot não confirma envio no WhatsApp
@@ -920,7 +920,7 @@ checkoutForm.onsubmit = async event => {
             lines, note, name: customer.name, fulfillment, orderRef: registration.id,deliveryFeeCents:registration.deliveryFeeCents??null
         });
         orderStatus.textContent = 'Pré-registro #' + registration.id +
-            ' e cupom térmico enviados ao bot. Abrindo WhatsApp: confira e toque em Enviar.';
+            ' registrado. No WhatsApp, confira a mensagem e toque em Enviar.';
         // Advertising is optional: never block or delay the WhatsApp handoff.
         try { renderPartners(byId('localPartners'),checkoutPartners); } catch { hideCheckoutPartners(); }
         openWhatsApp(whatsappOrderUrl(message));
@@ -936,10 +936,9 @@ checkoutForm.onsubmit = async event => {
             orderStatus.textContent=error?.message||'Não foi possível registrar seu pedido.';
             fallback.hidden=true;return;
         }
-        orderStatus.textContent = (error?.message || 'Não foi possível registrar no bot.') +
-            ' Você ainda pode contatar a loja; esse caminho não gera alerta no bot.';
+        orderStatus.textContent = error?.message || 'Não foi possível registrar seu pré-pedido. Confirme com a loja pelo WhatsApp.';
         fallback.href = directUrl;
-        fallback.textContent = 'Continuar pelo WhatsApp sem registro no bot';
+        fallback.textContent = 'Falar com a loja pelo WhatsApp';
         fallback.hidden = false;
     } finally {
         sending = false;

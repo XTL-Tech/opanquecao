@@ -1009,7 +1009,6 @@ if(location.hostname==='opanquecao.vercel.app'){
 <script src="/gourmet-slider.js" defer></script>
 </head>
 
-<!-- Meta Pixel: consentimento e eventos de marketing centralizados, sem PII. -->
 <script src="/meta-pixel.js" defer></script>
 
     
@@ -1158,7 +1157,6 @@ if(location.hostname==='opanquecao.vercel.app'){
      */
     async function initMenu() {
         try {
-            // Lê sempre a API do catálogo; antes da migração a API redireciona para o JSON original
             const response = await fetch('/api/catalog', { signal: AbortSignal.timeout(12000) });
             if (!response.ok) throw new Error("Não foi possível carregar o cardápio do servidor");
             const data = await response.json();
@@ -1618,9 +1616,9 @@ if(location.hostname==='opanquecao.vercel.app'){
         <div class="cart-total-row"><span>Subtotal dos itens</span><strong id="cartTotal"></strong></div>
         <p class="cart-disclaimer">O subtotal não inclui frete. <strong>Taxas de entrega a partir de R$ 10,00, conforme o bairro. A loja confirma o valor final.</strong> Nenhum pedido é preparado sem confirmação.</p>
     </div>
-    <button type="button" id="startCheckout" class="checkout-next-action" hidden>Continuar para o WhatsApp <span aria-hidden="true">→</span></button>
+    <button type="button" id="startCheckout" class="checkout-next-action" hidden>Continuar pedido <span aria-hidden="true">→</span></button>
     <form id="checkout" class="order-form" hidden>
-        <p class="checkout-assurance"><strong>Quase pronto!</strong> Escolha como receber e informe os dados necessários. A loja confirmará o pedido pelo WhatsApp.</p>
+        <p class="checkout-assurance">Escolha como receber e informe seus dados.</p>
         <section class="checkout-account" aria-label="Minha conta">
     <div><strong id="savedAccountHeading">Seja de casa!</strong><p id="savedAccountPitch">Crie sua conta, salve seus endereços e prepare-se para acumular PanqueCoins quando o programa for liberado. Você também pode pedir sem cadastro.</p></div>
     <div class="checkout-account-actions"><a class="account-join" id="accountJoinLink" href="/minha-conta.html">Entrar ou criar conta →</a><button type="button" id="loadSavedAccount" hidden>Atualizar dados</button><button type="button" id="checkoutAccountLogout" hidden>Sair da conta</button></div>
@@ -1677,7 +1675,7 @@ if(location.hostname==='opanquecao.vercel.app'){
             </div>
             <div class="order-location">
                 <p><strong>📍 Localização (opcional)</strong></p>
-                <p>Você pode enviar o ponto no mapa para facilitar a entrega. O site só acessa o GPS se você autorizar.</p>
+                <p>Compartilhe sua localização para facilitar a entrega. Você pode removê-la antes de continuar.</p>
                 <div class="location-actions">
                     <button type="button" id="captureDeliveryLocation">Enviar minha localização</button>
                     <button type="button" id="removeDeliveryLocation" hidden>Remover localização</button>
@@ -1696,12 +1694,12 @@ if(location.hostname==='opanquecao.vercel.app'){
             <textarea id="orderNote" name="orderNote" maxlength="400" rows="2" placeholder="Ex.: preparar separado..."></textarea>
         </label>
         <div id="orderTurnstile" aria-label="Verificação de segurança" class="turnstile-container"></div>
-        <p class="order-privacy">Ao continuar, o bot recebe um <strong>pré-registro</strong> com itens, contato e dados da entrega (inclusive GPS, se autorizado). A loja confirmará a taxa, o total e o pedido pelo WhatsApp. <a href="/privacidade.html" target="_blank" rel="noopener noreferrer">Privacidade</a>.</p>
-        <button type="submit" id="sendOrder" disabled>Registrar e abrir WhatsApp</button>
+        <p class="order-privacy">Usamos seus dados para atender o pedido. A loja confirma o valor final e o prazo pelo WhatsApp. <a href="/privacidade.html" target="_blank" rel="noopener noreferrer">Privacidade</a>.</p>
+        <button type="submit" id="sendOrder" disabled>Abrir WhatsApp</button>
     </form>
     <p id="orderStatus" role="status" aria-live="polite"></p>
     <a id="whatsappOrderLink" class="cart-whatsapp" hidden target="_blank" rel="noopener noreferrer">Abrir WhatsApp com meu pedido</a>
-    <p class="cart-next">O envio só acontece quando você confirmar no WhatsApp. A loja confirmará a disponibilidade e o prazo pelo aplicativo.</p>
+    <p class="cart-next">No WhatsApp, confira a mensagem e toque em Enviar.</p>
     <section id="localPartners" class="local-partners" aria-labelledby="localPartnersTitle" hidden>
         <div class="partners-heading"><h2 id="localPartnersTitle">Quem nos ajuda a te atender melhor ❤️</h2><span>Publicidade de parceiros</span></div>
         <p class="partners-thanks">Conheça quem está ao nosso lado para oferecer uma experiência cada vez melhor.</p>
@@ -1727,7 +1725,6 @@ if(location.hostname==='opanquecao.vercel.app'){
   <button type="button" id="dismissStoreClosed">Conhecer o cardápio</button>
 </dialog>
 <script type="module" src="store-hours-client.mjs"></script>
-<!-- Pedido direto no WhatsApp: sem Telegram, gateway ou Turnstile. -->
 <script type="module" src="cart.mjs"></script>
 <style>
   .local-partners[hidden] { display:none!important; }

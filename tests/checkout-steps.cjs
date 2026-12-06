@@ -19,7 +19,7 @@ for(const name of ['deliveryCity','deliveryNeighborhood','deliveryStreet','deliv
 }
 assert.match(html, /Tele-entrega a partir de R\$ 10,00/);
 assert.match(html, /não pedimos CPF/);
-assert.match(html, /id="sendOrder" disabled>Registrar e abrir WhatsApp/);
+assert.match(html, /id="sendOrder" disabled>Abrir WhatsApp/);
 assert.match(html, /id="whatsappOrderLink"/);
 assert.match(html, /id="cartFeedbackCart"/);
 assert.match(html, /class="quick-add card-primary-action"/);

@@ -150,7 +150,7 @@ module.exports = async function handler(req, res) {
     } catch {
         console.warn(JSON.stringify({event:'whatsapp_intent',id,status:'pdf_error',preview}));
         return res.status(503).json({
-            error:'Não foi possível gerar o cupom para a loja. Tente novamente ou contate o estabelecimento.'
+            error:'Não foi possível registrar seu pré-pedido. Tente novamente ou fale com a loja.'
         });
     }
     // Backoffice: persistir e reivindicar referência ANTES de emitir o alerta.
@@ -221,8 +221,8 @@ module.exports = async function handler(req, res) {
         return res.status(202).json({
             id, pending: true,
             error: started
-                ? 'O pré-pedido pode ter chegado ao bot, mas não foi possível confirmar o cupom. Não reenvie automaticamente; confirme com a loja pelo WhatsApp.'
-                : 'Não foi possível registrar no bot. Fale com a loja pelo WhatsApp.'
+                ? 'Seu pré-pedido pode ter chegado à loja. Confirme pelo WhatsApp antes de tentar novamente.'
+                : 'Não foi possível registrar seu pré-pedido. Fale com a loja pelo WhatsApp.'
         });
     }
 };
