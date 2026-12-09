@@ -1,0 +1,17 @@
+name: Rust migration core
+on:
+  push:
+    branches: ['migration/rust-core']
+    paths: ['rust/**', 'cardapio.json', '.github/workflows/rust-migration-core.yml']
+  pull_request:
+    paths: ['rust/**', 'cardapio.json', '.github/workflows/rust-migration-core.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable test --manifest-path rust/Cargo.toml
