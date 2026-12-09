@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   isolated-rust-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
       TARGET: https://opanquecao-rust-preview.vercel.app
