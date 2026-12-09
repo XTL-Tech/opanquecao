@@ -1,0 +1,109 @@
+name: XTL Rust Store Gate E2E
+on:
+  push:
+    branches: [qa/rust-store-gate]
+    paths: ['.github/workflows/xtl-rust-store-gate-e2e.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-rust-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      TARGET: https://opanquecao-rust-preview.vercel.app
+    steps:
+      - name: Install isolated browser tooling
+        run: |
+          python3 -m venv /tmp/xtl-qa
+          /tmp/xtl-qa/bin/pip install playwright==1.56.0
+          /tmp/xtl-qa/bin/python -m playwright install --with-deps chromium
+      - name: Wait for authoritative Rust gate and test HTTP and browser
+        shell: bash
+        run: |
+          /tmp/xtl-qa/bin/python - <<'PY'
+          import os,json,time,urllib.request,urllib.error
+          from urllib.parse import urljoin,urlsplit
+          from playwright.sync_api import sync_playwright
+          base=os.environ['TARGET'].rstrip('/')
+          assert urlsplit(base).hostname=='opanquecao-rust-preview.vercel.app'
+          def req(path, payload=None):
+              data=None if payload is None else json.dumps(payload).encode()
+              request=urllib.request.Request(base+path,data=data,headers={'Content-Type':'application/json','Cache-Control':'no-cache'})
+              try:
+                  with urllib.request.urlopen(request,timeout=12) as r:
+                      return r.status,json.loads(r.read())
+              except urllib.error.HTTPError as e:
+                  return e.code,json.loads(e.read())
+          state=None
+          for attempt in range(24):
+              try:
+                  code,state=req('/api/store-status')
+                  print('gate probe',attempt,code,state.get('reason'),state.get('open'),flush=True)
+                  if code==200 and state.get('reason')=='emergency_closed' and state.get('open') is False:
+                      break
+              except Exception as e:
+                  print('gate unavailable',type(e).__name__,flush=True)
+              time.sleep(20)
+          else:
+              raise AssertionError('Rust gate not confirmed on isolated production alias')
+          assert state['open'] is False
+          # Deliberately invalid payloads: cannot create an order even if a gate regresses.
+          code,v=req('/api/checkout',{'action':'__xtl_gate_probe__'})
+          assert v.get('ok') is False and v.get('code')=='STORE_CLOSED',(code,v)
+          code,v=req('/api/demo-orders',{'action':'__xtl_gate_probe__'})
+          assert code==409 and v.get('ok') is False and 'fechada' in str(v.get('error','')).lower(),(code,v)
+          print('PASS server-side closed-store gate')
+          safe_ids={'heroPrev','heroNext','heroPause','dismissStoreClosed','analyticsReject','retryMenu'}
+          protected_ids=['openCart','startCheckout','sendOrder','whatsappOrderLink','cartFeedbackCart','localOrderLink']
+          failures=[]
+          with sync_playwright() as pw:
+              browser=pw.chromium.launch()
+              for name,viewport in [('desktop',{'width':1440,'height':900}),('mobile',{'width':390,'height':844})]:
+                  ctx=browser.new_context(viewport=viewport,service_workers='block')
+                  # No browser POST, external navigation, payment or WhatsApp requests.
+                  def route_guard(route):
+                      u=urlsplit(route.request.url)
+                      if route.request.method not in ('GET','HEAD') or (u.scheme in ('http','https') and u.netloc!=urlsplit(base).netloc):
+                          route.abort()
+                      else:
+                          route.continue_()
+                  ctx.route('**/*',route_guard)
+                  page=ctx.new_page()
+                  errors=[]
+                  page.on('pageerror',lambda e:errors.append(str(e)))
+                  paths={'/','/local','/minha-conta.html','/backoffice/','/xtl-food/'}
+                  page.goto(base+'/',wait_until='domcontentloaded',timeout=30000)
+                  page.wait_for_selector('#xtlStoreStatus',timeout=15000)
+                  for href in page.locator('a[href]').evaluate_all("(els)=>els.map(e=>e.getAttribute('href'))"):
+                      u=urlsplit(urljoin(base+'/',href or ''))
+                      if u.netloc==urlsplit(base).netloc and (u.path.startswith('/categorias/') or u.path.endswith(('.html',))):
+                          paths.add(u.path)
+                  for path in sorted(paths):
+                      errors.clear()
+                      resp=page.goto(base+path,wait_until='domcontentloaded',timeout=30000)
+                      assert resp and resp.status<400,(name,path,resp.status if resp else None)
+                      page.wait_for_timeout(1000)
+                      if path in ('/','/local','/minha-conta.html') or path.startswith('/categorias/'):
+                          page.wait_for_selector('#xtlStoreStatus',timeout=15000)
+                          assert page.locator('html').get_attribute('data-xtl-store-open')=='false',(name,path)
+                          for ident in protected_ids:
+                              for el in page.locator('#'+ident).all():
+                                  assert not el.is_visible(),(name,path,ident,'visible while closed')
+                      controls=page.locator('button, [role=button], input[type=submit], a[href]').evaluate_all("""els=>els.map(e=>({id:e.id||'',text:(e.innerText||e.getAttribute('aria-label')||'').trim().slice(0,100),href:e.getAttribute('href'),visible:!!e.getClientRects().length,disabled:e.disabled===true}))""")
+                      print('CONTROL INVENTORY',name,path,json.dumps(controls,ensure_ascii=False),flush=True)
+                      for ident in safe_ids:
+                          el=page.locator('#'+ident).first
+                          if el.count() and el.is_visible() and el.is_enabled():
+                              try:
+                                  el.click(timeout=3000)
+                                  print('SAFE CLICK',name,path,ident,flush=True)
+                              except Exception as e:
+                                  failures.append((name,path,ident,str(e)[:200]))
+                      if errors:
+                          failures.append((name,path,'pageerror',errors[:10]))
+                  ctx.close()
+              browser.close()
+          assert not failures,failures
+          print('PASS read-only desktop/mobile smoke; inventory is NOT proof of every individual control behavior')
+          PY
