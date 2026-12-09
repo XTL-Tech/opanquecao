@@ -165,7 +165,7 @@ pub fn price_order(catalog: &Value, lines: &[OrderLine]) -> Result<Vec<PricedLin
         if !unique(&free) || !unique(&paid) { return Err(extra_err); }
         if let Some(sizes) = item.get("tamanhos_acai").and_then(Value::as_array) {
             let size = sizes.iter().find(|v| v.get("tamanho").and_then(Value::as_str) == Some(line.option.as_str()));
-            let limit = size.and_then(|v| v.get("obs")?.as_str()?)
+            let limit = size.and_then(|v| v.get("obs")?.as_str())
                 .and_then(|s| s.strip_suffix(" complementos grátis"))
                 .and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
             let tags = item.get("tags").and_then(Value::as_array);
