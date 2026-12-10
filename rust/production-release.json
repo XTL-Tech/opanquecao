@@ -7,14 +7,24 @@
     {
       "name": "catalog",
       "source": "rust/server/src/bin/catalog.rs",
-      "state": "compiled_not_integrated",
-      "evidence": null
+      "state": "verified_read_isolated_not_commercial",
+      "evidence": {
+        "commit": "249d92aa86d121bbf316c6992309ecf2587b0d76",
+        "test_run": "48449267597",
+        "deployment": "dpl_7V3NLeYo9QTvVnztFwHEzxmsPAFt",
+        "integration": "HTTP 200, Neon commercial, restricted read role; commercial UI cutover pending"
+      }
     },
     {
       "name": "store-status",
       "source": "rust/server/src/bin/store-status.rs",
-      "state": "compiled_not_integrated",
-      "evidence": null
+      "state": "verified_read_isolated_not_commercial",
+      "evidence": {
+        "commit": "249d92aa86d121bbf316c6992309ecf2587b0d76",
+        "test_run": "48449267597",
+        "deployment": "dpl_7V3NLeYo9QTvVnztFwHEzxmsPAFt",
+        "integration": "HTTP 200, Neon commercial, restricted read role; commercial UI cutover pending"
+      }
     },
     {
       "name": "customer-account",
@@ -42,8 +52,8 @@
     },
     {
       "name": "whatsapp-intent",
-      "source": null,
-      "state": "missing_real_adapter",
+      "source": "rust/server/src/checkout.rs",
+      "state": "transaction_implemented_notification_pending",
       "evidence": null
     },
     {
