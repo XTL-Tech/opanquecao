@@ -90,3 +90,5 @@ mod tests{
 
 mod checkout_identity;
 pub mod checkout;
+
+pub mod notification;
