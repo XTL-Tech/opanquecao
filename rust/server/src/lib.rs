@@ -7,8 +7,8 @@ use std::time::Duration;
 use tokio_postgres::{Client,Config,config::SslMode};
 use vercel_runtime::{Error,Request,Response,ResponseBody};
 
-const CATALOG_SQL:&str = "SELECT data, revision FROM dp.catalog WHERE id=$1";
-const STORE_SQL:&str = "SELECT jsonb_build_object('time_zone',time_zone,'accepting_orders',accepting_orders,'enforce_opening_hours',enforce_opening_hours,'weekly_schedule',weekly_schedule,'holiday_exceptions',holiday_exceptions,'manual_state',manual_state) AS config,to_char(statement_timestamp() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD') AS local_date,extract(dow FROM statement_timestamp() AT TIME ZONE 'America/Sao_Paulo')::int AS weekday,(extract(hour FROM statement_timestamp() AT TIME ZONE 'America/Sao_Paulo')::int*60+extract(minute FROM statement_timestamp() AT TIME ZONE 'America/Sao_Paulo')::int) AS minute,floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS epoch_ms,floor(extract(epoch FROM manual_override_until)*1000)::bigint AS override_ms FROM dp.store_operations WHERE restaurant_id=$1";
+const CATALOG_SQL:&str = "SELECT data, revision FROM xtl_read.catalog WHERE id=$1";
+const STORE_SQL:&str = "SELECT jsonb_build_object('time_zone',time_zone,'accepting_orders',accepting_orders,'enforce_opening_hours',enforce_opening_hours,'weekly_schedule',weekly_schedule,'holiday_exceptions',holiday_exceptions,'manual_state',manual_state) AS config,to_char(statement_timestamp() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM-DD') AS local_date,extract(dow FROM statement_timestamp() AT TIME ZONE 'America/Sao_Paulo')::int AS weekday,(extract(hour FROM statement_timestamp() AT TIME ZONE 'America/Sao_Paulo')::int*60+extract(minute FROM statement_timestamp() AT TIME ZONE 'America/Sao_Paulo')::int) AS minute,floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS epoch_ms,floor(extract(epoch FROM manual_override_until)*1000)::bigint AS override_ms FROM xtl_read.store_operations WHERE restaurant_id=$1";
 
 fn policy()->Option<RuntimePolicy>{
     let stage=std::env::var("XTL_STAGE").ok();
