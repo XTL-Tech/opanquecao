@@ -184,3 +184,5 @@ pub fn price_order(catalog: &Value, lines: &[OrderLine]) -> Result<Vec<PricedLin
             flavors, free_extras: free, paid_extras: paid, cents })
     }).collect()
 }
+
+pub mod commerce;
