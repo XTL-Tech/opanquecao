@@ -1,0 +1,15 @@
+name: XTL production release preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [migration/rust-native-parity]
+    paths: ['rust/production-release.json','scripts/check-rust-production.py','.github/workflows/rust-production-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  production-readiness:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject incomplete or simulated production release
+        run: python3 scripts/check-rust-production.py
