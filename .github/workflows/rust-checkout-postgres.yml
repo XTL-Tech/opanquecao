@@ -2,7 +2,7 @@ name: Rust checkout PostgreSQL
 on:
   push:
     branches: [migration/rust-native-parity]
-    paths: ['rust/**','neon/migrations/105_xtl_order_outbox.sql','.github/workflows/rust-checkout-postgres.yml']
+    paths: ['rust/**','neon/migrations/105_xtl_order_outbox.sql','neon/migrations/106_xtl_notification_worker.sql','.github/workflows/rust-checkout-postgres.yml']
   workflow_dispatch:
 permissions:
   contents: read
