@@ -202,6 +202,8 @@ mod tests{
         assert!(register(&mut a,failed,None,&areas).await.is_err());
         let row=a.query_one("SELECT (SELECT count(*) FROM dp.orders) AS orders,(SELECT count(*) FROM dp.order_events) AS events,(SELECT count(*) FROM dp.customers) AS customers,(SELECT count(*) FROM dp.xtl_order_outbox) AS notifications",&[]).await.unwrap();
         for key in ["orders","events","customers","notifications"]{assert_eq!(row.get::<_,i64>(key),1);}
+        // Remove the test-only fault injection before exercising normal notification updates.
+        a.batch_execute("ALTER TABLE dp.xtl_order_outbox DROP CONSTRAINT reject_new_test_events").await.unwrap();
         println!("PASS concurrent replay, price, closed store, auth required, atomic rollback");
         a.batch_execute("SET ROLE xtl_notify_access").await.unwrap();
         b.batch_execute("SET ROLE xtl_notify_access").await.unwrap();
