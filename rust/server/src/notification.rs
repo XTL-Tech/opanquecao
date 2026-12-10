@@ -60,9 +60,11 @@ async fn deliver(http:&reqwest::Client,token:&str,chat:&str,j:&Job)->Outcome{
     // No automatic retry after the HTTP request is initiated.
     let url=format!("https://api.telegram.org/bot{token}/sendMessage");
     let body=json!({"chat_id":chat,"text":message(j)});
-    let Ok(res)=http.post(url).json(&body).send().await else{return Outcome::Uncertain;};
+    let Ok(mut res)=http.post(url).json(&body).send().await else{return Outcome::Uncertain;};
     let ok=res.status().is_success();
-    let Ok(data)=res.json::<Value>().await else{return Outcome::Uncertain;};
+    let mut bytes=Vec::new();
+    loop{match res.chunk().await{Ok(Some(chunk))=>{if bytes.len()+chunk.len()>65536{return Outcome::Uncertain;}bytes.extend_from_slice(&chunk);},Ok(None)=>break,Err(_)=>return Outcome::Uncertain}}
+    let Ok(data)=serde_json::from_slice::<Value>(&bytes) else{return Outcome::Uncertain;};
     telegram_confirmed(ok,&data)
 }
 async fn process(token:&str,chat:&str)->Result<Value,()>{
@@ -84,7 +86,7 @@ pub async fn worker(req:Request)->Result<Response<ResponseBody>,Error>{
     if secret.len()<32||!secret_equal(got,&secret){return reply(403,json!({"ok":false}));}
     let token=std::env::var("TELEGRAM_BOT_TOKEN").unwrap_or_default();
     let chat=std::env::var("TELEGRAM_CHAT_ID").unwrap_or_default();
-    if !token.split_once(':').is_some_and(|(id,key)|!id.is_empty()&&id.bytes().all(|b|b.is_ascii_digit())&&key.len()>=20&&key.bytes().all(|b|b.is_ascii_alphanumeric()||b"_-".contains(&b)))||!chat.strip_prefix('-').unwrap_or(&chat).bytes().all(|b|b.is_ascii_digit())||chat.is_empty(){return reply(503,json!({"ok":false,"code":"TELEGRAM_CONFIG_INVALID"}));}
+    if !token.split_once(':').is_some_and(|(id,key)|!id.is_empty()&&id.bytes().all(|b|b.is_ascii_digit())&&key.len()>=20&&key.bytes().all(|b|b.is_ascii_alphanumeric()||b"_-".contains(&b)))||!chat.strip_prefix('-').unwrap_or(&chat).bytes().all(|b|b.is_ascii_digit())||chat.trim_start_matches('-').is_empty(){return reply(503,json!({"ok":false,"code":"TELEGRAM_CONFIG_INVALID"}));}
     match tokio::time::timeout(Duration::from_secs(18),process(&token,&chat)).await{
         Ok(Ok(v))=>reply(200,v),_=>reply(503,json!({"ok":false,"code":"NOTIFICATION_UNCONFIRMED"}))
     }
