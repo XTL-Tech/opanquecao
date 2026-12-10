@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "stage": "production",
+  "backend": "real",
+  "source_of_truth": "Neon commercial, verified production integrations",
+  "capabilities": [
+    {
+      "name": "catalog",
+      "source": "rust/server/src/bin/catalog.rs",
+      "state": "compiled_not_integrated",
+      "evidence": null
+    },
+    {
+      "name": "store-status",
+      "source": "rust/server/src/bin/store-status.rs",
+      "state": "compiled_not_integrated",
+      "evidence": null
+    },
+    {
+      "name": "customer-account",
+      "source": null,
+      "state": "missing_real_adapter",
+      "evidence": null
+    },
+    {
+      "name": "backoffice",
+      "source": null,
+      "state": "missing_real_adapter",
+      "evidence": null
+    },
+    {
+      "name": "delivery-status",
+      "source": null,
+      "state": "missing_real_adapter",
+      "evidence": null
+    },
+    {
+      "name": "order-config",
+      "source": null,
+      "state": "missing_real_adapter",
+      "evidence": null
+    },
+    {
+      "name": "whatsapp-intent",
+      "source": null,
+      "state": "missing_real_adapter",
+      "evidence": null
+    },
+    {
+      "name": "telegram-approval",
+      "source": null,
+      "state": "missing_real_adapter",
+      "evidence": null
+    },
+    {
+      "name": "payments",
+      "source": null,
+      "state": "missing_real_adapter",
+      "evidence": null
+    },
+    {
+      "name": "health",
+      "source": null,
+      "state": "missing_real_adapter",
+      "evidence": null
+    },
+    {
+      "name": "customer-interface",
+      "source": null,
+      "state": "missing_real_adapter",
+      "evidence": null
+    },
+    {
+      "name": "erp-interface",
+      "source": null,
+      "state": "missing_real_adapter",
+      "evidence": null
+    }
+  ],
+  "gates": {
+    "visual_parity": false,
+    "complete_control_tests": false,
+    "security_audit": false,
+    "production_configuration": false,
+    "data_integrity": false,
+    "backup_restore": false,
+    "release_artifact": false
+  }
+}
