@@ -1,0 +1,31 @@
+name: Rust real API contract
+on:
+  push:
+    branches: [migration/rust-native-parity]
+    paths: ['rust/**','.github/workflows/rust-server-contract.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: cargo +stable test --manifest-path rust/server/Cargo.toml --all-targets
+      - run: cargo +stable clippy --manifest-path rust/server/Cargo.toml --all-targets -- -D warnings
+      - run: cargo +stable build --manifest-path rust/server/Cargo.toml --release --bins
+  rustsec:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable install cargo-audit --locked
+      - run: cargo +stable generate-lockfile --manifest-path rust/Cargo.toml
+      - run: cargo +stable generate-lockfile --manifest-path rust/server/Cargo.toml
+      - run: cargo audit --file rust/Cargo.lock --deny warnings
+      - run: cargo audit --file rust/server/Cargo.lock --deny warnings
