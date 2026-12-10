@@ -34,7 +34,7 @@ fn real_catalog_minimum() {
 fn prices_and_paused_products() {
     let mut catalog = json!({"categorias":[{"id":"bebidas","itens":[{"nome":"Suco","preco":"R$ 10,50"}]}]});
     let line: OrderLine = serde_json::from_value(json!({"category":"bebidas","product":"Suco","option":"Único","quantity":2,"note":" sem gelo "})).unwrap();
-    let out = price_order(&catalog, &[line.clone()]).unwrap();
+    let out = price_order(&catalog, std::slice::from_ref(&line)).unwrap();
     assert_eq!(out[0].cents,1050);
     assert_eq!(out[0].note,"sem gelo");
     assert_eq!(out[0].quantity,2);
@@ -46,9 +46,9 @@ fn prices_and_paused_products() {
 fn acai_rejects_duplicate_and_forged_extras() {
     let catalog = json!({"categorias":[{"id":"acai","itens":[{"nome":"Açaí","tags":["Banana"],"tamanhos_acai":[{"tamanho":"300ml","preco":"R$ 12,00","obs":"1 complementos grátis"},{"tamanho":"Paçoca","preco":"R$ 2,00","obs":"Adicional pago"}]}]}]});
     let mut line: OrderLine = serde_json::from_value(json!({"category":"acai","product":"Açaí","option":"300ml","quantity":1,"note":"","freeExtras":["Banana"],"paidExtras":["Paçoca"]})).unwrap();
-    assert_eq!(price_order(&catalog,&[line.clone()]).unwrap()[0].cents,1400);
+    assert_eq!(price_order(&catalog,std::slice::from_ref(&line)).unwrap()[0].cents,1400);
     line.free_extras = Some(vec!["Banana".into(),"Banana".into()]);
-    assert!(price_order(&catalog,&[line.clone()]).is_err());
+    assert!(price_order(&catalog,std::slice::from_ref(&line)).is_err());
     line.free_extras = None;
     line.paid_extras = Some(vec!["Inventado".into()]);
     assert!(price_order(&catalog,&[line]).is_err());
