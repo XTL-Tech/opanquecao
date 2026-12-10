@@ -158,4 +158,45 @@ mod tests{
         assert_eq!(fingerprint(&a,None),fingerprint(&b,None));
         b.lines[0].quantity=2;assert_ne!(fingerprint(&a,None),fingerprint(&b,None));
     }
+
+    async fn local_client(url:&str)->Client{
+        let parsed=reqwest::Url::parse(url).unwrap();
+        assert_eq!(parsed.host_str(),Some("127.0.0.1"));
+        assert_eq!(parsed.path(),"/xtl_checkout_test");
+        assert_eq!(parsed.username(),"xtl_test");
+        let(c,connection)=tokio_postgres::connect(url,tokio_postgres::NoTls).await.unwrap();
+        tokio::spawn(async move{connection.await.unwrap();});
+        c
+    }
+    #[tokio::test]
+    #[ignore = "requires disposable local PostgreSQL; explicitly run by dedicated CI job"]
+    async fn transaction_in_postgres(){
+        let url=std::env::var("XTL_TEST_DATABASE_URL").expect("local CI database required");
+        let mut a=local_client(&url).await;
+        let mut b=local_client(&url).await;
+        a.batch_execute(include_str!("../tests/checkout-schema.sql")).await.unwrap();
+        a.batch_execute(include_str!("../../../neon/migrations/105_xtl_order_outbox.sql")).await.unwrap();
+        let areas=json!({});
+        let (first,second)=tokio::join!(register(&mut a,raw(),None,&areas),register(&mut b,raw(),None,&areas));
+        let first=first.unwrap();let second=second.unwrap();
+        assert_ne!(first.replayed,second.replayed);
+        let row=a.query_one("SELECT (SELECT count(*) FROM dp.orders) AS orders,(SELECT count(*) FROM dp.order_events) AS events,(SELECT count(*) FROM dp.xtl_order_outbox) AS notifications,(SELECT subtotal_cents FROM dp.orders LIMIT 1) AS subtotal",&[]).await.unwrap();
+        assert_eq!(row.get::<_,i64>("orders"),1);assert_eq!(row.get::<_,i64>("events"),1);assert_eq!(row.get::<_,i64>("notifications"),1);assert_eq!(row.get::<_,i32>("subtotal"),1050);
+        let mut changed=raw();changed.lines[0].quantity=2;
+        assert_eq!(register(&mut a,changed,None,&areas).await,Err(Failure::Conflict));
+        a.execute("UPDATE dp.store_operations SET accepting_orders=false",&[]).await.unwrap();
+        let mut closed=raw();closed.request_id="00000001-0000-4000-8000-000000000001".into();
+        assert_eq!(register(&mut a,closed,None,&areas).await,Err(Failure::Closed));
+        a.execute("UPDATE dp.store_operations SET accepting_orders=true",&[]).await.unwrap();
+        let mut delivery=raw();delivery.request_id="00000002-0000-4000-8000-000000000001".into();delivery.fulfillment=json!({"type":"delivery"});
+        assert_eq!(register(&mut a,delivery,None,&areas).await,Err(Failure::Login));
+        // Force a failure after order and event insertion, solely inside CI.
+        a.batch_execute("ALTER TABLE dp.xtl_order_outbox ADD CONSTRAINT reject_new_test_events CHECK(event_type <> 'order_registered') NOT VALID").await.unwrap();
+        let mut failed=raw();failed.request_id="00000003-0000-4000-8000-000000000001".into();failed.phone=Some("51999999998".into());
+        assert!(register(&mut a,failed,None,&areas).await.is_err());
+        let row=a.query_one("SELECT (SELECT count(*) FROM dp.orders) AS orders,(SELECT count(*) FROM dp.order_events) AS events,(SELECT count(*) FROM dp.customers) AS customers,(SELECT count(*) FROM dp.xtl_order_outbox) AS notifications",&[]).await.unwrap();
+        for key in ["orders","events","customers","notifications"]{assert_eq!(row.get::<_,i64>(key),1);}
+        println!("PASS concurrent replay, price, closed store, auth required, atomic rollback");
+    }
+
 }
