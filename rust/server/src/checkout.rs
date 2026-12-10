@@ -78,7 +78,7 @@ async fn register(client:&mut Client,raw:CheckoutIntent,actor:Option<&Actor>,are
     // Serialize repeated IDs. Existing legacy hashes intentionally conflict
     // rather than creating a duplicate or silently accepting a different payload.
     tx.query_one("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",&[&id]).await?;
-    if let Some(row)=tx.query_opt("SELECT payload_sha256,account_subject,ref_code,telegram_state,payment_status,status FROM dp.orders WHERE request_id=$1::text::uuid",&[&id]).await?{
+    if let Some(row)=tx.query_opt("SELECT payload_sha256,account_subject,ref_code,telegram_state,payment_status,status FROM xtl_checkout.replay($1::text::uuid)",&[&id]).await?{
         let hash:String=row.try_get("payload_sha256")?;
         let owner:Option<String>=row.try_get("account_subject")?;
         if hash!=digest||owner.as_deref()!=subject{return Err(Failure::Conflict);}
@@ -89,29 +89,27 @@ async fn register(client:&mut Client,raw:CheckoutIntent,actor:Option<&Actor>,are
         tx.commit().await.map_err(|_|Failure::Uncertain)?;
         return Ok(Registration{replayed:true,reference,notification,payment_status,order_status});
     }
-    tx.query_one("SELECT restaurant_id FROM dp.store_operations WHERE restaurant_id=$1 FOR SHARE",&[&"opanquecao"]).await?;
+    if !tx.query_one("SELECT xtl_checkout.lock_sources()",&[]).await?.try_get::<_,bool>(0)? {return Err(Failure::Unavailable);}
     let status=actual_store(&tx).await?;
     if !status.open{return Err(Failure::Closed);}
-    let row=tx.query_one("SELECT data,revision FROM dp.catalog WHERE id=$1 FOR SHARE",&[&"opanquecao"]).await?;
+    let row=tx.query_one("SELECT data,revision FROM dp.catalog WHERE id=$1",&[&"opanquecao"]).await?;
     let catalog:Value=row.try_get("data")?;
     let revision:i32=row.try_get("revision")?;
     if revision<1{return Err(Failure::Unavailable);}
     let order=validate_intent(raw,&catalog,areas,status,true).map_err(|e|if e=="STORE_CLOSED"{Failure::Closed}else{Failure::Invalid})?;
     if order.name.chars().count()<2||order.subtotal_cents>1_000_000{return Err(Failure::Invalid);}
     let customer_id:String=if let Some(subject)=subject{
-        let p=tx.query_opt("SELECT name,phone,(cpf_hash IS NOT NULL AND length(cpf_hash)>0) AS has_cpf FROM dp.customer_accounts WHERE subject=$1 FOR SHARE",&[&subject]).await?.ok_or(Failure::Forbidden)?;
+        let p=tx.query_opt("SELECT name,phone,has_cpf FROM xtl_checkout.profile($1)",&[&subject]).await?.ok_or(Failure::Forbidden)?;
         let name:String=p.try_get("name")?;
         let phone:String=p.try_get("phone")?;
         let has_cpf:bool=p.try_get("has_cpf")?;
         if name!=order.name||order.phone.as_deref()!=Some(phone.as_str())||matches!(order.fulfillment,Fulfillment::Delivery{..})&&!has_cpf{return Err(Failure::Forbidden);}
-        tx.query_one("INSERT INTO dp.customers(name,phone,account_subject) VALUES($1,NULL,$2) ON CONFLICT(account_subject) DO UPDATE SET name=excluded.name,updated_at=now() RETURNING id::text",&[&name,&subject]).await?.try_get(0)?
+        tx.query_one("SELECT xtl_checkout.account_customer($1,$2)::text",&[&subject,&name]).await?.try_get::<_,Option<String>>(0)?.ok_or(Failure::Forbidden)?
     }else if let Some(phone)=order.phone.as_deref(){
-        tx.execute("INSERT INTO dp.customers(name,phone) VALUES($1,$2) ON CONFLICT(phone) DO NOTHING",&[&order.name,&phone]).await?;
-        tx.query_opt("SELECT id::text FROM dp.customers WHERE phone=$1 AND account_subject IS NULL",&[&phone]).await?.ok_or(Failure::Forbidden)?.try_get(0)?
+        tx.query_one("SELECT xtl_checkout.phone_customer($1,$2)::text",&[&order.name,&phone]).await?.try_get::<_,Option<String>>(0)?.ok_or(Failure::Forbidden)?
     }else{
         if !matches!(order.fulfillment,Fulfillment::Table{..}){return Err(Failure::Invalid);}
-        tx.execute("INSERT INTO dp.customers(id,name,phone) VALUES($1::text::uuid,$2,NULL) ON CONFLICT(id) DO NOTHING",&[&id,&order.name]).await?;
-        tx.query_opt("SELECT id::text FROM dp.customers WHERE id=$1::text::uuid AND name=$2 AND phone IS NULL AND account_subject IS NULL",&[&id,&order.name]).await?.ok_or(Failure::Conflict)?.try_get(0)?
+        tx.query_one("SELECT xtl_checkout.guest_customer($1::text::uuid,$2)::text",&[&id,&order.name]).await?.try_get::<_,Option<String>>(0)?.ok_or(Failure::Conflict)?
     };
     let items=serde_json::to_value(&order.lines).map_err(|_|Failure::Invalid)?;
     let fulfillment=serde_json::to_value(&order.fulfillment).map_err(|_|Failure::Invalid)?;
@@ -176,9 +174,15 @@ mod tests{
         let mut b=local_client(&url).await;
         a.batch_execute(include_str!("../tests/checkout-schema.sql")).await.unwrap();
         a.batch_execute(include_str!("../../../neon/migrations/105_xtl_order_outbox.sql")).await.unwrap();
+        a.batch_execute(include_str!("../../../neon/migrations/106_xtl_notification_worker.sql")).await.unwrap();
+        a.batch_execute(include_str!("../../../neon/migrations/107_xtl_checkout_permissions.sql")).await.unwrap();
+        a.batch_execute("SET ROLE xtl_checkout_access").await.unwrap();
+        b.batch_execute("SET ROLE xtl_checkout_access").await.unwrap();
         let areas=json!({});
         let (first,second)=tokio::join!(register(&mut a,raw(),None,&areas),register(&mut b,raw(),None,&areas));
         let first=first.unwrap();let second=second.unwrap();
+        a.batch_execute("RESET ROLE").await.unwrap();
+        b.batch_execute("RESET ROLE").await.unwrap();
         assert_ne!(first.replayed,second.replayed);
         let row=a.query_one("SELECT (SELECT count(*) FROM dp.orders) AS orders,(SELECT count(*) FROM dp.order_events) AS events,(SELECT count(*) FROM dp.xtl_order_outbox) AS notifications,(SELECT subtotal_cents FROM dp.orders LIMIT 1) AS subtotal",&[]).await.unwrap();
         assert_eq!(row.get::<_,i64>("orders"),1);assert_eq!(row.get::<_,i64>("events"),1);assert_eq!(row.get::<_,i64>("notifications"),1);assert_eq!(row.get::<_,i32>("subtotal"),1050);
@@ -197,7 +201,8 @@ mod tests{
         let row=a.query_one("SELECT (SELECT count(*) FROM dp.orders) AS orders,(SELECT count(*) FROM dp.order_events) AS events,(SELECT count(*) FROM dp.customers) AS customers,(SELECT count(*) FROM dp.xtl_order_outbox) AS notifications",&[]).await.unwrap();
         for key in ["orders","events","customers","notifications"]{assert_eq!(row.get::<_,i64>(key),1);}
         println!("PASS concurrent replay, price, closed store, auth required, atomic rollback");
-        a.batch_execute(include_str!("../../../neon/migrations/106_xtl_notification_worker.sql")).await.unwrap();
+        a.batch_execute("SET ROLE xtl_notify_access").await.unwrap();
+        b.batch_execute("SET ROLE xtl_notify_access").await.unwrap();
         let (one,two)=tokio::join!(
             a.query_opt("SELECT request_id::text FROM xtl_notify.claim_order()",&[]),
             b.query_opt("SELECT request_id::text FROM xtl_notify.claim_order()",&[])
@@ -208,6 +213,8 @@ mod tests{
         assert!(a.query_one("SELECT xtl_notify.finish_order($1::text::uuid,'uncertain')",&[&id]).await.unwrap().get::<_,bool>(0));
         assert!(!b.query_one("SELECT xtl_notify.finish_order($1::text::uuid,'sent')",&[&id]).await.unwrap().get::<_,bool>(0));
         assert!(a.query_opt("SELECT * FROM xtl_notify.claim_order()",&[]).await.unwrap().is_none());
+        a.batch_execute("RESET ROLE").await.unwrap();
+        b.batch_execute("RESET ROLE").await.unwrap();
         let row=a.query_one("SELECT o.telegram_state,q.state,q.attempts FROM dp.orders o JOIN dp.xtl_order_outbox q USING(request_id)",&[]).await.unwrap();
         assert_eq!(row.get::<_,String>(0),"uncertain");assert_eq!(row.get::<_,String>(1),"uncertain");assert_eq!(row.get::<_,i32>(2),1);
         println!("PASS atomic notification claim, no retry after uncertainty, consistent order state");
