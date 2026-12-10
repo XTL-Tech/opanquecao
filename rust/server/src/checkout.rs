@@ -197,6 +197,21 @@ mod tests{
         let row=a.query_one("SELECT (SELECT count(*) FROM dp.orders) AS orders,(SELECT count(*) FROM dp.order_events) AS events,(SELECT count(*) FROM dp.customers) AS customers,(SELECT count(*) FROM dp.xtl_order_outbox) AS notifications",&[]).await.unwrap();
         for key in ["orders","events","customers","notifications"]{assert_eq!(row.get::<_,i64>(key),1);}
         println!("PASS concurrent replay, price, closed store, auth required, atomic rollback");
+        a.batch_execute(include_str!("../../../neon/migrations/106_xtl_notification_worker.sql")).await.unwrap();
+        let (one,two)=tokio::join!(
+            a.query_opt("SELECT request_id::text FROM xtl_notify.claim_order()",&[]),
+            b.query_opt("SELECT request_id::text FROM xtl_notify.claim_order()",&[])
+        );
+        let one=one.unwrap();let two=two.unwrap();
+        assert_ne!(one.is_some(),two.is_some());
+        let id:String=one.or(two).unwrap().get(0);
+        assert!(a.query_one("SELECT xtl_notify.finish_order($1::text::uuid,'uncertain')",&[&id]).await.unwrap().get::<_,bool>(0));
+        assert!(!b.query_one("SELECT xtl_notify.finish_order($1::text::uuid,'sent')",&[&id]).await.unwrap().get::<_,bool>(0));
+        assert!(a.query_opt("SELECT * FROM xtl_notify.claim_order()",&[]).await.unwrap().is_none());
+        let row=a.query_one("SELECT o.telegram_state,q.state,q.attempts FROM dp.orders o JOIN dp.xtl_order_outbox q USING(request_id)",&[]).await.unwrap();
+        assert_eq!(row.get::<_,String>(0),"uncertain");assert_eq!(row.get::<_,String>(1),"uncertain");assert_eq!(row.get::<_,i32>(2),1);
+        println!("PASS atomic notification claim, no retry after uncertainty, consistent order state");
+
     }
 
 }
