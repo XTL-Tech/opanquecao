@@ -65,7 +65,7 @@ async fn actual_store(tx:&Transaction<'_>)->Result<StoreStatus,Failure>{
     Ok(status)
 }
 #[derive(Debug,PartialEq)]
-struct Registration{replayed:bool,reference:String,notification:String}
+struct Registration{replayed:bool,reference:String,notification:String,payment_status:String,order_status:String}
 async fn register(client:&mut Client,raw:CheckoutIntent,actor:Option<&Actor>,areas:&Value)->Result<Registration,Failure>{
     if !request_id(&raw.request_id){return Err(Failure::Invalid);}
     if raw.fulfillment["type"]=="delivery"&&actor.is_none(){return Err(Failure::Login);}
@@ -78,14 +78,16 @@ async fn register(client:&mut Client,raw:CheckoutIntent,actor:Option<&Actor>,are
     // Serialize repeated IDs. Existing legacy hashes intentionally conflict
     // rather than creating a duplicate or silently accepting a different payload.
     tx.query_one("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",&[&id]).await?;
-    if let Some(row)=tx.query_opt("SELECT payload_sha256,account_subject,ref_code,telegram_state FROM dp.orders WHERE request_id=$1::text::uuid",&[&id]).await?{
+    if let Some(row)=tx.query_opt("SELECT payload_sha256,account_subject,ref_code,telegram_state,payment_status,status FROM dp.orders WHERE request_id=$1::text::uuid",&[&id]).await?{
         let hash:String=row.try_get("payload_sha256")?;
         let owner:Option<String>=row.try_get("account_subject")?;
         if hash!=digest||owner.as_deref()!=subject{return Err(Failure::Conflict);}
         let reference=row.try_get("ref_code")?;
         let notification=row.try_get("telegram_state")?;
+        let payment_status=row.try_get("payment_status")?;
+        let order_status=row.try_get("status")?;
         tx.commit().await.map_err(|_|Failure::Uncertain)?;
-        return Ok(Registration{replayed:true,reference,notification});
+        return Ok(Registration{replayed:true,reference,notification,payment_status,order_status});
     }
     tx.query_one("SELECT restaurant_id FROM dp.store_operations WHERE restaurant_id=$1 FOR SHARE",&[&"opanquecao"]).await?;
     let status=actual_store(&tx).await?;
@@ -123,7 +125,7 @@ async fn register(client:&mut Client,raw:CheckoutIntent,actor:Option<&Actor>,are
     tx.execute("INSERT INTO dp.xtl_order_outbox(request_id,event_type) VALUES($1::text::uuid,'order_registered')",&[&id]).await?;
     if !actual_store(&tx).await?.open{return Err(Failure::Closed);}
     tx.commit().await.map_err(|_|Failure::Uncertain)?;
-    Ok(Registration{replayed:false,reference,notification:"pending".into()})
+    Ok(Registration{replayed:false,reference,notification:"pending".into(),payment_status:"pending".into(),order_status:"awaiting_acceptance".into()})
 }
 pub async fn checkout(req:Request)->Result<Response<ResponseBody>,Error>{
     if req.method().as_str()!="POST"{return reply(405,json!({"ok":false,"error":"Método inválido."}));}
@@ -142,7 +144,7 @@ pub async fn checkout(req:Request)->Result<Response<ResponseBody>,Error>{
         register(&mut c,raw,actor.as_ref(),&areas).await
     }).await;
     match result{
-        Ok(Ok(r))=>reply(if r.replayed{200}else{201},json!({"ok":true,"id":r.reference,"status":"registered","digital":true,"replayed":r.replayed,"telegramConfirmed":r.notification=="sent","paymentStatus":"pending"})),
+        Ok(Ok(r))=>reply(if r.replayed{200}else{201},json!({"ok":true,"id":r.reference,"status":"registered","digital":true,"replayed":r.replayed,"telegramConfirmed":r.notification=="sent","paymentStatus":r.payment_status,"orderStatus":r.order_status})),
         Ok(Err(e))=>e.response(),
         Err(_)=>Failure::Uncertain.response(),
     }
