@@ -87,3 +87,6 @@ mod tests{
         assert!(STORE_SQL.contains("statement_timestamp()"));
     }
 }
+
+mod checkout_identity;
+pub mod checkout;
