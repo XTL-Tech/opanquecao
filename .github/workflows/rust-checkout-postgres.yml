@@ -1,0 +1,34 @@
+name: Rust checkout PostgreSQL
+on:
+  push:
+    branches: [migration/rust-native-parity]
+    paths: ['rust/**','neon/migrations/105_xtl_order_outbox.sql','.github/workflows/rust-checkout-postgres.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transaction:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: xtl_test
+          POSTGRES_PASSWORD: xtl_local_ci_only
+          POSTGRES_DB: xtl_checkout_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U xtl_test -d xtl_checkout_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      XTL_TEST_DATABASE_URL: postgresql://xtl_test:xtl_local_ci_only@127.0.0.1:5432/xtl_checkout_test
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - name: Test atomic checkout using disposable PostgreSQL
+        run: cargo +stable test --manifest-path rust/server/Cargo.toml --lib checkout::tests::transaction_in_postgres -- --ignored --nocapture
