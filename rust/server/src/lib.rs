@@ -1,6 +1,6 @@
 //! Real read-only PostgreSQL adapter. No file, mock or demo fallback.
 //! Provision a separate least-privilege database role before deployment.
-use opanquecao_core::{commerce::{store_status, StoreClock}, public_catalog, runtime_policy::{Capability, RuntimePolicy}};
+use opanquecao_core::{commerce::{store_status, StoreClock}, public_catalog, runtime_policy::RuntimePolicy};
 use postgres_native_tls::MakeTlsConnector;
 use serde_json::{json,Value};
 use std::time::Duration;
@@ -34,9 +34,8 @@ fn closed()->Value{
 fn reply(status:u16,body:Value)->Result<Response<ResponseBody>,Error>{
     Ok(Response::builder().status(status).header("content-type","application/json; charset=utf-8").header("cache-control","no-store").header("x-content-type-options","nosniff").body(body.to_string().into())?)
 }
-fn authorized(c:Capability)->bool{policy().is_some_and(|p|p.authorize(c,true).is_ok())}
 async fn load_catalog()->Option<Value>{
-    if !authorized(Capability::Catalog){return None;}
+    policy()?;
     let c=db().await?;
     let row=c.query_opt(CATALOG_SQL,&[&"opanquecao"]).await.ok()??;
     let data:Value=row.try_get("data").ok()?;
@@ -46,7 +45,7 @@ async fn load_catalog()->Option<Value>{
     public_catalog(&data).ok()
 }
 async fn load_store()->Option<Value>{
-    if !authorized(Capability::StoreHours){return None;}
+    policy()?;
     let c=db().await?;
     let row=c.query_opt(STORE_SQL,&[&"opanquecao"]).await.ok()??;
     let cfg:Value=row.try_get("config").ok()?;
