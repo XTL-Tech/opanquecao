@@ -176,6 +176,8 @@ mod tests{
         a.batch_execute(include_str!("../../../neon/migrations/105_xtl_order_outbox.sql")).await.unwrap();
         a.batch_execute(include_str!("../../../neon/migrations/106_xtl_notification_worker.sql")).await.unwrap();
         a.batch_execute(include_str!("../../../neon/migrations/107_xtl_checkout_permissions.sql")).await.unwrap();
+        let permissions=a.query_one("SELECT has_table_privilege('xtl_checkout_access','dp.customer_accounts','SELECT') AS broad_profile,has_table_privilege('xtl_checkout_access','dp.orders','UPDATE') AS order_update,has_table_privilege('xtl_checkout_access','dp.catalog','UPDATE') AS price_update,has_table_privilege('xtl_notify_access','dp.orders','SELECT') AS broad_order,has_table_privilege('xtl_notify_access','dp.orders','UPDATE') AS worker_update",&[]).await.unwrap();
+        for key in ["broad_profile","order_update","price_update","broad_order","worker_update"]{assert!(!permissions.get::<_,bool>(key));}
         a.batch_execute("SET ROLE xtl_checkout_access").await.unwrap();
         b.batch_execute("SET ROLE xtl_checkout_access").await.unwrap();
         let areas=json!({});
