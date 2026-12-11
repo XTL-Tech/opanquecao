@@ -1,0 +1,45 @@
+name: XTL reproducible Rust dependencies
+on:
+  push:
+    branches: [qa/xtl-rust-lockfiles]
+    paths: ['.github/workflows/xtl-rust-lockfiles.yml']
+permissions:
+  contents: read
+jobs:
+  generate-and-verify:
+    if: github.repository == 'XTL-Tech/opanquecao' && github.ref == 'refs/heads/qa/xtl-rust-lockfiles'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - name: Generate dependency locks
+        run: |
+          set -euo pipefail
+          cargo +stable generate-lockfile --manifest-path rust/Cargo.toml
+          cargo +stable generate-lockfile --manifest-path rust/server/Cargo.toml
+          sha256sum rust/Cargo.lock rust/server/Cargo.lock
+      - name: Audit locked dependencies
+        run: |
+          cargo +stable install cargo-audit --locked
+          cargo audit --file rust/Cargo.lock --deny warnings
+          cargo audit --file rust/server/Cargo.lock --deny warnings
+      - name: Test and lint locked dependencies
+        run: |
+          set -euo pipefail
+          for manifest in rust/Cargo.toml rust/server/Cargo.toml; do
+            cargo +stable test --locked --manifest-path "$manifest" --all-targets
+            cargo +stable clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+          done
+          cargo +stable build --locked --manifest-path rust/server/Cargo.toml --release --bins
+      - name: Preserve verified locks
+        uses: actions/upload-artifact@v4
+        with:
+          name: xtl-verified-cargo-locks
+          path: |
+            rust/Cargo.lock
+            rust/server/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
