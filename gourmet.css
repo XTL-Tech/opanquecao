@@ -132,7 +132,7 @@ html.closed-intro:not(.menu-browsing) .premium-cta{color:white}
 .gourmet-partners-heading h2{font:800 clamp(23px,3vw,34px)/1.18 Montserrat,'Open Sans',sans-serif;letter-spacing:-.035em;color:var(--g-ink);margin:9px 0}
 .gourmet-partners-heading p:not(.category-kicker){font-size:14px;color:var(--g-muted);line-height:1.6;margin:0}
 .partner-disclosure{color:var(--g-muted);font-size:11px;white-space:nowrap;padding-top:6px}
-.gourmet-partners-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.gourmet-partners-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .gourmet-partner{display:flex;flex-direction:column;min-width:0;padding:20px;border:1px solid var(--g-line);border-radius:var(--g-radius);box-shadow:var(--g-shadow);background:var(--g-paper)}
 .partner-status{display:flex;justify-content:space-between;gap:8px;font-size:10px;font-weight:800;letter-spacing:.08em;color:var(--g-muted)}
 .gourmet-partner h3{font:800 16px/1.3 Montserrat,sans-serif;letter-spacing:-.02em;margin:14px 0 6px}
@@ -171,3 +171,10 @@ html.closed-intro:not(.menu-browsing) .premium-cta{color:white}
 .family-story-actions a:focus-visible{outline:2px solid var(--g-wine);outline-offset:3px}
 @media(max-width:1000px){.gourmet-header .header-cta{display:none}}
 @media(max-width:700px){.family-story{margin-inline:16px;scroll-margin-top:84px}.family-story-milestones{grid-template-columns:repeat(2,minmax(0,1fr))}.gourmet-header .site-tabs{flex-wrap:wrap}.gourmet-header .site-tabs a{flex:1 1 28%;white-space:normal}}
+
+/* Two public cards, official white vector and readable advertising CTA. */
+.gourmet-partner.xtl-partner-link{text-decoration:none;background:#15181d;color:#fff;border-color:#343a44}
+.xtl-wordmark img{display:block;width:min(177px,100%);height:auto;max-height:43px;object-fit:contain;object-position:left center}
+.xtl-visit{display:inline-flex;align-items:center;gap:6px;margin-top:auto;padding-top:16px;color:#fff;font-size:13px;font-weight:700;min-height:44px}
+.partner-whatsapp{display:inline-flex;align-items:center;gap:8px;margin-top:auto;padding-top:16px;color:var(--g-wine);font-size:13px;font-weight:800;min-height:44px;text-decoration:underline;text-underline-offset:3px}
+.gourmet-partner:focus-visible,.partner-whatsapp:focus-visible{outline:3px solid #b86b38;outline-offset:4px}

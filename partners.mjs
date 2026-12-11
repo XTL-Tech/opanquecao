@@ -11,7 +11,8 @@ export function approvedPartners(entries) {
         if (entry.url) {try { url = new URL(entry.url); } catch { continue; }
         if (url.protocol !== 'https:' || url.username || url.password || !url.hostname) continue;}
         else if (entry.permanent !== true && entry.allowNoLink !== true) continue;
-        const logo = typeof entry.logo === 'string' && /^\/img\/parceiros\/[a-z0-9_-]+\.(?:webp|png|jpg)$/i.test(entry.logo) ? entry.logo : null;
+        const officialXtlLogo = entry.permanent === true && entry.name === 'XTL TECH' && entry.logo === '/img/parceiros/xtl-wordmark-white.svg';
+        const logo = officialXtlLogo || (typeof entry.logo === 'string' && /^\/img\/parceiros\/[a-z0-9_-]+\.(?:webp|png|jpg)$/i.test(entry.logo)) ? entry.logo : null;
         result.push({ name, description, url: url?.href || '', logo });
     }
     return result;
@@ -32,6 +33,7 @@ export function renderPartners(root, entries = partners) {
             img.src = p.logo;
             img.alt = '';
             img.width = 48; img.height = 48;
+            if(p.logo === '/img/parceiros/xtl-wordmark-white.svg') { img.className = 'partner-xtl-logo'; img.width = 80; img.height = 30; }
             img.loading = 'lazy'; img.decoding = 'async';
             img.addEventListener('error', () => img.remove(), { once: true });
             link.append(img);
@@ -46,6 +48,6 @@ export function renderPartners(root, entries = partners) {
 }
 // The checkout explicitly renders this slot only after a successful non-test pre-registration.
 
-export async function loadCheckoutPartners(){
- try{const r=await fetch('/api/backoffice?action=ad_playlist',{credentials:'omit',signal:AbortSignal.timeout(5000)});if(!r.ok)return partners;const d=await r.json();if(!Array.isArray(d.ads)||Date.now()-Date.parse(d.generatedAt)>180000)return partners;return [...partners,...d.ads.filter(x=>[2,3].includes(x.slot)&&x.checkout===true&&Date.parse(x.expiresAt)>Date.now()).slice(0,2).map(x=>({name:x.name,description:x.description||x.headline,url:x.url||'',logo:x.media,active:true,allowNoLink:true,expiresAt:x.expiresAt,validUntil:Date.parse(d.generatedAt)+180000}))];}catch{return partners;}
-}
+// Public website and checkout display only the permanent technology partner.
+// Advertising contracts and the TV playlist remain managed independently.
+export async function loadCheckoutPartners(){ return partners; }
