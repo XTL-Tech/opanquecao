@@ -1,0 +1,32 @@
+name: XTL commercial partner QA
+on:
+  push:
+    branches: [qa/xtl-partner-commercial]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm ci --ignore-scripts
+      - run: node tests/partner-display.cjs
+      - run: npm test
+      - name: Visual smoke on isolated storefront
+        run: |
+          mkdir -p reports
+          python3 tests/visual-benchmark-server.py "$PWD" 8766 >"$RUNNER_TEMP/partner-server.log" 2>&1 &
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:8766/api/store-status
+          npm install --prefix "$RUNNER_TEMP/xtl-browser" --ignore-scripts --no-audit --no-fund playwright@1.51.1
+          export NODE_PATH="$RUNNER_TEMP/xtl-browser/node_modules"
+          export CHROME_PATH="$(command -v google-chrome)"
+          node tests/partner-visual.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xtl-commercial-partner-screenshots
+          path: reports/
+          retention-days: 7

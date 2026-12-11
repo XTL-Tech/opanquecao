@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { approvedPartners, renderPartners } from '../partners.mjs';
+import { approvedPartners, renderPartners, loadCheckoutPartners } from '../partners.mjs';
 const doc = new JSDOM('<section hidden><div data-partners-list></div></section>').window.document;
 const root = doc.querySelector('section');
 const valid = {name:'Parceiro teste',description:'Comércio local',url:'https://example.invalid',active:true};
@@ -16,6 +16,9 @@ assert.equal(root.querySelector('strong').textContent,'<img src=x onerror=alert(
 assert.equal(root.querySelector('a').rel,'sponsored noopener noreferrer');
 renderPartners(root);
 assert.equal(root.querySelector('a').href,'https://xtltech.com.br/');
+assert.equal(root.querySelector('img').getAttribute('src'),'/img/parceiros/xtl-wordmark-white.svg');
+assert.equal((await loadCheckoutPartners()).length,1);
+assert.equal(approvedPartners([{...valid,logo:'/img/parceiros/xtl-wordmark-white.svg'}])[0].logo,null);
 renderPartners(root,[]);
 assert.equal(root.hidden,true);
 console.log('PASS partners: small inventory, safe text, HTTPS links, empty-state hiding and no tracking.');
