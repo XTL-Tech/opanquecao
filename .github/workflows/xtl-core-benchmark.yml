@@ -1,0 +1,29 @@
+name: XTL native core benchmark
+on:
+  push:
+    branches: [qa/xtl-core-benchmark]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install stable --profile minimal
+          rustc +stable --version
+          node --version
+          lscpu
+          npm ci --ignore-scripts
+          cargo +stable build --locked --release --manifest-path rust/Cargo.toml --example core_benchmark
+          cargo +stable test --locked --manifest-path rust/Cargo.toml
+      - run: python3 scripts/core-benchmark.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xtl-native-core-benchmark
+          path: core-benchmark-report.json
+          retention-days: 7
