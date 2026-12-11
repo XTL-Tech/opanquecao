@@ -59,7 +59,10 @@ fn telegram_confirmed(status:bool,data:&Value)->Outcome{
 async fn deliver(http:&reqwest::Client,token:&str,chat:&str,j:&Job)->Outcome{
     // No automatic retry after the HTTP request is initiated.
     let url=format!("https://api.telegram.org/bot{token}/sendMessage");
-    let body=json!({"chat_id":chat,"text":message(j)});
+    let mut body=json!({"chat_id":chat,"text":message(j)});
+    if std::env::var("TELEGRAM_APPROVAL_ENABLED").as_deref()==Ok("true")&&std::env::var("XTL_APPROVAL_READY").as_deref()==Ok("true"){
+        body["reply_markup"]=json!({"inline_keyboard":[[{"text":"Aceitar","callback_data":format!("accept:{}",j.id)},{"text":"Rejeitar","callback_data":format!("reject:{}",j.id)}]]});
+    }
     let Ok(mut res)=http.post(url).json(&body).send().await else{return Outcome::Uncertain;};
     let ok=res.status().is_success();
     let mut bytes=Vec::new();

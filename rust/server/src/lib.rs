@@ -117,3 +117,5 @@ mod checkout_identity;
 pub mod checkout;
 
 pub mod notification;
+
+pub mod approval;
