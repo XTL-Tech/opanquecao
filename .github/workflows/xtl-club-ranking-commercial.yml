@@ -36,5 +36,13 @@ jobs:
             psql -v ON_ERROR_STOP=1 -f "neon/migrations/$n.sql"
           done
           psql -v ON_ERROR_STOP=1 -f tests/club-ranking.sql
+      - name: Verify minimal commercial schema separately
+        run: |
+          createdb club_legacy_test
+          export PGDATABASE=club_legacy_test
+          for n in 001_backoffice 014_customer_accounts 100_customer_cpf_delivery 101_presential_guest 102_account_order_contacts 112_club_profiles_ranking 114_club_commercial_prerequisites 115_club_rank_explicit_order; do
+            psql -v ON_ERROR_STOP=1 -f "neon/migrations/$n.sql"
+          done
+          psql -v ON_ERROR_STOP=1 -f tests/club-ranking.sql
       - run: node tests/club-order-link.cjs
       - run: npm test
