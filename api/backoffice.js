@@ -49,7 +49,7 @@ async function action(req,actor,body){
   const result=await db.createOrder({
    requestId:randomUUID(),customer,items,fulfillment,
    note:c.note(body.note,400),origin:'manual',status:'awaiting_acceptance',
-   telegramState:'not_applicable',comandaId:tab?.id,deliveryFeeCents
+   telegramState:'not_applicable',comandaId:tab?.id,deliveryFeeCents,accountSubject:tab?.account_subject||null
   });
   return {order:result.record};
  }

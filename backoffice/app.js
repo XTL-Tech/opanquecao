@@ -834,7 +834,7 @@
   const cf=$('#comandaForm');
   function resetCpfLookup(){
    cf.elements.name.value='';cf.elements.phone.value='';cf.elements.name.required=false;cf.elements.phone.required=false;
-   $('#comandaRegister').hidden=true;cf.elements.confirmExisting.checked=false;
+   $('#comandaRegister').hidden=true;cf.elements.confirmExisting.checked=false;cf.elements.confirmIdentity.checked=false;$('#comandaConfirmIdentity').hidden=true;
    $('#comandaIdentity').textContent='Consulte o CPF para identificar o cliente.';$('#comandaOpen').disabled=true;
    cf.dataset.identified='';cf.dataset.ready='';
   }
@@ -845,6 +845,11 @@
    try{
     const d=await run('comanda_customer',{cpf:typed});if(input.value!==typed)return;
     const x=d.customer;
+    if(d.clubIdentity){
+     if(!x){$('#comandaIdentity').textContent='Conta com CPF não localizada. Atenda pelo pedido manual comum ou oriente o cliente a criar conta.';return;}
+     if(x.tab_id)cf.elements.table.value=x.table_number;
+     $('#comandaConfirmIdentity').hidden=false;$('#comandaIdentity').textContent='Conta localizada: '+x.customer_name+' · CPF final '+x.cpf_suffix;cf.dataset.ready='yes';$('#comandaOpen').disabled=false;return;
+    }
     if(x?.tab_id){cf.reset();resetCpfLookup();await addComandaOrder({id:x.tab_id,customer_name:x.customer_name,table_number:x.table_number,cpf_suffix:x.cpf_suffix});return;}
     if(x){cf.dataset.identified='yes';$('#comandaIdentity').textContent='Cliente localizado: '+x.customer_name+' · CPF final '+x.cpf_suffix;}
     else{$('#comandaRegister').hidden=false;cf.elements.name.required=true;cf.elements.phone.required=true;$('#comandaIdentity').textContent='Primeira visita identificada por CPF. Complete o cadastro.';}
@@ -855,7 +860,7 @@
    e.preventDefault();if(cf.dataset.ready!=='yes')return show('Consulte o CPF primeiro.',true);
    $('#comandaOpen').disabled=true;
    try{
-    const d=await run('comanda_open',{cpf:cf.elements.cpf.value,table:cf.elements.table.value,name:cf.elements.name.value,phone:cf.elements.phone.value,confirmExisting:cf.elements.confirmExisting.checked});
+    const d=await run('comanda_open',{cpf:cf.elements.cpf.value,table:cf.elements.table.value,name:cf.elements.name.value,phone:cf.elements.phone.value,confirmExisting:cf.elements.confirmExisting.checked,confirmIdentity:cf.elements.confirmIdentity.checked});
     cf.reset();resetCpfLookup();await refreshComandas();show('Comanda aberta.');await addComandaOrder(d.tab);
    }catch(err){show(err.message,true);$('#comandaOpen').disabled=false;}
   });

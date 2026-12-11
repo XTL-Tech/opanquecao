@@ -12,3 +12,6 @@ Perfil e ranking têm flags separadas. A configuração do cliente verifica tabe
 
 ## Produção — vínculo de compra
 O checkout envia apenas uma intenção booleana de associar à conta; o backend valida sessão, CPF e contato. Ranking usa exclusivamente orders.account_subject, nunca herança retroativa pelo cliente. Migration 114 cria dependências ausentes sem habilitar operações financeiras; 115 reforça o vínculo explícito. Visitas aguardam o fluxo de comanda autenticado pela equipe. A classificação informativa não significa que haja dados classificados.
+
+## Visitas identificadas
+Flag PANQUECOINS_PRESENTIAL_ENABLED separada. Usa o mesmo HMAC da conta, confirmação de identidade pelo atendente, sem inferência por telefone. Vínculo no momento de abrir comanda e inserir pedido; bloqueio transacional de comanda fechada, vínculo imutável e fechamento somente após liquidação/cancelamento. CPF não cadastrado segue atendimento manual sem ranking. Não atribui histórico nem garante titularidade do CPF por si só. Sem ativação financeira.
