@@ -40,27 +40,47 @@
     },
     {
       "name": "delivery-status",
-      "source": null,
-      "state": "missing_real_adapter",
-      "evidence": null
+      "source": "rust/server/src/bin/delivery-status.rs",
+      "state": "ci_verified_commercial_integration_pending",
+      "evidence": {
+        "commit": "97037bd6b10b72e345c45c04503294279bbe4e05",
+        "test_run": "48691426987",
+        "deployment": null,
+        "integration": "CI only; real commercial cutover and published smoke pending"
+      }
     },
     {
       "name": "order-config",
-      "source": null,
-      "state": "missing_real_adapter",
-      "evidence": null
+      "source": "rust/server/src/bin/order-config.rs",
+      "state": "ci_verified_commercial_integration_pending",
+      "evidence": {
+        "commit": "4558e8398fdfadd0f13644887f2de05fa2b51fa6",
+        "test_run": "48690476744",
+        "deployment": null,
+        "integration": "CI only; real commercial cutover and published smoke pending"
+      }
     },
     {
       "name": "whatsapp-intent",
       "source": "rust/server/src/checkout.rs",
-      "state": "transaction_implemented_notification_pending",
-      "evidence": null
+      "state": "ci_verified_commercial_integration_pending",
+      "evidence": {
+        "commit": "f34d2764682a45a961e4e33eab33c9aef12e0c72",
+        "test_run": "48673053378",
+        "deployment": null,
+        "integration": "CI only; real commercial cutover and published smoke pending"
+      }
     },
     {
       "name": "telegram-approval",
-      "source": null,
-      "state": "missing_real_adapter",
-      "evidence": null
+      "source": "rust/server/src/bin/telegram-approval.rs",
+      "state": "ci_verified_commercial_integration_pending",
+      "evidence": {
+        "commit": "5047c61988ba0ce2828057535a19357be58739c9",
+        "test_run": "48692359852",
+        "deployment": null,
+        "integration": "CI only; real commercial cutover and published smoke pending"
+      }
     },
     {
       "name": "payments",
@@ -70,9 +90,14 @@
     },
     {
       "name": "health",
-      "source": null,
-      "state": "missing_real_adapter",
-      "evidence": null
+      "source": "rust/server/src/bin/health.rs",
+      "state": "ci_verified_commercial_integration_pending",
+      "evidence": {
+        "commit": "b3fa2ce9680c78f412e7a108ac7fd4d3c79fffd1",
+        "test_run": "48689992392",
+        "deployment": null,
+        "integration": "CI only; real commercial cutover and published smoke pending"
+      }
     },
     {
       "name": "customer-interface",

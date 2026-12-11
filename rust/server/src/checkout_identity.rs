@@ -51,6 +51,15 @@ async fn read_json(mut response:reqwest::Response)->Result<Value,Rejection>{
     }
     serde_json::from_slice(&body).map_err(|_|Rejection::Unavailable)
 }
+pub(super) fn read_origin_guard(req:&Request)->Result<Url,Rejection>{
+    let origin=std::env::var("CUSTOMER_ACCOUNT_ORIGIN").map_err(|_|Rejection::Unavailable)?;
+    let url=https_url(&origin).filter(|u|u.path()=="/"&&u.port().is_none()).ok_or(Rejection::Unavailable)?;
+    if origin!=url.origin().ascii_serialization(){return Err(Rejection::Unavailable);}
+    let host=req.headers().get("host").and_then(|h|h.to_str().ok());
+    if host!=url.host_str(){return Err(Rejection::Forbidden);}
+    if let Some(from)=req.headers().get("origin"){if from.to_str().ok()!=Some(origin.as_str()){return Err(Rejection::Forbidden);}}
+    Ok(url)
+}
 pub(super) fn origin_guard(req:&Request)->Result<Url,Rejection>{
     let origin=std::env::var("CUSTOMER_ACCOUNT_ORIGIN").map_err(|_|Rejection::Unavailable)?;
     let url=https_url(&origin).filter(|u|u.path()=="/"&&u.port().is_none()).ok_or(Rejection::Unavailable)?;

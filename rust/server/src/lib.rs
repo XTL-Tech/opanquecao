@@ -119,3 +119,5 @@ pub mod checkout;
 pub mod notification;
 
 pub mod approval;
+
+pub mod customer_read;

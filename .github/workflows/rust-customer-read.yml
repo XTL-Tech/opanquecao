@@ -1,0 +1,23 @@
+name: Rust customer read PostgreSQL
+on:
+  push:
+    branches: [qa/xtl-rust-customer-read, migration/rust-native-parity]
+    paths: ['rust/server/src/customer_read.rs','rust/server/tests/customer-read.sql','neon/migrations/110_xtl_customer_read.sql','.github/workflows/rust-customer-read.yml']
+permissions:
+  contents: read
+jobs:
+  permissions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: xtl_test
+          POSTGRES_PASSWORD: xtl_local_ci_only
+          POSTGRES_DB: xtl_customer_read_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U xtl_test -d xtl_customer_read_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql postgresql://xtl_test:xtl_local_ci_only@127.0.0.1:5432/xtl_customer_read_test -v ON_ERROR_STOP=1 -f rust/server/tests/customer-read.sql
