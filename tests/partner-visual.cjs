@@ -15,6 +15,18 @@ const {chromium}=require('playwright');
    await page.goto('http://127.0.0.1:8766/',{waitUntil:'domcontentloaded'});
    await page.locator('#storeClosedDialog[open]').waitFor({timeout:15000});
    await page.locator('#dismissStoreClosed').click();
+   assert.equal(await page.locator('header .xtl-food-top-link').count(),0);
+   assert.ok(!(await page.locator('header').innerText()).includes('XTL FOOD'));
+   const colors=await page.locator('footer.gourmet-footer').evaluate(footer=>{
+     const parse=v=>v.match(/[\d.]+/g).slice(0,3).map(Number);
+     const l=v=>parse(v).map(x=>{x/=255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4}).reduce((s,x,i)=>s+x*[.2126,.7152,.0722][i],0);
+     const ratio=(fg,bg)=>{const a=l(fg),b=l(bg);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+     return [...footer.querySelectorAll('a')].map(a=>({label:a.textContent.trim(),color:getComputedStyle(a).color,ratio:ratio(getComputedStyle(a).color,getComputedStyle(footer).backgroundColor)}));
+   });
+   for(const c of colors)assert.ok(c.ratio>=4.5,JSON.stringify(c));
+   await page.locator('footer.gourmet-footer').scrollIntoViewIfNeeded();
+   await page.locator('footer.gourmet-footer').screenshot({path:'reports/footer-'+width+'.png'});
+   console.log('PASS footer contrast',width,JSON.stringify(colors));
    const section=page.locator('.gourmet-partners');
    await section.scrollIntoViewIfNeeded();
    await section.locator('img').evaluate(el=>el.decode());
