@@ -6,3 +6,6 @@
 - 34 SVG locais: 12 cozinheiros, 12 cozinheiras, 10 estilos livres. Coleção inicial em estilo ilustrativo inspirado na marca, não artes finais homologadas.
 - Flag PANQUECOINS_CLUB_ENABLED false por padrão; habilitar apenas após migration 112, teste SQL em banco descartável, revisão visual, verificação dos vínculos reais e homologação. Não ativar prêmio, cashback, resgate ou créditos.
 - Sem migração automática do banco comercial. Não vincular cadastros presenciais por telefone/CPF parcial: chaves HMAC distintas. Reconciliar identidade presencial com evidência e autorização em missão própria.
+
+## Rollout
+Perfil e ranking têm flags separadas. A configuração do cliente verifica tabela protegida e permissões antes de expor o perfil, e função protegida antes de exibir o ranking. Em indisponibilidade, os recursos ficam ocultos sem bloquear o login. A fase de ranking exige comandas e estornos no banco comercial; não ativar por aproximação.
