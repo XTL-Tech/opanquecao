@@ -1,0 +1,41 @@
+/* Public storefront: legibility, scalable text and touch targets. No backend changes. */
+body>footer.gourmet-footer .privacy-controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-width:0;max-width:100%}
+body>footer.gourmet-footer .privacy-controls a{font-size:1rem;line-height:1.5;overflow-wrap:anywhere}
+body>footer.gourmet-footer #analyticsManage{display:inline-flex;align-items:center;justify-content:center;min-height:48px;max-width:100%;padding:12px 16px;border:2px solid #f3dfc1;border-radius:10px;background:#f3dfc1;color:#381d20;font:700 1rem/1.4 system-ui,sans-serif;white-space:normal;overflow-wrap:anywhere;text-align:center;cursor:pointer}
+body>footer.gourmet-footer #analyticsManage:hover{background:#fff;color:#381d20}
+body>footer.gourmet-footer #analyticsManage:focus-visible{outline:3px solid #fff;outline-offset:4px}
+body .analytics-notice{box-sizing:border-box;max-height:calc(100dvh - 28px);overflow:auto;overscroll-behavior:contain}
+body .analytics-notice p{font-size:1.0625rem;line-height:1.55}
+body .analytics-actions{display:flex;flex-wrap:wrap;gap:10px}
+body .analytics-actions button,body .analytics-actions #analyticsAccept{flex:1 1 180px;min-height:48px;min-width:0;max-width:100%;font:700 1rem/1.4 system-ui,sans-serif;padding:12px;background:#fff;color:#741c2d;border:2px solid #741c2d;white-space:normal;overflow-wrap:anywhere}
+body .analytics-actions button:focus-visible{outline:3px solid #741c2d;outline-offset:3px}
+@media(max-width:700px){
+ body{font-size:1.0625rem;line-height:1.6}
+ body .local-strip,body .brand-caption small,body .category-kicker,body .premium-eyebrow,body .premium-hours,body .partner-status{font-size:.875rem;line-height:1.5;letter-spacing:.035em}
+ body .premium-hero-media span,body .local-photo figcaption,body .item-photo figcaption{font-size:.875rem;line-height:1.5}
+ body .gourmet-header .site-tabs a{font-size:1rem!important;line-height:1.4;min-height:48px;padding:10px 5px;overflow-wrap:anywhere}
+ body .premium-search label,body .premium-search input,body .category-picker,body .category-picker select,body .category-switcher a,body .hero-controls button{font-size:1rem;line-height:1.45}
+ body .category-card-title,body .menu-item .item-title{font-size:1.125rem;line-height:1.4;overflow-wrap:anywhere}
+ body .category-card-count,body .category-card-action,body .item-desc,body .tag,body .size-label,body .size-value,body .menu-item .item-copy>.details-link,body .menu-item .card-primary-action{font-size:1rem;line-height:1.5;overflow-wrap:anywhere}
+ body .category-card-action,body .menu-item .item-copy>.details-link,body .menu-item .card-primary-action{min-height:48px;white-space:normal}
+ body .size-value{white-space:normal}
+ body .menu-item{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:10px}
+ body .menu-item>.item-photo,body .menu-item>.item-copy,body .menu-item>.item-footer,body .menu-item>.card-primary-action{grid-column:1/-1;grid-row:auto;min-width:0}
+ body .menu-item>.item-photo img{width:100%;height:auto;max-height:240px;aspect-ratio:4/3;object-fit:cover}
+ body .category-card{grid-template-columns:minmax(80px,30%) minmax(0,1fr);height:auto}
+ body .category-card-copy{min-width:0}
+ body .size-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,5.5rem),1fr))}
+ body .premium-loyalty small,body .premium-loyalty .loyalty-sub,body .family-story-milestones span,body .gourmet-partner p,body .partner-whatsapp,body .xtl-visit,body .partners-thanks,body .partner-card small{font-size:1rem;line-height:1.55}
+ body #cartDialog .cart-guide,body #cartDialog .cart-option,body #cartDialog .cart-note,body #cartDialog .cart-disclaimer,body #cartDialog .cart-next,body #cartDialog .checkout-help,body #cartDialog .checkout-assurance,body #cartDialog .cart-remove,body #cartDialog .order-privacy,body #cartDialog #paymentHint,body #cartDialog #locationStatus,body #cartDialog #fulfillmentEstimate,body #cartDialog #checkoutProgressText,body #cartDialog #deliveryFeeStatus,body #cartDialog #orderUnavailable,body #cartDialog .checkout-account p,body #cartDialog .checkout-account-actions a,body #cartDialog .checkout-account-actions button,body #cartDialog .payment-choices label,body #cartDialog .fulfillment-choices label,body #cartDialog .fulfillment-choice label,body #productDialog .extras-group p{font-size:1rem;line-height:1.5;overflow-wrap:anywhere}
+ body #cartDialog .checkout-progress li{font-size:.875rem;line-height:1.4;overflow-wrap:anywhere}
+ body #cartDialog input:not([type=checkbox]):not([type=radio]),body #cartDialog select,body #cartDialog textarea,body #productDialog input:not([type=checkbox]):not([type=radio]),body #productDialog select,body #productDialog textarea{font-size:1rem;min-height:48px;max-width:100%}
+ body #cartDialog .payment-choices,body #cartDialog .fulfillment-choices{grid-template-columns:minmax(0,1fr)}
+ body .analytics-notice{bottom:12px;max-height:calc(100dvh - 24px)}
+ body>footer.gourmet-footer .footer-main{grid-template-columns:minmax(0,1fr)}
+ body>footer.gourmet-footer .footer-main .footer-brand{display:block}
+ body>footer.gourmet-footer .footer-main p,body>footer.gourmet-footer .footer-main a,body>footer.gourmet-footer .footer-category-links a,body>footer.gourmet-footer .footer-notes,body>footer.gourmet-footer .footer-bottom,body>footer.gourmet-footer .footer-credit{font-size:1rem;line-height:1.55;overflow-wrap:anywhere}
+ body>footer.gourmet-footer .footer-category-links{grid-template-columns:minmax(0,1fr)}
+ body>footer.gourmet-footer .footer-category-links a,body>footer.gourmet-footer .info-actions a{min-height:44px}
+ body>footer.gourmet-footer .privacy-controls{flex-direction:column;align-items:stretch}
+ body>footer.gourmet-footer #analyticsManage{width:100%}
+}
