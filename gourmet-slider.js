@@ -13,6 +13,9 @@ function stop(){if(timer!==null)clearTimeout(timer);timer=null;}
 function schedule(){stop();if(!paused&&!hover&&!focus&&!document.hidden&&!isClosed())timer=setTimeout(()=>{render(index+1);schedule();},6000);}
 function render(next=index){
  index=(next+slides.length)%slides.length;const slide=slides[index],closed=isClosed();
+ const mobile=document.getElementById('heroMobileSource');
+ const lite=slide.image.replace('/img/cardapio/','/img/cardapio-lite/');
+ if(mobile&&mobile.getAttribute('srcset')!==lite)mobile.setAttribute('srcset',lite);
  if(media.getAttribute('src')!==slide.image)media.src=slide.image;media.alt=slide.alt;
  document.getElementById('premiumTitle').textContent=closed?'As luzes se apagaram. Por enquanto.':slide.title;
  document.getElementById('premiumHeroText').textContent=closed?'Nossa cozinha está descansando. Conheça nossas especialidades enquanto não reabrimos.':slide.description;

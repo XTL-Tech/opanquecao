@@ -171,3 +171,6 @@ html.closed-intro:not(.menu-browsing) .premium-cta{color:white}
 .family-story-actions a:focus-visible{outline:2px solid var(--g-wine);outline-offset:3px}
 @media(max-width:1000px){.gourmet-header .header-cta{display:none}}
 @media(max-width:700px){.family-story{margin-inline:16px;scroll-margin-top:84px}.family-story-milestones{grid-template-columns:repeat(2,minmax(0,1fr))}.gourmet-header .site-tabs{flex-wrap:wrap}.gourmet-header .site-tabs a{flex:1 1 28%;white-space:normal}}
+
+/* Keep the responsive picture inside the existing hero geometry. */
+.premium-hero-media picture{display:block;width:100%;height:100%}
