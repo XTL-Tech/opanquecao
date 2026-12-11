@@ -1,0 +1,11 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const html=fs.readFileSync('index.html','utf8');
+assert.doesNotMatch(html,/cdnjs\.cloudflare\.com\/ajax\/libs\/font-awesome|\bfa-check-circle\b/);
+assert.match(html,/<link id="storefrontFonts"[^>]+rel="stylesheet" media="print">/);
+assert.match(html,/fonts\.addEventListener\('load', activate, \{ once: true \}\)/);
+assert.match(html,/<noscript><link href="https:\/\/fonts\.googleapis\.com\//);
+assert.match(html,/family=Montserrat:wght@400;600;700;800&family=Open\+Sans:wght@300;400;600&display=swap/);
+assert.match(html,/<svg class="observation-check" aria-hidden="true" focusable="false"/);
+assert.match(html,/li\.appendChild\(document\.createTextNode\(obs\)\)/);
+console.log('PASS non-blocking fonts, accessible static SVG, unchanged safe observation text');

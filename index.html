@@ -74,10 +74,18 @@
   ]
 }
     </script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&family=Open+Sans:wght@300;400;600&display=swap" rel="stylesheet">
+    <link id="storefrontFonts" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&family=Open+Sans:wght@300;400;600&display=swap" rel="stylesheet" media="print">
+    <script>
+    (() => {
+        const fonts = document.getElementById('storefrontFonts');
+        const activate = () => { fonts.media = 'all'; };
+        fonts.addEventListener('load', activate, { once: true });
+        if (fonts.sheet) activate();
+    })();
+    </script>
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&family=Open+Sans:wght@300;400;600&display=swap" rel="stylesheet"></noscript>
     <link rel="icon" type="image/png" sizes="16x16"  href="favicons/oficial/favicon-16x16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="favicons/oficial/favicon-32x32.png">
     <link rel="icon" type="image/x-icon" href="favicons/oficial/favicon.ico">
@@ -1403,7 +1411,7 @@ if(location.hostname==='opanquecao.vercel.app'){
         // 3. Gerar Observações
         data.observacoes.forEach(obs => {
             const li = document.createElement('li');
-            li.innerHTML = '<i class="fas fa-check-circle" style="color:var(--primary); margin-right:8px"></i> ';
+            li.innerHTML = '<svg class="observation-check" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 16 16" style="color:var(--primary);margin-right:8px;vertical-align:-2px"><circle cx="8" cy="8" r="7.5" fill="currentColor"/><path d="m4.5 8 2.3 2.3 4.7-4.6" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> ';
             li.appendChild(document.createTextNode(obs));
             obsList.appendChild(li);
         });
