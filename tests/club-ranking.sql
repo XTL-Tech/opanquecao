@@ -26,8 +26,8 @@ INSERT INTO dp.pix_refund_requests(request_id,amount_cents,reason,state,requeste
 SELECT request_id,100,'Teste de exclusão','approved','qa-staff','qa-staff' FROM dp.orders WHERE ref_code='00000005';
 DO $$
 BEGIN
- IF (SELECT position FROM dp.club_rank('qa-account-a',2026) WHERE own AND category='pancake') IS DISTINCT FROM 2::bigint THEN RAISE EXCEPTION 'own ranking wrong';END IF;
- IF (SELECT position FROM dp.club_rank('qa-account-a',2026) WHERE alias='Panque BBBBBBBBBB' AND category='pancake') IS DISTINCT FROM 3::bigint THEN RAISE EXCEPTION 'refund, cancelled or conflicting account counted';END IF;
+ IF (SELECT "position" FROM dp.club_rank('qa-account-a',2026) WHERE own AND category='pancake') IS DISTINCT FROM 2::bigint THEN RAISE EXCEPTION 'own ranking wrong';END IF;
+ IF (SELECT "position" FROM dp.club_rank('qa-account-a',2026) WHERE alias='Panque BBBBBBBBBB' AND category='pancake') IS DISTINCT FROM 3::bigint THEN RAISE EXCEPTION 'refund, cancelled or conflicting account counted';END IF;
  IF EXISTS(SELECT 1 FROM dp.club_rank('qa-account-a',2026) WHERE alias='Panque CCCCCCCCCC') THEN RAISE EXCEPTION 'private alias exposed';END IF;
  IF EXISTS(SELECT 1 FROM dp.club_rank('qa-account-d',2026)) THEN RAISE EXCEPTION 'no CPF access';END IF;
  IF EXISTS(SELECT 1 FROM dp.club_rank('qa-account-a',2027)) THEN RAISE EXCEPTION 'new season not empty';END IF;

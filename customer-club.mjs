@@ -1,6 +1,6 @@
 import {accountRequest} from './customer-account-client.mjs';
 const $=id=>document.getElementById(id);
-let epoch=0,selected=1,hasCpf=false,saving=false;
+let epoch=0,selected=1,hasCpf=false,rankingEnabled=false,saving=false;
 const path=id=>'/img/avatares/chef-'+String(Number.isInteger(id)&&id>=1&&id<=34?id:1).padStart(2,'0')+'.svg';
 const categories={pancake:'Rei das Panquecas',orders:'Cliente Fiel',visits:'De Casa'};
 function status(s){$('clubStatus').textContent=s;}
@@ -11,8 +11,8 @@ function render(p){avatars();choose(p.avatar_id);$('clubAlias').textContent=p.pu
 function renderRank(d){const root=$('clubPositions');root.replaceChildren();const select=$('clubYear');if(!select.options.length){for(let y=d.currentYear;y>=2026;y--)select.add(new Option(String(y),String(y)));}select.value=String(d.year);
  for(const [key,title] of Object.entries(categories)){const h=document.createElement('h3');h.textContent=title;root.append(h);const rows=d.entries.filter(r=>r.category===key);const own=rows.find(r=>r.own);const note=document.createElement('p');note.textContent=own?'Sua posição: '+own.position+'º':'Você ainda não possui classificação nesta categoria.';root.append(note);for(const r of rows){if(r.own&&!$('clubVisibility').checked)continue;const row=document.createElement('div');row.className='club-rank-row';const t=document.createElement('strong');t.textContent=r.position+'º · '+(r.own?'Você':r.alias||'Participante');row.append(image(r.avatarId,36),t);root.append(row);}}
 }
-async function refresh(e=epoch,year){if(!hasCpf)return;const d=await accountRequest('club_ranking',null,year?{year}:{});if(e===epoch)renderRank(d);}
-export function hideClub(){epoch++;hasCpf=false;const p=$('clubPanel');if(p)p.hidden=true;$('clubPositions')?.replaceChildren();if($('clubYear'))$('clubYear').replaceChildren();if($('clubAlias'))$('clubAlias').textContent='';if($('clubVisibility'))$('clubVisibility').checked=false;if($('clubAvatar'))$('clubAvatar').removeAttribute('src');}
-export async function showClub(enabled,cpf){hideClub();if(!enabled||!$('clubPanel'))return;const e=epoch;hasCpf=cpf;try{const p=await accountRequest('club_profile');if(e!==epoch)return;render(p);$('clubPanel').hidden=false;$('clubRanking').hidden=!cpf;await refresh(e);}catch(err){if(e===epoch){$('clubPanel').hidden=false;status('Clube temporariamente indisponível.');}}}
+async function refresh(e=epoch,year){if(!hasCpf||!rankingEnabled)return;const d=await accountRequest('club_ranking',null,year?{year}:{});if(e===epoch)renderRank(d);}
+export function hideClub(){epoch++;hasCpf=false;rankingEnabled=false;const p=$('clubPanel');if(p)p.hidden=true;$('clubPositions')?.replaceChildren();if($('clubYear'))$('clubYear').replaceChildren();if($('clubAlias'))$('clubAlias').textContent='';if($('clubVisibility'))$('clubVisibility').checked=false;if($('clubAvatar'))$('clubAvatar').removeAttribute('src');}
+export async function showClub(enabled,cpf,rankEnabled){hideClub();if(!enabled||!$('clubPanel'))return;const e=epoch;hasCpf=cpf;rankingEnabled=rankEnabled;try{const p=await accountRequest('club_profile');if(e!==epoch)return;render(p);$('clubPanel').hidden=false;$('clubRanking').hidden=!(cpf&&rankingEnabled);$('clubVisibility').closest('label').hidden=!rankingEnabled;await refresh(e);}catch(err){if(e===epoch){$('clubPanel').hidden=false;status('Clube temporariamente indisponível.');}}}
 if($('clubSave'))$('clubSave').onclick=async()=>{if(saving)return;saving=true;const e=epoch,b=$('clubSave');b.disabled=true;try{const p=await accountRequest('club_save',{avatarId:selected,rankingVisible:$('clubVisibility').checked});if(e!==epoch)return;render(p);status('Perfil salvo.');await refresh(e,$('clubYear').value);}catch(err){if(e===epoch)status(err.message||'Não foi possível salvar.');}finally{saving=false;b.disabled=false;}};
 if($('clubRefresh'))$('clubRefresh').onclick=()=>refresh(epoch,$('clubYear').value).catch(()=>status('Não foi possível atualizar a classificação.'));

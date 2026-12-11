@@ -57,7 +57,7 @@ async function showAccount(state){
  if(birth){$('profileStep').hidden=!enrollment;$('birthField').hidden=!enrollment;birth.disabled=!enrollment;birth.required=false;birth.value=p.birthDate||'';birth.max=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
  $('panqueCoinsMembership').hidden=!enrollment;
  $('panqueCoinsMembershipStatus').textContent=p.hasCpf===true?'Você já participa do PanqueCoins! O acúmulo e o resgate serão liberados quando o programa for ativado.':'Informe seu CPF e salve seus dados para participar automaticamente.';
- void showClub(config?.clubEnabled===true,state.profile?.hasCpf===true);
+ void showClub(config?.clubEnabled===true,state.profile?.hasCpf===true,config?.rankingEnabled===true);
  clearAddress();await loadAddresses();
 }
 async function showLogin(){
