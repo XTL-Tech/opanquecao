@@ -37,6 +37,7 @@ async function action(req,actor,body){
   return {customer};
  }
  if(a==='manual_order'){
+  if(lite.enabled()&&(process.env.PANQUECOINS_PRESENTIAL_ENABLED!=='true'||!body.comandaId))throw new auth.AuthError('No modo simplificado, somente pedidos de comandas identificadas são permitidos.',403);
   const tab=body.comandaId?await comandas.context(actor,body.comandaId):null;
   const customer=tab?{id:tab.customer_id,name:tab.name,phone:tab.phone}:await db.upsertCustomer({name:c.name(body.name),phone:c.phone(body.phone)});
   const {normalizeFulfillment,standardDeliveryFee}=await import('../fulfillment.mjs');
@@ -49,7 +50,7 @@ async function action(req,actor,body){
   const result=await db.createOrder({
    requestId:randomUUID(),customer,items,fulfillment,
    note:c.note(body.note,400),origin:'manual',status:'awaiting_acceptance',
-   telegramState:'not_applicable',comandaId:tab?.id,deliveryFeeCents
+   telegramState:'not_applicable',comandaId:tab?.id,deliveryFeeCents,accountSubject:tab?.account_subject||null
   });
   return {order:result.record};
  }
@@ -170,7 +171,7 @@ module.exports=async function handler(req,res){
    if(act==='live_bi')return respond(res,200,await liveBI.live(actor));
    if(act==='management_reports')return respond(res,200,await reports.report(actor,req.query));
    if(act==='after_sales')return respond(res,200,await afterSales.queue(actor));
-   if(act==='dashboard')return respond(res,200,{actor,lite:lite.enabled(),...await db.dashboard()});
+   if(act==='dashboard')return respond(res,200,{actor,lite:lite.enabled(),presentialClub:process.env.PANQUECOINS_PRESENTIAL_ENABLED==='true',...await db.dashboard()});
    if(act==='catalog')return respond(res,200,{catalog:await db.getCatalog()});
    if(act==='customers')return respond(res,200,{customers:await db.searchCustomers(req.query?.term,req.query?.cursor||0)});
    if(act==='orders')return respond(res,200,{orders:await db.searchOrders({term:req.query?.term,status:req.query?.status,channel:req.query?.channel,before:req.query?.before,beforeId:req.query?.beforeId})});
