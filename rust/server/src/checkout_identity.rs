@@ -9,7 +9,7 @@ pub enum Rejection { Forbidden, Unauthenticated, Unavailable }
 #[derive(Debug)]
 pub(super) struct Actor { subject: String }
 impl Actor { pub(super) fn subject(&self)->&str {&self.subject} }
-fn auth_cookie_name(s:&str)->bool{
+pub(super) fn auth_cookie_name(s:&str)->bool{
     let s=s.to_ascii_lowercase();
     let s=s.strip_prefix("__secure-").or_else(||s.strip_prefix("__host-")).unwrap_or(&s);
     (s.starts_with("better-auth")||s.starts_with("neon-auth")) &&
@@ -20,7 +20,7 @@ fn hex_decode(s:&str)->Option<String>{
     let bytes=(0..s.len()).step_by(2).map(|i|u8::from_str_radix(&s[i..i+2],16).ok()).collect::<Option<Vec<_>>>()?;
     String::from_utf8(bytes).ok()
 }
-fn cookies(header:&str)->Result<Option<String>,Rejection>{
+pub(super) fn cookies(header:&str)->Result<Option<String>,Rejection>{
     if header.len()>16384{return Err(Rejection::Forbidden);}
     let mut out=std::collections::BTreeMap::new();
     for part in header.split(';'){
@@ -34,7 +34,7 @@ fn cookies(header:&str)->Result<Option<String>,Rejection>{
     if out.is_empty(){return Ok(None);}
     Ok(Some(out.into_iter().map(|(k,v)|format!("{k}={v}")).collect::<Vec<_>>().join("; ")))
 }
-fn https_url(raw:&str)->Option<Url>{
+pub(super) fn https_url(raw:&str)->Option<Url>{
     let url=Url::parse(raw).ok()?;
     if url.scheme()!="https"||url.host_str().is_none()||!url.username().is_empty()||url.password().is_some()||url.query().is_some()||url.fragment().is_some(){return None;}
     Some(url)

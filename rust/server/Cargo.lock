@@ -796,6 +796,7 @@ dependencies = [
  "http-body-util",
  "native-tls",
  "opanquecao-core",
+ "openssl",
  "postgres-native-tls",
  "reqwest",
  "serde_json",
