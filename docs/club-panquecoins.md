@@ -1,0 +1,8 @@
+# Clube PanqueCoins — temporada informativa
+- Conta autenticada e CPF vinculado: classificação automática privada. Avatar disponível para qualquer conta.
+- 2026: compras elegíveis desde 01/01/2026 até 31/12/2026, sem prêmio. A temporada corrente é calculada no fuso America/Sao_Paulo; em 01/01/2027 o placar corrente consulta apenas 2027, sem apagar compras de 2026. Histórico recalculável, não instantâneo imutável.
+- Três categorias: gasto em panquecas, compras distintas, visitas (comandas fechadas distintas). Pagos e concluídos, CPF vinculado, pedidos com vínculo de conta explícito ou cliente formalmente vinculado. Conflito de vínculos excluído. Estornos aprovados/processando/confirmados/incertos excluídos. Sem aproximação por telefone.
+- Apelido aleatório e avatar só são exibidos a outros clientes autenticados mediante autorização revogável. Nome real, valores e CPF não aparecem. Nome público personalizado e página aberta pendentes de avaliação.
+- 34 SVG locais: 12 cozinheiros, 12 cozinheiras, 10 estilos livres. Coleção inicial em estilo ilustrativo inspirado na marca, não artes finais homologadas.
+- Flag PANQUECOINS_CLUB_ENABLED false por padrão; habilitar apenas após migration 112, teste SQL em banco descartável, revisão visual, verificação dos vínculos reais e homologação. Não ativar prêmio, cashback, resgate ou créditos.
+- Sem migração automática do banco comercial. Não vincular cadastros presenciais por telefone/CPF parcial: chaves HMAC distintas. Reconciliar identidade presencial com evidência e autorização em missão própria.

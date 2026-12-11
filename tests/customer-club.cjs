@@ -1,0 +1,22 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom'),db=require('../lib/backoffice-neon'),club=require('../lib/customer-club');
+(async()=>{
+ assert.equal(club.enabled(),false);
+ await assert.rejects(()=>club.ranking('account-a'),e=>e.status===503);
+ process.env.PANQUECOINS_CLUB_ENABLED='true';
+ await assert.rejects(()=>club.ranking('account-a'),e=>e.status===503);
+ process.env.PANQUECOINS_RANKING_ENABLED='true';
+ const queries=[];db.run=async(sql,params)=>{queries.push({sql,params});if(sql.includes('club_rank'))return [{category:'orders',position:'2',alias:'Panque ABCDEF1234',own:true,avatar_id:1}];return [{avatar_id:1,public_alias:'Panque ABCDEF1234',ranking_visible:false}]};
+ assert.equal(club.yearOf(),club.currentYear());assert.throws(()=>club.yearOf(2025));assert.throws(()=>club.yearOf(club.currentYear()+1));assert.throws(()=>club.yearOf('2026x'));
+ for(const id of [0,35,'1',1.5,null])await assert.rejects(()=>club.save('account-a',{avatarId:id,rankingVisible:false}));
+ await assert.rejects(()=>club.save('account-a',{avatarId:1,rankingVisible:'true'}));
+ await club.save('account-a',{avatarId:34,rankingVisible:false,subject:'account-b'});
+ assert.deepEqual(queries.at(-1).params,['account-a',34,false]);
+ const rank=await club.ranking('account-a',2026);assert.equal(rank.prize,false);assert.equal(rank.entries[0].position,2);assert.deepEqual(queries.at(-1).params,['account-a',2026]);
+ const paths=fs.readdirSync('img/avatares').filter(x=>/^chef-\d\d\.svg$/.test(x));assert.equal(paths.length,34);
+ const variants=new Set();
+ for(const path of paths){const svg=fs.readFileSync('img/avatares/'+path,'utf8');assert.match(svg,/viewBox="0 0 128 128"/);assert.doesNotMatch(svg,/<script|\bon\w+=|<foreignObject|\bhref=/i);variants.add(svg.replace(/<title>.*?<\/title>/,''));}assert.equal(variants.size,34);
+ const dom=new JSDOM(fs.readFileSync('minha-conta.html','utf8')).window.document;assert.ok(dom.querySelector('#clubPanel[hidden]'));assert.equal(dom.querySelector('#clubVisibility').checked,false);
+ console.log('PASS club: 34 distinct local avatars, private by default, authenticated owner parameters, annual bounds and no prize');
+})().catch(e=>{console.error(e);process.exitCode=1});
