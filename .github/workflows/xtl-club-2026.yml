@@ -32,7 +32,7 @@ jobs:
       - run: node tests/customer-club.cjs
       - name: Apply actual schema to disposable database
         run: |
-          for n in 001_backoffice 004_operational_roles 007_comandas 008_customer_cpf_identity 009_fiscal_refunds_ranking 014_customer_accounts 100_customer_cpf_delivery 102_account_order_contacts 112_club_profiles_ranking; do
+          for n in 001_backoffice 004_operational_roles 006_cashback_foundation 007_comandas 008_customer_cpf_identity 009_fiscal_refunds_ranking 014_customer_accounts 100_customer_cpf_delivery 101_presential_guest 102_account_order_contacts 112_club_profiles_ranking; do
             psql -v ON_ERROR_STOP=1 -f "neon/migrations/$n.sql"
           done
           psql -v ON_ERROR_STOP=1 -f tests/club-ranking.sql
