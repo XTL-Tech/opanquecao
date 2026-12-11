@@ -72,8 +72,33 @@ pub async fn store(req:Request)->Result<Response<ResponseBody>,Error>{
         Ok(Some(v))=>reply(200,v),_=>reply(503,closed())
     }
 }
+/// Readiness of the two real read-side adapters. Never claims checkout readiness.
+fn read_health(catalog_ok:bool,store_ok:bool)->(u16,Value){
+    let ok=catalog_ok && store_ok;
+    (if ok{200}else{503},json!({"ok":ok,"scope":"read_adapters","status":if ok{"online"}else{"unavailable"}}))
+}
+pub async fn health(req:Request)->Result<Response<ResponseBody>,Error>{
+    if req.method().as_str()!="GET"{return reply(405,json!({"ok":false,"error":"method_not_allowed"}));}
+    let checks=tokio::time::timeout(Duration::from_secs(5),async{
+        tokio::join!(load_catalog(),load_store())
+    }).await;
+    let (status,body)=match checks{
+        Ok((catalog,store))=>read_health(catalog.is_some(),store.is_some()),
+        Err(_)=>read_health(false,false),
+    };
+    reply(status,body)
+}
 #[cfg(test)]
 mod tests{
+    #[test]
+    fn health_requires_both_real_adapters(){
+        for (catalog,store) in [(false,false),(true,false),(false,true),(true,true)]{
+            let (status,body)=super::read_health(catalog,store);
+            assert_eq!(status,if catalog && store{200}else{503});
+            assert_eq!(body["ok"],catalog && store);
+            assert_eq!(body["scope"],"read_adapters");
+        }
+    }
     use super::*;
     #[test]fn unavailable_never_opens_or_offers_demo(){
         let v=closed();
