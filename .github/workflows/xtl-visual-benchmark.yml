@@ -1,0 +1,65 @@
+name: XTL isolated visual benchmark
+on:
+  push:
+    branches: [qa/xtl-mobile-image-budget]
+    paths: ['index.html','gourmet-slider.js','gourmet.css','tests/visual-benchmark-server.py','tests/visual-benchmark.cjs','.github/workflows/xtl-visual-benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare exact baseline and isolated servers
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/xtl-before" 6fee3f10b928ea40d774d8879f6bb358c98026e2
+          mkdir -p reports
+          python3 tests/visual-benchmark-server.py "$RUNNER_TEMP/xtl-before" 8765 >"$RUNNER_TEMP/xtl-before.log" 2>&1 &
+          python3 tests/visual-benchmark-server.py "$PWD" 8766 >"$RUNNER_TEMP/xtl-after.log" 2>&1 &
+          for port in 8765 8766; do
+            curl --fail --silent --retry 5 --retry-connrefused "http://127.0.0.1:$port/api/store-status"
+          done
+      - name: Install pinned browser test tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/xtl-browser" --ignore-scripts --no-audit --no-fund playwright@1.51.1 lighthouse@12.6.0
+          google-chrome --version
+      - name: Validate mobile and desktop image rendering
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/xtl-browser/node_modules"
+          export CHROME_PATH="$(command -v google-chrome)"
+          node tests/visual-benchmark.cjs
+      - name: Measure three interleaved mobile runs on identical fixtures
+        run: |
+          for i in 1 2 3; do
+            for version in before after; do
+              port=8765
+              if [ "$version" = after ]; then port=8766; fi
+              "$RUNNER_TEMP/xtl-browser/node_modules/.bin/lighthouse" "http://127.0.0.1:$port/" --form-factor=mobile --only-categories=performance --output=json --output-path="reports/$version-$i.json" --chrome-flags="--headless --no-sandbox" --quiet
+            done
+          done
+          python3 - <<'PY'
+          import json,statistics
+          from pathlib import Path
+          out={'scope':'isolated loopback UI benchmark; fixed catalog snapshot, closed-store fixture; not commercial or Rust-vs-JS backend evidence'}
+          for version,port in [('before',8765),('after',8766)]:
+              rows=[]
+              for i in range(1,4):
+                  r=json.loads(Path(f'reports/{version}-{i}.json').read_text())
+                  assert not r.get('runtimeError')
+                  assert r['finalDisplayedUrl']==f'http://127.0.0.1:{port}/'
+                  a=r['audits']
+                  rows.append({'score':r['categories']['performance']['score']*100,'lcp_ms':a['largest-contentful-paint']['numericValue'],'fcp_ms':a['first-contentful-paint']['numericValue'],'bytes':a['total-byte-weight']['numericValue'],'cls':a['cumulative-layout-shift']['numericValue'],'tbt_ms':a['total-blocking-time']['numericValue']})
+              out[version]={'samples':rows,'median':{k:statistics.median(x[k] for x in rows) for k in rows[0]}}
+          print(json.dumps(out,indent=2))
+          Path('reports/summary.json').write_text(json.dumps(out,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xtl-isolated-visual-benchmark
+          path: reports/
+          retention-days: 7
