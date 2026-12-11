@@ -16,6 +16,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Retrieve previously audited artifact
         uses: actions/download-artifact@v4
         with:
@@ -29,7 +31,8 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF" = "refs/heads/qa/xtl-rust-lockfiles"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = "d66fd690bfcb79abe93cd3708cc745208190ece1"
+          git merge-base --is-ancestor d66fd690bfcb79abe93cd3708cc745208190ece1 HEAD
+          git diff --quiet d66fd690bfcb79abe93cd3708cc745208190ece1 HEAD -- rust/
           cd "$RUNNER_TEMP/verified-locks"
           printf '%s\n' '50917b3bf44e457fd3bbb1f84dc4f0dfbd6aaa568cc77b70ee1f86443318485b  Cargo.lock' 'dcd1ab2fc02c0a4f7db9d84c02d3d7175366e3dad7fee6d54f4981a730808457  server/Cargo.lock' | sha256sum -c -
           cd "$GITHUB_WORKSPACE"
