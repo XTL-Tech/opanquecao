@@ -14,6 +14,11 @@ const {chromium}=require('playwright');
     return route.continue();
    });
    const page=await context.newPage();
+   const heroRequests=[];
+   page.on('request',request=>{
+     const u=new URL(request.url());
+     if(u.origin==='http://127.0.0.1:'+port&&/\/img\/cardapio(?:-lite)?\/c02-p15\.webp$/.test(u.pathname))heroRequests.push(u.pathname);
+   });
    await page.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
    await page.waitForFunction(()=>window.storeOperationStatus?.open===false && document.querySelector('#storeClosedDialog')?.open===true,{},{timeout:15000});
    await page.screenshot({path:'reports/'+name+'-'+mode+'-closed.png'});
@@ -25,6 +30,10 @@ const {chromium}=require('playwright');
    assert.ok(info.width>0&&info.height>0&&info.rect.width>0&&info.rect.height>0);
    assert.ok(info.src.includes(mode==='mobile'?'/img/cardapio-lite/':'/img/cardapio/'),JSON.stringify(info));
    if(name==='after'){
+    const expected=mode==='mobile'?'/img/cardapio-lite/c02-p15.webp':'/img/cardapio/c02-p15.webp';
+    assert.deepEqual(heroRequests,[expected],'Preload must not duplicate or download wrong hero variant');
+    assert.equal(await page.locator('link[rel="preload"][as="image"]').count(),2);
+    console.log('PASS responsive preload without duplicate request',mode,JSON.stringify(heroRequests));
     await page.waitForFunction(()=>document.getElementById('storefrontFonts')?.media==='all',{},{timeout:15000});
     await page.evaluate(async()=>{
      await document.fonts.load('400 16px "Open Sans"','Panquecão');
