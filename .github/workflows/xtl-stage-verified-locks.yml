@@ -1,0 +1,43 @@
+name: XTL stage verified dependency locks
+on:
+  push:
+    branches: [qa/xtl-rust-lockfiles]
+    paths: ['.github/workflows/xtl-stage-verified-locks.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stage:
+    if: github.repository == 'XTL-Tech/opanquecao' && github.ref == 'refs/heads/qa/xtl-rust-lockfiles'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve previously audited artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: xtl-verified-cargo-locks
+          run-id: 48687562080
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/verified-locks
+      - name: Verify and version exact lockfiles in QA only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/qa/xtl-rust-lockfiles"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "d66fd690bfcb79abe93cd3708cc745208190ece1"
+          cd "$RUNNER_TEMP/verified-locks"
+          printf '%s\n' '50917b3bf44e457fd3bbb1f84dc4f0dfbd6aaa568cc77b70ee1f86443318485b  Cargo.lock' 'dcd1ab2fc02c0a4f7db9d84c02d3d7175366e3dad7fee6d54f4981a730808457  server/Cargo.lock' | sha256sum -c -
+          cd "$GITHUB_WORKSPACE"
+          test ! -e rust/Cargo.lock
+          test ! -e rust/server/Cargo.lock
+          install -m 0644 "$RUNNER_TEMP/verified-locks/Cargo.lock" rust/Cargo.lock
+          install -m 0644 "$RUNNER_TEMP/verified-locks/server/Cargo.lock" rust/server/Cargo.lock
+          git add -- rust/Cargo.lock rust/server/Cargo.lock
+          test "$(git diff --cached --name-only)" = "$(printf 'rust/Cargo.lock\nrust/server/Cargo.lock')"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "build: version audited Rust dependency locks"
+          git push origin HEAD:refs/heads/qa/xtl-rust-lockfiles
