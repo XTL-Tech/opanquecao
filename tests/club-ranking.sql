@@ -20,8 +20,8 @@ SELECT gen_random_uuid(),lpad(n::text,8,'0'),CASE WHEN n IN(2,4,5) THEN '2222222
  jsonb_build_array(jsonb_build_object('category','panquecas-doces','cents',CASE WHEN n=1 THEN 5000 WHEN n=2 THEN 3000 WHEN n=3 THEN 6000 ELSE 99999 END,'quantity',1)),
  '{"type":"pickup"}'::jsonb,CASE WHEN n=1 THEN 5000 WHEN n=2 THEN 3000 WHEN n=3 THEN 6000 ELSE 99999 END,0,'pix','paid',
  CASE WHEN n=6 THEN '2025-12-31'::date ELSE '2026-01-02'::date END,repeat('a',64),
- CASE WHEN n IN(2,4,5) THEN 'qa-account-b' WHEN n=3 THEN 'qa-account-c' WHEN n=7 THEN 'qa-account-b' ELSE 'qa-account-a' END
-FROM generate_series(1,7) n;
+ CASE WHEN n IN(2,4,5) THEN 'qa-account-b' WHEN n=3 THEN 'qa-account-c' WHEN n=7 THEN 'qa-account-b' WHEN n=8 THEN NULL ELSE 'qa-account-a' END
+FROM generate_series(1,8) n;
 INSERT INTO dp.pix_refund_requests(request_id,amount_cents,reason,state,requested_by,approved_by)
 SELECT request_id,100,'Teste de exclusão','approved','qa-staff','qa-staff' FROM dp.orders WHERE ref_code='00000005';
 DO $$

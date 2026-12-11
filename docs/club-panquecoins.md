@@ -9,3 +9,6 @@
 
 ## Rollout
 Perfil e ranking têm flags separadas. A configuração do cliente verifica tabela protegida e permissões antes de expor o perfil, e função protegida antes de exibir o ranking. Em indisponibilidade, os recursos ficam ocultos sem bloquear o login. A fase de ranking exige comandas e estornos no banco comercial; não ativar por aproximação.
+
+## Produção — vínculo de compra
+O checkout envia apenas uma intenção booleana de associar à conta; o backend valida sessão, CPF e contato. Ranking usa exclusivamente orders.account_subject, nunca herança retroativa pelo cliente. Migration 114 cria dependências ausentes sem habilitar operações financeiras; 115 reforça o vínculo explícito. Visitas aguardam o fluxo de comanda autenticado pela equipe. A classificação informativa não significa que haja dados classificados.

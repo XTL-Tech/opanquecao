@@ -835,13 +835,14 @@ checkoutForm.onsubmit = async event => {
         orderStatus.textContent = 'Escolha seus itens antes de continuar.';
         return;
     }
-    let lines, customer, note, signature, fulfillment;
+    let lines, customer, note, signature, fulfillment, linkAccount;
     try {
         customer = validateCustomer();
         fulfillment = getFulfillment();
         lines = priceOrder(catalog, cart);
         note = checkoutForm.elements.orderNote.value.trim();
-        signature = JSON.stringify({lines, customer, note, fulfillment});
+        linkAccount=!localMode&&activeAccount?.profile?.hasCpf===true&&activeAccount.profile.name===customer.name&&activeAccount.profile.phone===customer.phone;
+        signature = JSON.stringify({lines, customer, note, fulfillment, linkAccount, accountEpoch});
     } catch (error) {
         orderStatus.textContent = error?.message || 'Confira o pedido e seu contato.';
         return;
@@ -871,7 +872,7 @@ checkoutForm.onsubmit = async event => {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    requestId: trackingId, name: customer.name, phone: customer.phone,
+                    requestId: trackingId, name: customer.name, phone: customer.phone, linkAccount:linkAccount===true,
                     lines, note,
                     fulfillment: fulfillment.type === 'delivery'
                         ? {...fulfillment, neighborhood: checkoutForm.elements.deliveryNeighborhood.value, otherNeighborhood: checkoutForm.elements.deliveryOtherNeighborhood.value, latitude: fulfillment.location?.latitude,
@@ -882,7 +883,7 @@ checkoutForm.onsubmit = async event => {
                 signal: AbortSignal.timeout(50000)
             });
             const data = await response.json();
-            if((response.status===401||response.status===403)&&fulfillment.type==='delivery'&&deliveryAccountRequired){const e=new Error(data.error||'Confira sua conta.');e.accountRequired=true;throw e;}
+            if((response.status===401||response.status===403)&&(linkAccount||(fulfillment.type==='delivery'&&deliveryAccountRequired))){const e=new Error(data.error||'Confira sua conta.');e.accountRequired=true;throw e;}
             if(response.status===423){const e=new Error('Loja fechada. Volte no próximo expediente.');e.storeClosed=true;throw e;}
             if (!response.ok || data.status !== 'registered' || data.pending) {
                 throw new Error(data.error || 'Não foi possível confirmar seu pré-pedido.');

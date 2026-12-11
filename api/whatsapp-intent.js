@@ -51,10 +51,11 @@ module.exports = async function handler(req, res) {
         return res.status(400).json({ error: error?.message || 'Confira o endereço e a modalidade do pedido.' });
     }
     let accountSubject=null;
-    if(deliveryDetails.type==='delivery'&&(digital.enabled()||require('../lib/customer-cpf').enabled())){
-        try{accountSubject=await require('../lib/customer-cpf').requireDeliveryAccount(req,clean(name,80),normalizedPhone);}
-        catch(e){return res.status([401,403].includes(e.status)?e.status:503).json({error:[401,403].includes(e.status)?e.message:'Não foi possível validar sua conta.'});}
-    }
+    const accountIdentity=require('../lib/customer-cpf');
+    const requiresAccount=deliveryDetails.type==='delivery'&&(digital.enabled()||accountIdentity.enabled());
+    const requestedAccount=raw.linkAccount===true&&process.env.PANQUECOINS_CLUB_ENABLED==='true';
+    try{accountSubject=await accountIdentity.orderAccount(req,deliveryDetails,clean(name,80),normalizedPhone,requiresAccount,requestedAccount);}
+    catch(e){return res.status([401,403].includes(e.status)?e.status:503).json({error:[401,403].includes(e.status)?e.message:'Não foi possível validar sua conta.'});}
     // Fail closed: nunca informar a equipe de que um pedido é válido sem
     // conferir catálogo e horário no servidor.
     try {
