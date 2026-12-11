@@ -47,6 +47,7 @@ BEGIN
 END $$;
 CREATE OR REPLACE FUNCTION dp.club_guard_tab() RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $$
 BEGIN
+ IF TG_OP='UPDATE' AND OLD.account_subject IS NULL AND NEW.account_subject IS NOT NULL THEN RAISE EXCEPTION 'Não vincule comandas antigas'; END IF;
  IF TG_OP='UPDATE' AND OLD.account_subject IS NOT NULL THEN
   IF NEW.account_subject IS NULL AND NOT EXISTS(SELECT 1 FROM dp.customer_accounts WHERE subject=OLD.account_subject) THEN RETURN NEW; END IF;
   IF (NEW.account_subject,NEW.customer_id,NEW.cpf_key,NEW.cpf_suffix,NEW.table_number) IS DISTINCT FROM (OLD.account_subject,OLD.customer_id,OLD.cpf_key,OLD.cpf_suffix,OLD.table_number) THEN RAISE EXCEPTION 'Identidade da comanda imutável'; END IF;

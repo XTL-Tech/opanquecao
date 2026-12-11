@@ -4,6 +4,7 @@ process.env.PANQUECOINS_PRESENTIAL_ENABLED='true';process.env.CUSTOMER_CPF_HMAC_
 const actor={id:'staff-test',role:'manager'},raw='52998224725',f=cpf.fingerprint(raw);
 let query,params;db.run=async(s,p)=>{query=s;params=p;return [{id:'11111111-1111-4111-8111-111111111111'}]};
 (async()=>{
+ const lite=require('../lib/lite-admin');assert.equal(lite.allowedAction('GET','comandas'),true);assert.equal(lite.allowedAction('POST','manual_order'),true);assert.equal(lite.allowedAction('POST','refund_execute'),false);assert.equal(lite.allowedRole('attendant'),false);
  await assert.rejects(()=>tabs.open(actor,{cpf:raw,table:3}),e=>e.status===409);
  await assert.rejects(()=>tabs.open({role:'courier'},{cpf:raw,table:3,confirmIdentity:true}),e=>e.status===403);
  await tabs.open(actor,{cpf:raw,table:3,confirmIdentity:true,subject:'untrusted'});

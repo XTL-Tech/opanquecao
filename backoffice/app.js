@@ -156,8 +156,9 @@
   try{await pending;}finally{if(S.catalogPending===pending)S.catalogPending=null;}
  }
  const liteTabs=new Set(['orders','customers','catalog','store-hours']);
+ const liteTabAllowed=tab=>liteTabs.has(tab)||(tab==='comandas'&&S.data?.presentialClub===true);
  function showTab(tab){
-  if(S.data?.lite&&!liteTabs.has(tab))return;
+  if(S.data?.lite&&!liteTabAllowed(tab))return;
   if(S.data?.operational)return;
   if(['kitchen','courier','integrations'].includes(tab)&&S.actor?.role!=='admin')return;
   if(['reports','bi','ranking','fiscal','partners','store-hours'].includes(tab)&&!['admin','manager'].includes(S.actor?.role))return;
@@ -188,7 +189,7 @@
   $('#staffRole').textContent=S.actor.role==='admin'?'Superadministrador XTL':S.actor.role==='manager'?'Administração do estabelecimento':'Atendimento';
   document.querySelectorAll('[data-superadmin]').forEach(n=>n.hidden=S.actor.role!=='admin');
   document.querySelectorAll('[data-management]').forEach(n=>n.hidden=!['admin','manager'].includes(S.actor.role));
-  if(S.data.lite){document.querySelectorAll('[data-tab]').forEach(n=>n.hidden=!liteTabs.has(n.dataset.tab));$('#staffRole').textContent='Administração';$('#newOrder').hidden=true;$('#liteAccounts').hidden=false;}
+  if(S.data.lite){document.querySelectorAll('[data-tab]').forEach(n=>n.hidden=!liteTabAllowed(n.dataset.tab));$('#staffRole').textContent='Administração';$('#newOrder').hidden=true;$('#liteAccounts').hidden=false;}
   $('#pendingCount').textContent=S.data.orders.filter(x=>['pending_customer','awaiting_acceptance'].includes(x.status)).length||'';
   renderTab();if(!S.data.lite&&S.tab!=='after-sales')void refreshAfterSales();
  }
@@ -846,7 +847,7 @@
     const d=await run('comanda_customer',{cpf:typed});if(input.value!==typed)return;
     const x=d.customer;
     if(d.clubIdentity){
-     if(!x){$('#comandaIdentity').textContent='Conta com CPF não localizada. Atenda pelo pedido manual comum ou oriente o cliente a criar conta.';return;}
+     if(!x){$('#comandaIdentity').textContent='Conta com CPF não localizada. Continue pelo atendimento habitual sem ranking ou oriente o cliente a criar conta.';return;}
      if(x.tab_id)cf.elements.table.value=x.table_number;
      $('#comandaConfirmIdentity').hidden=false;$('#comandaIdentity').textContent='Conta localizada: '+x.customer_name+' · CPF final '+x.cpf_suffix;cf.dataset.ready='yes';$('#comandaOpen').disabled=false;return;
     }
