@@ -16,7 +16,7 @@ const {chromium}=require('playwright');
    await page.locator('#storeClosedDialog[open]').waitFor({timeout:15000});
    await page.locator('#dismissStoreClosed').click();
    assert.equal(await page.locator('header .xtl-food-top-link').count(),0);
-   assert.ok(!(await page.locator('header').innerText()).includes('XTL FOOD'));
+   assert.ok(!(await page.locator('body > header.gourmet-header').innerText()).includes('XTL FOOD'));
    const colors=await page.locator('footer.gourmet-footer').evaluate(footer=>{
      const parse=v=>v.match(/[\d.]+/g).slice(0,3).map(Number);
      const l=v=>parse(v).map(x=>{x/=255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4}).reduce((s,x,i)=>s+x*[.2126,.7152,.0722][i],0);
