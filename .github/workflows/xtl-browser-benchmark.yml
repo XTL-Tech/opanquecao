@@ -1,0 +1,56 @@
+name: XTL browser performance baseline
+on:
+  push:
+    branches: [qa/xtl-rust-benchmark]
+    paths: ['.github/workflows/xtl-browser-benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        mode: [mobile, desktop]
+    steps:
+      - name: Install pinned Lighthouse in temporary directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/xtl-lighthouse"
+          npm install --prefix "$RUNNER_TEMP/xtl-lighthouse" --no-audit --no-fund lighthouse@12.6.0
+          google-chrome --version
+          "$RUNNER_TEMP/xtl-lighthouse/node_modules/.bin/lighthouse" --version
+      - name: Measure public homepage three times without checkout interaction
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          if [ "$MODE" = desktop ]; then
+            opts=(--preset=desktop)
+          else
+            opts=(--form-factor=mobile)
+          fi
+          for i in 1 2 3; do
+            "$RUNNER_TEMP/xtl-lighthouse/node_modules/.bin/lighthouse" https://opanquecao.vercel.app/ "${opts[@]}" --only-categories=performance --output=json --output-path="reports/$MODE-$i.json" --chrome-flags="--headless --no-sandbox" --quiet
+          done
+          python3 - <<'PY'
+          import glob,json,statistics
+          reports=[json.load(open(f)) for f in sorted(glob.glob('reports/*.json'))]
+          keys=['first-contentful-paint','largest-contentful-paint','total-blocking-time','cumulative-layout-shift','speed-index','total-byte-weight','server-response-time']
+          rows=[]
+          for r in reports:
+              if r.get('runtimeError') or r.get('finalDisplayedUrl','').split('/')[2:3]!=['opanquecao.vercel.app']:
+                  raise SystemExit('Invalid measurement: navigation failed or unexpected origin')
+              rows.append({'score':r['categories']['performance']['score']*100,**{k:r['audits'][k].get('numericValue') for k in keys}})
+          summary={'form_factor':reports[0]['configSettings']['formFactor'],'lighthouse':reports[0]['lighthouseVersion'],'samples':rows,'median':{k:statistics.median(row[k] for row in rows) for k in rows[0] if all(isinstance(row[k],(int,float)) for row in rows)}}
+          print(json.dumps(summary,indent=2))
+          with open('reports/summary.json','w') as f:json.dump(summary,f,indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xtl-browser-${{ matrix.mode }}
+          path: reports/
+          retention-days: 7
