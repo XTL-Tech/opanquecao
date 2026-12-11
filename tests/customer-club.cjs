@@ -3,10 +3,17 @@ const fs=require('node:fs'),assert=require('node:assert/strict');
 const {JSDOM}=require('jsdom'),db=require('../lib/backoffice-neon'),club=require('../lib/customer-club');
 (async()=>{
  assert.equal(club.enabled(),false);
+ assert.deepEqual(await club.readiness(),{clubEnabled:false,rankingEnabled:false});
  await assert.rejects(()=>club.ranking('account-a'),e=>e.status===503);
  process.env.PANQUECOINS_CLUB_ENABLED='true';
  await assert.rejects(()=>club.ranking('account-a'),e=>e.status===503);
  process.env.PANQUECOINS_RANKING_ENABLED='true';
+ db.run=async()=>[{profiles_ready:true,ranking_ready:false}];
+ assert.deepEqual(await club.readiness(),{clubEnabled:true,rankingEnabled:false});
+ db.run=async()=>[{profiles_ready:true,ranking_ready:true}];
+ assert.deepEqual(await club.readiness(),{clubEnabled:true,rankingEnabled:true});
+ db.run=async()=>{throw Error('unavailable')};
+ assert.deepEqual(await club.readiness(),{clubEnabled:false,rankingEnabled:false});
  const queries=[];db.run=async(sql,params)=>{queries.push({sql,params});if(sql.includes('club_rank'))return [{category:'orders',position:'2',alias:'Panque ABCDEF1234',own:true,avatar_id:1}];return [{avatar_id:1,public_alias:'Panque ABCDEF1234',ranking_visible:false}]};
  assert.equal(club.yearOf(),club.currentYear());assert.throws(()=>club.yearOf(2025));assert.throws(()=>club.yearOf(club.currentYear()+1));assert.throws(()=>club.yearOf('2026x'));
  for(const id of [0,35,'1',1.5,null])await assert.rejects(()=>club.save('account-a',{avatarId:id,rankingVisible:false}));
