@@ -1,0 +1,16 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom');
+const d=new JSDOM(fs.readFileSync('index.html','utf8')).window.document;
+const cards=[...d.querySelectorAll('.gourmet-partners-grid > .gourmet-partner')];
+assert.equal(cards.length,2);
+assert.equal(cards[0].getAttribute('href'),'https://xtltech.com.br/');
+assert.equal(cards[0].querySelector('img').getAttribute('src'),'/img/parceiros/xtl-wordmark-white.svg');
+assert.match(cards[1].textContent,/Anuncie com o Panquecão/);
+assert.equal(cards[1].querySelector('a').getAttribute('href'),'https://xtltech.com.br/');
+assert.equal(d.querySelectorAll('.gourmet-partners-foot,[data-partner-slot="3"]').length,0);
+const svg=fs.readFileSync('img/parceiros/xtl-wordmark-white.svg','utf8');
+assert.match(svg,/fill="#FFFFFF"/);
+assert.doesNotMatch(svg,/<script|onload=|href=/i);
+assert.equal((svg.match(/<path /g)||[]).length,3);
+console.log('PASS two public cards, official white XTL vector, only one advertising CTA');
