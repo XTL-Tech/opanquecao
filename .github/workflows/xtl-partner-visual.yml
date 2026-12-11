@@ -1,0 +1,31 @@
+name: XTL partner visual QA
+on:
+  push:
+    branches: [qa/xtl-partner-two-cards]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Start isolated read-only storefront
+        run: |
+          mkdir -p reports
+          python3 tests/visual-benchmark-server.py "$PWD" 8766 >"$RUNNER_TEMP/partner-server.log" 2>&1 &
+          curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:8766/api/store-status
+      - name: Validate actual layout
+        run: |
+          npm install --prefix "$RUNNER_TEMP/xtl-browser" --ignore-scripts --no-audit --no-fund playwright@1.51.1
+          export NODE_PATH="$RUNNER_TEMP/xtl-browser/node_modules"
+          export CHROME_PATH="$(command -v google-chrome)"
+          node tests/partner-visual.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xtl-partner-screenshots
+          path: reports/
+          retention-days: 7
