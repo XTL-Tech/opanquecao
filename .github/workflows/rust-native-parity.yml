@@ -1,7 +1,7 @@
 name: Rust native commerce parity
 on:
   push:
-    branches: [migration/rust-native-parity]
+    branches: [migration/rust-native-parity, qa/xtl-rust-release-hardening]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,8 +16,8 @@ jobs:
       - name: Rust toolchain
         run: rustup toolchain install stable --profile minimal --component clippy
       - name: Native tests
-        run: cargo +stable test --manifest-path rust/Cargo.toml --all-targets
+        run: cargo +stable test --locked --manifest-path rust/Cargo.toml --all-targets
       - name: Native release tests
-        run: cargo +stable test --release --manifest-path rust/Cargo.toml --all-targets
+        run: cargo +stable test --locked --release --manifest-path rust/Cargo.toml --all-targets
       - name: Clippy
-        run: cargo +stable clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+        run: cargo +stable clippy --locked --manifest-path rust/Cargo.toml --all-targets -- -D warnings

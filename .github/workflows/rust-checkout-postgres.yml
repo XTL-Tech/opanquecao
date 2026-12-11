@@ -1,7 +1,7 @@
 name: Rust checkout PostgreSQL
 on:
   push:
-    branches: [migration/rust-native-parity]
+    branches: [migration/rust-native-parity, qa/xtl-rust-release-hardening]
     paths: ['rust/**','neon/migrations/105_xtl_order_outbox.sql','neon/migrations/106_xtl_notification_worker.sql','neon/migrations/107_xtl_checkout_permissions.sql','.github/workflows/rust-checkout-postgres.yml']
   workflow_dispatch:
 permissions:
@@ -31,4 +31,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal
       - name: Test atomic checkout using disposable PostgreSQL
-        run: cargo +stable test --manifest-path rust/server/Cargo.toml --lib checkout::tests::transaction_in_postgres -- --ignored --nocapture
+        run: cargo +stable test --locked --manifest-path rust/server/Cargo.toml --lib checkout::tests::transaction_in_postgres -- --ignored --nocapture
