@@ -1,0 +1,17 @@
+name: XTL PanqueCoins enrollment
+on:
+  push:
+    branches: [qa/xtl-panquecoins-auto]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm ci --ignore-scripts
+      - run: node tests/panquecoins-enrollment.cjs
+      - run: npm test
