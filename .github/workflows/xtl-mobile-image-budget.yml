@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: node tests/mobile-image-budget.cjs
       - name: Validate Wikimedia thumbnails and image budgets
         run: |

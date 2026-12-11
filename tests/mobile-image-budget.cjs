@@ -11,7 +11,7 @@ for(const m of slider.matchAll(/image:'\/img\/cardapio\/([^']+)'/g)){
 }
 assert.ok(sum>0&&sum<120000);
 for(const [dir,name] of [['5/5f','Nova_Hartz.jpg'],['1/1c','Cascata_de_Arroio_da_Bica.jpg']]){
- assert.ok(html.includes('https://upload.wikimedia.org/wikipedia/commons/thumb/'+dir+'/'+name+'/320px-'+name));
+ assert.ok(html.includes('https://upload.wikimedia.org/wikipedia/commons/thumb/'+dir+'/'+name+'/330px-'+name));
  assert.ok(html.includes('https://commons.wikimedia.org/wiki/File:'+name));
 }
 assert.ok(html.includes('creativecommons.org/licenses/by-sa/4.0/'));assert.ok(html.includes('creativecommons.org/licenses/by-sa/3.0/'));
