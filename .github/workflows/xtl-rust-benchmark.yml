@@ -1,0 +1,22 @@
+name: XTL read-only HTTP benchmark
+on:
+  push:
+    branches: [qa/xtl-rust-benchmark]
+    paths: ['scripts/benchmark-rust-http.py','.github/workflows/xtl-rust-benchmark.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare public GET endpoints (no orders)
+        run: python3 scripts/benchmark-rust-http.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xtl-http-benchmark
+          path: xtl-http-benchmark.json
+          retention-days: 7
