@@ -23,8 +23,19 @@ const {chromium}=require('playwright');
    await image.evaluate(img=>img.decode());
    const info=await image.evaluate(img=>({src:img.currentSrc,width:img.naturalWidth,height:img.naturalHeight,rect:img.getBoundingClientRect().toJSON()}));
    assert.ok(info.width>0&&info.height>0&&info.rect.width>0&&info.rect.height>0);
-   assert.ok(info.src.includes(name==='after'&&mode==='mobile'?'/img/cardapio-lite/':'/img/cardapio/'),JSON.stringify(info));
+   assert.ok(info.src.includes(mode==='mobile'?'/img/cardapio-lite/':'/img/cardapio/'),JSON.stringify(info));
    if(name==='after'){
+    await page.waitForFunction(()=>document.getElementById('storefrontFonts')?.media==='all',{},{timeout:15000});
+    await page.evaluate(async()=>{
+     await document.fonts.load('400 16px "Open Sans"','Panquecão');
+     await document.fonts.load('800 16px "Montserrat"','Panquecão');
+     await document.fonts.ready;
+    });
+    const fontStatus=await page.evaluate(()=>[...document.fonts].filter(f=>f.status==='loaded').map(f=>f.family.replace(/["']/g,'')));
+    assert.ok(fontStatus.includes('Open Sans')&&fontStatus.includes('Montserrat'),JSON.stringify(fontStatus));
+    await page.locator('#observationsList .observation-check').first().waitFor({state:'attached',timeout:15000});
+    assert.equal(await page.locator('link[href*="font-awesome"]').count(),0);
+    console.log('PASS original font families and local icon',JSON.stringify(fontStatus));
     await page.locator('.local-photo img').first().scrollIntoViewIfNeeded();
     for(const img of await page.locator('.local-photo img').all()){
       await img.evaluate(el=>el.decode());
