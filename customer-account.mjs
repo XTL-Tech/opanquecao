@@ -1,5 +1,6 @@
 import {accountRequest} from './customer-account-client.mjs';
 import {normalizeFulfillment} from './fulfillment.mjs';
+import {showClub,hideClub} from './customer-club.mjs';
 const $=id=>document.getElementById(id);
 const login=$('accountLogin'),dashboard=$('accountDashboard'),profile=$('profileForm'),address=$('addressForm');
 const demo=document.body.dataset.premiumPreview==='true';
@@ -56,10 +57,11 @@ async function showAccount(state){
  if(birth){$('profileStep').hidden=!enrollment;$('birthField').hidden=!enrollment;birth.disabled=!enrollment;birth.required=false;birth.value=p.birthDate||'';birth.max=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
  $('panqueCoinsMembership').hidden=!enrollment;
  $('panqueCoinsMembershipStatus').textContent=p.hasCpf===true?'Você já participa do PanqueCoins! O acúmulo e o resgate serão liberados quando o programa for ativado.':'Informe seu CPF e salve seus dados para participar automaticamente.';
+ void showClub(config?.clubEnabled===true,state.profile?.hasCpf===true);
  clearAddress();await loadAddresses();
 }
 async function showLogin(){
- dashboard.hidden=true;login.hidden=false;$('otpRequest').hidden=false;$('otpVerify').hidden=true;
+ hideClub();dashboard.hidden=true;login.hidden=false;$('otpRequest').hidden=false;$('otpVerify').hidden=true;
  if(demo){$('otpRequest').elements.email.value='cliente@example.test';return;}
  if(!config?.siteKey)throw new Error('Cadastro temporariamente indisponível.');
  if(!window.turnstile){
@@ -71,7 +73,7 @@ async function showLogin(){
 $('otpRequest').onsubmit=e=>{e.preventDefault();void busy(async()=>{email=$('otpRequest').elements.email.value.trim().toLowerCase();if(!demo&&!challenge)throw new Error('Conclua a verificação de segurança.');try{await accountRequest('otp_request',{email,challenge:demo?'demo':challenge});}finally{challenge='';if(widget!==null)window.turnstile.reset(widget);}$('otpRequest').hidden=true;$('otpVerify').hidden=false;if(demo)$('otpVerify').elements.otp.value='123456';status(demo?'Código de teste: 123456. Nenhum e-mail enviado.':'Confira sua caixa de entrada.');$('otpVerify').elements.otp.focus();});};
 $('otpVerify').onsubmit=e=>{e.preventDefault();void busy(async()=>{const state=await accountRequest('otp_verify',{email,otp:$('otpVerify').elements.otp.value});$('otpVerify').reset();signalSession('login');await showAccount(state);status('Bem-vindo!');});};
 $('changeEmail').onclick=()=>busy(async()=>{await showLogin();status('');});
-$('accountLogout').onclick=()=>busy(async()=>{if($('accountOrders'))$('accountOrders').replaceChildren();await accountRequest('logout',{});signalSession('logout');records=[];next=null;profile.reset();$('panqueCoinsMembership').hidden=true;$('panqueCoinsMembershipStatus').textContent='';clearAddress();$('accountEmail').textContent='';$('addressList').replaceChildren();await showLogin();status('Você saiu da conta.');});
+$('accountLogout').onclick=()=>busy(async()=>{if($('accountOrders'))$('accountOrders').replaceChildren();await accountRequest('logout',{});signalSession('logout');hideClub();records=[];next=null;profile.reset();$('panqueCoinsMembership').hidden=true;$('panqueCoinsMembershipStatus').textContent='';clearAddress();$('accountEmail').textContent='';$('addressList').replaceChildren();await showLogin();status('Você saiu da conta.');});
 profile.onsubmit=e=>{e.preventDefault();void busy(async()=>{await accountRequest('profile_save',{name:profile.elements.name.value,phone:profile.elements.phone.value,...(config?.enrollmentEnabled?{birthDate:profile.elements.birthDate.value}:{}),...(config?.cpfRequired&&profile.elements.cpf&&!profile.elements.cpf.disabled?{cpf:profile.elements.cpf.value}:{})});await showAccount(await accountRequest('state'));status(config?.enrollmentEnabled?'Dados salvos. Com o CPF vinculado, você já participa do PanqueCoins.':'Seus dados foram salvos.');});};
 $('addAddress').onclick=()=>busy(()=>openAddress(null));
 $('cancelAddress').onclick=()=>{clearAddress();status('Edição cancelada.');};

@@ -41,11 +41,16 @@ WITH bounds AS (
  UNION ALL SELECT 'orders',subject,dense_rank() OVER(ORDER BY purchases DESC) FROM scores WHERE purchases>0
  UNION ALL SELECT 'visits',subject,dense_rank() OVER(ORDER BY visits DESC) FROM scores WHERE visits>0
 )
-SELECT r.category,r.pos,CASE WHEN r.subject=p_subject OR p.ranking_visible THEN p.public_alias END,r.subject=p_subject,coalesce(p.avatar_id,1)
-FROM ranked r LEFT JOIN dp.club_profiles p ON p.subject=r.subject
+SELECT v.category,v.pos,v.public_alias,v.subject=p_subject,v.avatar_id
+FROM (
+ SELECT r.category,r.pos,r.subject,p.public_alias,coalesce(p.avatar_id,1) AS avatar_id,p.ranking_visible,
+ row_number() OVER(PARTITION BY r.category ORDER BY r.pos,p.public_alias,r.subject) AS list_index
+ FROM ranked r LEFT JOIN dp.club_profiles p ON p.subject=r.subject
+ WHERE r.subject=p_subject OR (r.pos<=10 AND p.ranking_visible)
+) v
 WHERE EXISTS(SELECT 1 FROM dp.customer_accounts a WHERE a.subject=p_subject AND a.cpf_hash IS NOT NULL)
-AND (r.subject=p_subject OR (r.pos<=10 AND p.ranking_visible))
-ORDER BY r.category,r.pos,p.public_alias LIMIT 303;
+AND (v.subject=p_subject OR v.list_index<=100)
+ORDER BY v.category,v.pos,v.public_alias;
 $$;
 REVOKE ALL ON FUNCTION dp.club_rank(text,integer) FROM PUBLIC;
 COMMIT;
