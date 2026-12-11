@@ -20,7 +20,7 @@ module.exports=async(req,res)=>{
   if(method==='GET'&&action==='state')return res.status(200).json({email:who.email,profile:await data.profile(who.subject)});
   if(method==='GET'&&action==='orders'&&(require('../lib/customer-cpf').enabled()||loyalty.enabled()))return res.status(200).json({orders:await data.orders(who.subject)});
   if(method==='GET'&&action==='addresses')return res.status(200).json(await data.list(who.subject,req.query?.after));
-  if(method==='POST'&&action==='phone_challenge')return res.status(200).json(await loyalty.requestPhone(who.subject));
+  if(method==='POST'&&action==='phone_challenge')return res.status(410).json({error:'A confirmação por WhatsApp não é mais necessária. Basta vincular o CPF à conta.'});
   if(method==='POST'&&action==='profile_save')return res.status(200).json({profile:await data.saveProfile(who.subject,body)});
   if(method==='POST'&&action==='address_save')return res.status(200).json({address:await data.saveAddress(who.subject,body)});
   if(method==='POST'&&action==='address_delete')return res.status(200).json(await data.removeAddress(who.subject,body));
