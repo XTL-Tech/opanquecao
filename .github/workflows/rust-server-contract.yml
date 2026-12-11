@@ -1,7 +1,7 @@
 name: Rust real API contract
 on:
   push:
-    branches: [migration/rust-native-parity, qa/xtl-rust-release-hardening]
+    branches: [migration/rust-native-parity, qa/xtl-rust-release-hardening, qa/xtl-rust-health]
     paths: ['rust/**','.github/workflows/rust-server-contract.yml']
   workflow_dispatch:
 permissions:
