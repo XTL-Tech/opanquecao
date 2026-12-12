@@ -1,0 +1,40 @@
+name: XTL authenticated club journey
+on:
+  push:
+    branches: [qa/xtl-club-journey]
+permissions:
+  contents: read
+jobs:
+  journey:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-test
+          POSTGRES_DB: club_journey_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: disposable-test
+      PGDATABASE: club_journey_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm ci --ignore-scripts
+      - name: Apply production-compatible migrations to disposable database
+        run: |
+          for n in 001_backoffice 004_operational_roles 014_customer_accounts 100_customer_cpf_delivery 101_presential_guest 102_account_order_contacts 104_panquecoins_enrollment 112_club_profiles_ranking 114_club_commercial_prerequisites 115_club_rank_explicit_order 116_club_presential_identity; do
+            psql -v ON_ERROR_STOP=1 -f "neon/migrations/$n.sql"
+          done
+      - name: Run isolated journey
+        run: |
+          npm install --prefix "$RUNNER_TEMP/xtl-pg" --ignore-scripts --no-audit --no-fund pg@8.16.3
+          NODE_PATH="$RUNNER_TEMP/xtl-pg/node_modules" node tests/club-journey.cjs
