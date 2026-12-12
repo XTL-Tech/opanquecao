@@ -42,7 +42,7 @@ const origin='http://127.0.0.1:8766';
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'horizontal overflow '+width);
   const box=await page.locator('[data-avatar="34"]').boundingBox();assert.ok(box.width>=44&&box.height>=44);
   await page.locator('#clubPanel').screenshot({path:'reports/club-'+width+'.png'});
-  if(width===320){await page.evaluate(()=>document.documentElement.style.fontSize='200%');assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'200% text overflow');await page.locator('#clubPanel').screenshot({path:'reports/club-320-large-text.png'});}
+  if(width===320){await page.evaluate(()=>document.documentElement.style.fontSize='200%');const overflow=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,offenders:[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,15).map(e=>({tag:e.tagName,id:e.id,cls:e.className,width:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right}))}));assert.ok(overflow.scroll<=overflow.width+1,'200% text overflow '+JSON.stringify(overflow));await page.locator('#clubPanel').screenshot({path:'reports/club-320-large-text.png'});}
   fail=true;session='B';avatar=1;visible=false;
   await page.reload();await page.locator('#clubStatus').getByText('Clube temporariamente indisponível.',{exact:true}).waitFor();
   assert.equal(await page.locator('#clubControls').isVisible(),false);assert.equal(await page.locator('#clubRanking').isVisible(),false);
