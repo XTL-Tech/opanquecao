@@ -40,4 +40,4 @@ jobs:
       - name: Run isolated journey
         run: |
           npm install --prefix "$RUNNER_TEMP/xtl-pg" --ignore-scripts --no-audit --no-fund pg@8.16.3
-          NODE_PATH="$RUNNER_TEMP/xtl-pg/node_modules" node tests/club-journey.cjs
+          XTL_WALLET_JOURNEY=true NODE_PATH="$RUNNER_TEMP/xtl-pg/node_modules" node tests/club-journey.cjs
