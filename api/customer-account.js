@@ -1,6 +1,6 @@
 'use strict';
 const auth=require('../lib/customer-auth');
-const data=require('../lib/customer-accounts'),loyalty=require('../lib/panquecoins'),club=require('../lib/customer-club');
+const data=require('../lib/customer-accounts'),loyalty=require('../lib/panquecoins'),club=require('../lib/customer-club'),wallet=require('../lib/customer-wallet');
 module.exports=async(req,res)=>{
  res.setHeader('Cache-Control','private, no-store, max-age=0');
  res.setHeader('X-Robots-Tag','noindex,nofollow,noarchive');
@@ -9,7 +9,7 @@ module.exports=async(req,res)=>{
   const cfg=auth.config(),method=req.method;
   if(!['GET','POST'].includes(method))return res.status(405).json({error:'Método inválido.'});
   auth.originGuard(req,cfg,method==='POST');
-  if(method==='GET'&&req.query?.action==='config')return res.status(200).json({enabled:true,siteKey:process.env.TURNSTILE_SITE_KEY,cpfRequired:require('../lib/customer-cpf').enabled()||loyalty.enabled(),enrollmentEnabled:loyalty.enabled(),...await club.readiness()});
+  if(method==='GET'&&req.query?.action==='config')return res.status(200).json({enabled:true,siteKey:process.env.TURNSTILE_SITE_KEY,cpfRequired:require('../lib/customer-cpf').enabled()||loyalty.enabled(),enrollmentEnabled:loyalty.enabled(),...await club.readiness(),walletEnabled:await wallet.ready()});
   const body=req.body||{};
   if(typeof body!=='object'||Array.isArray(body)||JSON.stringify(body).length>12000)throw new auth.AccountError('Dados inválidos.');
   const action=method==='GET'?req.query?.action||'state':body.action;
@@ -21,6 +21,7 @@ module.exports=async(req,res)=>{
   if(method==='GET'&&action==='orders'&&(require('../lib/customer-cpf').enabled()||loyalty.enabled()))return res.status(200).json({orders:await data.orders(who.subject)});
   if(method==='GET'&&action==='club_profile'){if(!club.enabled())throw new auth.AccountError('Clube em preparação.',503);await data.profile(who.subject);return res.status(200).json(await club.profile(who.subject));}
   if(method==='POST'&&action==='club_save'){if(!club.enabled())throw new auth.AccountError('Clube em preparação.',503);await data.profile(who.subject);return res.status(200).json(await club.save(who.subject,body));}
+  if(method==='GET'&&action==='wallet')return res.status(200).json(await wallet.snapshot(who.subject));
   if(method==='GET'&&action==='club_ranking')return res.status(200).json(await club.ranking(who.subject,req.query?.year));
   if(method==='GET'&&action==='addresses')return res.status(200).json(await data.list(who.subject,req.query?.after));
   if(method==='POST'&&action==='phone_challenge')return res.status(410).json({error:'A confirmação por WhatsApp não é mais necessária. Basta vincular o CPF à conta.'});
