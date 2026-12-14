@@ -31,6 +31,7 @@
    <button data-tab="reports" data-management hidden type="button">Relatórios gerenciais</button>
    <button data-tab="integrations" data-superadmin hidden type="button">Integrações XTL</button>
    <button data-tab="cash" type="button"><span aria-hidden="true">▣</span> Caixa diário</button>
+   <button data-tab="treasury" data-management hidden type="button">Tesouraria e alertas</button>
    <button data-tab="costs" data-management hidden type="button">Custos e perdas</button>
    <button data-tab="purchases" data-management hidden type="button">Compras e insumos</button>
    <button data-tab="catalog" type="button"><span aria-hidden="true">≡</span> Preços do cardápio</button>
@@ -133,6 +134,17 @@
     </div><button id="adSave" type="submit" class="primary">Salvar contrato</button> <button id="adReset" type="button" class="soft">Novo / limpar</button><p id="adStatus" role="status" class="hint"></p></form>
    </section>
    <section id="tab-ranking" hidden><div class="form-card"><h2>Campeões do Panquecão</h2><label>Ano<select id="annualYear"><option>2027</option><option>2026</option></select></label><p class="hint">Somente posição e apelido. Compras, valores e CPF permanecem privados.</p></div><div id="annualContent"></div></section>
+   <section id="tab-treasury" hidden>
+    <div class="form-card"><h2>Visão financeira por CNPJ</h2><p class="hint">Informe a empresa efetivamente responsável. A projeção é manual e depende da conciliação dos dados; não representa saldo bancário em tempo real.</p>
+    <label>CNPJ<input id="treasuryCnpj" inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00"></label><button class="soft" id="treasuryRefresh" type="button">Consultar</button><p id="treasuryStatus" role="status"></p></div>
+    <div id="treasurySummary" class="cash-grid"></div><div id="treasuryAlerts" aria-live="polite"></div><div id="treasuryProjection"></div>
+    <form class="form-card" id="treasuryBalance"><h3>Registrar saldo conciliado atual</h3><p class="hint">Inclua caixa e bancos da empresa, sem limite de crédito. Confira os movimentos realizados antes de salvar.</p><div class="form-grid"><label>Saldo disponível (R$)<input name="amount" inputmode="decimal" required></label><label>Reserva mínima (R$)<input name="reserve" inputmode="decimal" value="0" required></label></div><button class="primary" type="submit">Registrar saldo atual</button></form>
+    <form class="form-card" id="treasuryForm"><h3>Registrar obrigação ou crédito</h3><p class="hint">Uma parcela por registro. Use a referência do contrato e da parcela. Não repita despesas já registradas em Custos e perdas.</p>
+    <div class="form-grid"><label>Tipo<select name="kind"><option value="loan">Parcela de empréstimo</option><option value="supplier">Fornecedor a pagar</option><option value="other_payable">Outra dívida</option><option value="receivable">Crédito a receber</option></select></label>
+    <label>Credor / devedor<input name="counterparty" maxlength="120" required></label><label>Descrição<input name="description" maxlength="200" required></label><label>Contrato / parcela<input name="contractRef" maxlength="100"></label>
+    <label>Vencimento<input name="dueOn" type="date" required></label><label>Principal (R$)<input name="principal" inputmode="decimal" required></label><label>Juros e encargos (R$)<input name="charges" inputmode="decimal" value="0" required></label></div><button type="submit" class="primary">Registrar obrigação</button></form>
+    <div id="treasuryRows"></div>
+   </section>
    <section id="tab-costs" hidden>
     <form class="form-card" id="costForm"><h2>Registrar custo, despesa ou perda</h2>
      <p class="hint">Registre despesas pela competência. Perdas devem usar custo, não preço de venda. Vendas perdidas são receita potencial, separada das despesas.</p>
