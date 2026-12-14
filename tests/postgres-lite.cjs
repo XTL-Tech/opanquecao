@@ -65,11 +65,12 @@ const query=(s,p=[])=>pool.query(s,p);
   if(url.endsWith('/sendMessage'))return {ok:true,json:async()=>({ok:true,result:{message_id:1}})};
   throw Error('Unexpected Telegram request');
  };
- // Test manager linking only after the superadministrator has configured the webhook.
- await assert.rejects(pairing.begin(staff),e=>e.status===403);
- registered=true;
+ // Production can have an active manager but no admin. Do not elevate the manager's role.
+ assert.equal((await pairing.status(staff)).canConfigure,true);
+ await assert.rejects(pairing.begin({...staff,role:'attendant'}),e=>e.status===403);
+ assert.equal(registered,false);
  const link=await pairing.begin(staff),code=new URL(link.url).searchParams.get('start');
- assert.equal(code.length,43);assert.equal(await pairing.operator('321'),null);
+ assert.equal(registered,true);assert.equal(code.length,43);assert.equal(await pairing.operator('321'),null);
  assert.equal(await pairing.redeem({chat:{type:'group',id:321},from:{id:321},text:'/start '+code}),false);
  assert.equal(await pairing.redeem({chat:{type:'private',id:321},from:{id:321},text:'/start '+code}),true);
  assert.equal(await pairing.operator('321'),staff.id);assert.equal(await pairing.hasOperator(),true);
