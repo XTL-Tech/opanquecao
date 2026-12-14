@@ -13,6 +13,7 @@ module.exports = function handler(req, res) {
         deliveryAccountRequired: require('../lib/customer-cpf').enabled(),
         digitalOrders: require('../lib/digital-orders').enabled(),
         cpfComanda:require('../lib/cpf-comanda').enabled(),
+        panqueCoinsEnrollment:require('../lib/panquecoins').enabled(),
         testMode: process.env.VERCEL_ENV !== 'production',
         deliveryEstimateMinutes: estimateMinutes(process.env.ORDER_ESTIMATE_DELIVERY_MIN),
         pickupEstimateMinutes: estimateMinutes(process.env.ORDER_ESTIMATE_PICKUP_MIN)
