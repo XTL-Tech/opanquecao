@@ -18,7 +18,7 @@ Object.assign(process.env,{
 });
 delete process.env.STORE_HOURS_MODE;
 let checks=0,alerts=0,documents=0,valid=true,action='order_intent',hostname='opanquecao.vercel.app';
-let sent,receipt,available=true,documentAvailable=true;
+let sent,photos=0,photoOk=true,documentAvailable=true;
 global.fetch=async(url,init)=>{
     if(url.endsWith('/siteverify')){
         checks++;
@@ -39,6 +39,15 @@ global.fetch=async(url,init)=>{
         assert.ok(!body.reply_markup.inline_keyboard.flat().some(b=>b.callback_data),'Preview não pode aceitar pedidos reais');
         sent=body;
         return {ok:documentAvailable,json:async()=>({ok:documentAvailable,result:{message_id:101}})};
+    }
+    if(url.endsWith('/sendPhoto')){
+        photos++;
+        assert.equal(init.body.get('chat_id'),'fake-chat');
+        assert.equal(JSON.parse(init.body.get('reply_parameters')).message_id,101);
+        const photo=init.body.get('photo');assert.equal(photo.type,'image/png');
+        const png=Buffer.from(await photo.arrayBuffer());assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+        assert.equal(png.readUInt32BE(16),576);assert.ok(png.readUInt32BE(20)>100);
+        return {ok:photoOk,json:async()=>({ok:photoOk})};
     }
     if(url.endsWith('/sendDocument')){documents++;throw new Error('Cupom proibido neste fluxo');}
     throw new Error('Unexpected URL '+url);
@@ -70,7 +79,7 @@ const run=async(payload=base,method='POST',host='opanquecao.vercel.app')=>{
     result=await run({...base,requestId:randomUUID()});
     assert.equal(result.code,201);assert.equal(result.data.status,'registered');
     assert.equal(result.data.test,true);assert.equal(alerts,1);assert.equal(documents,0);
-    assert.match(sent.text,/Separar para retirada/);
+    assert.match(sent.text,/Separar para retirada/);assert.equal(photos,1);assert.equal(result.data.imageConfirmed,true);
     const delivery = {type:'delivery',city:'Nova Hartz',neighborhood:'Centro',
         street:'Rua das Flores',number:'123',complement:'Casa 2',reference:'Portão azul',
         latitude:-29.585,longitude:-50.938};
@@ -99,6 +108,8 @@ const run=async(payload=base,method='POST',host='opanquecao.vercel.app')=>{
     assert.equal(alerts,beforePdfFailure+1);
     assert.equal(documents,docsBeforePdfFailure);
     documentAvailable=true;
+    photoOk=false;const prevPhotos=photos,prevAlerts=alerts;
+    result=await run({...base,requestId:randomUUID()});assert.equal(result.code,201);assert.equal(result.data.imageConfirmed,false);assert.equal(photos,prevPhotos+1);assert.equal(alerts,prevAlerts+1);
     delete process.env.TURNSTILE_SECRET_KEY;
     result=await run({...base,requestId:randomUUID()});
     assert.equal(result.code,503);
