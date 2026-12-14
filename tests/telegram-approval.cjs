@@ -13,8 +13,8 @@ db.staff=async v=>v===actor?{active,role}:null;
 db.getOrder=async()=>({status,delivery_fee_cents:fee,fulfillment:{type,city},origin:'site',telegram_state:'sent',payment_status,payment_method});
 db.run=async(sql,params)=>{
  if(sql.includes('SET payment_status=')){
-  assert.equal(role,'manager');if(status!=='accepted'||payment_status!=='pending')return [];
-  payment_status='paid';payment_method='pix';updates++;return [await db.getOrder(id)];
+  assert.equal(role,'manager');if(!['accepted','preparing','completed','out_for_delivery','delivered'].includes(status)||payment_status!=='pending')return [];
+  payment_status='paid';payment_method=params[2]||'pix';updates++;return [await db.getOrder(id)];
  }
  if(sql.includes('SET status=$3')){
   assert.match(sql,/telegram_state='sent'/);assert.match(sql,/payment_status='paid'/);
@@ -65,7 +65,11 @@ const run=async({user=123,chat=-100123,secret='a'.repeat(40),data='accept:'+id,t
  status='accepted';type='delivery';city='Parobé';payment_status='pending';payment_method=null;
  assert.equal(stageKeyboard(id,await db.getOrder(id),[])[0][0].callback_data,'pix_confirm:'+id);
  await click('prepare');assert.equal(status,'accepted');await click('pix_confirm');assert.equal(payment_status,'paid');await click('prepare');assert.equal(status,'preparing');
- active=false;await click('ready');assert.equal(status,'preparing');active=true;
+ status='delivered';city='Nova Hartz';payment_status='pending';payment_method=null;
+ assert.ok(stageKeyboard(id,await db.getOrder(id),[]).flat().some(b=>b.callback_data==='pay_debit:'+id));
+ await click('pay_debit');assert.equal(payment_status,'paid');assert.equal(payment_method,'debit');
+ await click('pay_cash');assert.equal(payment_method,'debit');
+ status='preparing';active=false;await click('ready');assert.equal(status,'preparing');active=true;
  const routed=require('../api/telegram-approval');
  const route=async(method,query,headers={})=>{const res={code:0,setHeader(){},status(n){this.code=n;return this},json(v){this.body=v;return this}};await routed({method,query,headers,body:{}},res);return res;};
  assert.equal((await route('GET',{setup:'1'})).code,401);

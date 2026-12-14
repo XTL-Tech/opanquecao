@@ -33,7 +33,7 @@ jobs:
       - run: npm install --no-save --package-lock=false pg@8.16.3
       - name: Apply migrations in disposable database
         run: |
-          for f in neon/migrations/0*.sql neon/migrations/10*.sql neon/migrations/117_telegram_operator_links.sql neon/migrations/118_telegram_qa_orders.sql; do
+          for f in neon/migrations/0*.sql neon/migrations/10*.sql neon/migrations/117_telegram_operator_links.sql neon/migrations/118_telegram_qa_orders.sql neon/migrations/119_telegram_nightly_reports.sql; do
             case "$f" in *012_superadmin_post_deploy.sql) continue;; esac
             echo "Applying $f"
             psql "$CI_PG_URL" -v ON_ERROR_STOP=1 -f "$f"

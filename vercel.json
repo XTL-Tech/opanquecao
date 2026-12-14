@@ -164,5 +164,11 @@
       "source": "/local",
       "destination": "/index.html"
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/telegram-approval",
+      "schedule": "0 3 * * *"
+    }
   ]
 }
