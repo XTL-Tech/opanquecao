@@ -15,6 +15,7 @@ const ads=require('../lib/ad-contracts');
 const storeOperations=require('../lib/store-operations');
 const lite=require('../lib/lite-admin');
 const purchases=require('../lib/ingredient-purchases');
+const costs=require('../lib/operating-costs');
 const digital=require('../lib/digital-orders');
 
 function respond(res,status,payload){return res.status(status).json(payload);}
@@ -166,6 +167,7 @@ module.exports=async function handler(req,res){
     if(actor.role!=='admin')throw new auth.AuthError('Somente o superadministrador.',403);
     return respond(res,200,await operations.queue(actor,req.query?.view));
    }
+   if(act==='operating_costs')return respond(res,200,await costs.list(actor,req.query));
    if(act==='ingredient_purchases')return respond(res,200,await purchases.list(actor,req.query));
    if(act==='store_operations')return respond(res,200,await storeOperations.get(actor));
    if(act==='ad_contracts')return respond(res,200,await ads.list(actor));
@@ -187,6 +189,9 @@ module.exports=async function handler(req,res){
    if(actor.role!=='admin')throw new auth.AuthError('Somente o superadministrador.',403);
    const body=payload(req);return respond(res,200,{ok:true,...await operations.transition(actor,body,body.view)});
   }
+  if(act==='operating_cost_save')return respond(res,200,await costs.save(actor,payload(req)));
+  if(act==='operating_cost_pay')return respond(res,200,await costs.pay(actor,payload(req)));
+  if(act==='operating_cost_void')return respond(res,200,await costs.voidRecord(actor,payload(req)));
   if(act==='ingredient_purchase_save')return respond(res,200,await purchases.save(actor,payload(req)));
   if(act==='ingredient_purchase_void')return respond(res,200,await purchases.voidPurchase(actor,payload(req)));
   if(act==='store_operations_save')return respond(res,200,{ok:true,...await storeOperations.save(actor,payload(req))});
