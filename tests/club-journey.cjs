@@ -4,7 +4,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),{Client}=require('pg');
 if(process.env.PGHOST!=='localhost'||process.env.PGDATABASE!=='club_journey_test'||process.env.CI!=='true')throw Error('Disposable CI database required');
 const pg=new Client();
-Object.assign(process.env,{BACKOFFICE_ENABLED:'true',BACKOFFICE_PROVIDER:'neon',DATABASE_URL:'postgresql://qa:qa@isolated.invalid/club_journey_test',NEON_AUTH_BASE_URL:'https://staff.invalid/auth',CUSTOMER_AUTH_BASE_URL:'https://customer.invalid/auth',CUSTOMER_ACCOUNT_ORIGIN:'https://opanquecao.vercel.app',CUSTOMER_ACCOUNTS_ENABLED:'true',CUSTOMER_OTP_HMAC_KEY:'ab'.repeat(32),CUSTOMER_CPF_HMAC_KEY:'cd'.repeat(32),TURNSTILE_SECRET_KEY:'qa',TURNSTILE_SITE_KEY:'qa',PANQUECOINS_ENROLLMENT_ENABLED:'true',PANQUECOINS_CLUB_ENABLED:'true',PANQUECOINS_RANKING_ENABLED:'true',PANQUECOINS_PRESENTIAL_ENABLED:'true',LITE_ADMIN_ENABLED:'true'});
+Object.assign(process.env,{BACKOFFICE_ENABLED:'true',BACKOFFICE_PROVIDER:'neon',DATABASE_URL:'postgresql://qa:qa@isolated.invalid/club_journey_test',NEON_AUTH_BASE_URL:'https://staff.invalid/auth',CUSTOMER_AUTH_BASE_URL:'https://customer.invalid/auth',CUSTOMER_ACCOUNT_ORIGIN:'https://opanquecao.vercel.app',CUSTOMER_ACCOUNTS_ENABLED:'true',CUSTOMER_OTP_HMAC_KEY:'ab'.repeat(32),CUSTOMER_CPF_HMAC_KEY:'cd'.repeat(32),TURNSTILE_SECRET_KEY:'qa',TURNSTILE_SITE_KEY:'qa',PANQUECOINS_ENROLLMENT_ENABLED:'true',PANQUECOINS_CLUB_ENABLED:'true',PANQUECOINS_RANKING_ENABLED:'true',PANQUECOINS_PRESENTIAL_ENABLED:'true',LITE_ADMIN_ENABLED:'true',PANQUECOINS_WALLET_ENABLED:process.env.XTL_WALLET_JOURNEY==='true'?'true':'false'});
 const moduleId=require.resolve('@neondatabase/serverless');
 require.cache[moduleId]={id:moduleId,filename:moduleId,loaded:true,exports:{neon:()=>({query:async(s,p)=>(await pg.query(s,p)).rows})}};
 const staffApi=require('../api/backoffice'),accountApi=require('../api/customer-account'),auth=require('../lib/customer-auth');
@@ -40,8 +40,13 @@ async function expect(api,method,action,body,cookie,status=200,query={}){
   const ca=customerCookie(customer),cb=customerCookie(other);
   await expect(staffApi,'GET','comandas',{},'',401);
   await expect(accountApi,'GET','club_ranking',{},'',401);
+  if(process.env.XTL_WALLET_JOURNEY==='true')await expect(accountApi,'GET','wallet',{},'',401);
   await expect(accountApi,'POST','profile_save',{name:'Cliente Teste',phone:'51999999991',cpf},ca);
   await expect(accountApi,'POST','profile_save',{name:'Outro Cliente',phone:'51999999992',cpf:'12345678909'},cb);
+  if(process.env.XTL_WALLET_JOURNEY==='true'){
+   const initial=await expect(accountApi,'GET','wallet',{},ca);assert.equal(initial.creditedCents,'0');assert.equal(initial.redeemEnabled,false);
+   await pg.query("UPDATE dp.wallet_policy SET issuance_enabled=true,starts_at=now()-interval '1 minute' WHERE id='panquecoins'");
+  }
   const p=await expect(accountApi,'POST','club_save',{avatarId:34,rankingVisible:false},ca);
   assert.equal(p.avatar_id,34);
   assert.equal((await expect(accountApi,'GET','club_profile',{},ca)).avatar_id,34);
@@ -62,7 +67,20 @@ async function expect(api,method,action,body,cookie,status=200,query={}){
   await expect(staffApi,'POST','order_status',{id,next:'completed'},staffCookie);
   await expect(staffApi,'POST','order_status',{id,next:'delivered'},staffCookie);
   assert.equal((await expect(accountApi,'GET','club_ranking',{},ca)).entries.length,0);
+  if(process.env.XTL_WALLET_JOURNEY==='true'){
+   const early=await pg.query('SELECT dp.wallet_credit_order($1) AS credit',[id]);assert.equal(early.rows[0].credit,null);
+  }
   await expect(staffApi,'POST','comanda_close',{id:t.id},staffCookie);
+  if(process.env.XTL_WALLET_JOURNEY==='true'){
+   const {rows}=await pg.query('SELECT subtotal_cents FROM dp.orders WHERE request_id=$1',[id]);
+   const expected=String(Math.floor(rows[0].subtotal_cents/20));
+   const first=(await pg.query('SELECT dp.wallet_credit_order($1) AS credit',[id])).rows[0].credit;
+   const second=(await pg.query('SELECT dp.wallet_credit_order($1) AS credit',[id])).rows[0].credit;
+   assert.ok(first);assert.equal(first,second);
+   const own=await expect(accountApi,'GET','wallet',{},ca);assert.equal(own.creditedCents,expected);assert.equal(own.entries.length,1);assert.equal(own.issuanceEnabled,false);assert.equal(own.redeemEnabled,false);
+   const other=await expect(accountApi,'GET','wallet',{},cb,200,{subject:customer});assert.equal(other.creditedCents,'0');assert.equal(other.entries.length,0);
+   console.log('PASS wallet journey: closed tab only, authenticated API, correct credit, account isolation, no redemption');
+  }
   const rank=await expect(accountApi,'GET','club_ranking',{},ca);
   assert.equal(rank.prize,false);assert.equal(rank.entries.filter(x=>x.own).length,3);
   assert.ok(rank.entries.every(x=>x.position===1));

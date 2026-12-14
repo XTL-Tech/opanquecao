@@ -1,4 +1,6 @@
-# PanqueCoins — programa de fidelidade Disk Panquecão
+# PanqueCoins — proposta histórica, NÃO UTILIZAR
+
+**Substituída pela política de 5% e 1 PanqueCoin = R$ 0,10 em docs/panquecoins.md.** Os valores, expiração e gatilhos abaixo não são regras vigentes. Não executar a migration 006 para ativar o programa.
 Status: **fundação em homologação, desativada por padrão**. Nenhum crédito financeiro ou desconto está ativo em produção.
 
 ## Regra proposta
