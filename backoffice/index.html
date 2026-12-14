@@ -31,6 +31,9 @@
    <button data-tab="reports" data-management hidden type="button">Relatórios gerenciais</button>
    <button data-tab="integrations" data-superadmin hidden type="button">Integrações XTL</button>
    <button data-tab="cash" type="button"><span aria-hidden="true">▣</span> Caixa diário</button>
+   <button data-tab="treasury" data-management hidden type="button">Tesouraria e alertas</button>
+   <button data-tab="costs" data-management hidden type="button">Custos e perdas</button>
+   <button data-tab="purchases" data-management hidden type="button">Compras e insumos</button>
    <button data-tab="catalog" type="button"><span aria-hidden="true">≡</span> Preços do cardápio</button>
   </nav>
   <div class="sidebar-foot"><div id="staffLabel">—</div><small id="staffRole"></small><a class="soft" href="/backoffice/telegram.html">⚙️ Vincular Telegram</a><button id="logout" class="soft" type="button">Sair da conta</button><small>Gestão por <b>XTL TECH</b></small></div>
@@ -131,6 +134,49 @@
     </div><button id="adSave" type="submit" class="primary">Salvar contrato</button> <button id="adReset" type="button" class="soft">Novo / limpar</button><p id="adStatus" role="status" class="hint"></p></form>
    </section>
    <section id="tab-ranking" hidden><div class="form-card"><h2>Campeões do Panquecão</h2><label>Ano<select id="annualYear"><option>2027</option><option>2026</option></select></label><p class="hint">Somente posição e apelido. Compras, valores e CPF permanecem privados.</p></div><div id="annualContent"></div></section>
+   <section id="tab-treasury" hidden>
+    <div class="form-card"><h2>Visão financeira por CNPJ</h2><p class="hint">Informe a empresa efetivamente responsável. A projeção é manual e depende da conciliação dos dados; não representa saldo bancário em tempo real.</p>
+    <label>CNPJ<input id="treasuryCnpj" inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00"></label><button class="soft" id="treasuryRefresh" type="button">Consultar</button><p id="treasuryStatus" role="status"></p></div>
+    <div id="treasurySummary" class="cash-grid"></div><div id="treasuryAlerts" aria-live="polite"></div><div id="treasuryProjection"></div>
+    <form class="form-card" id="treasuryBalance"><h3>Registrar saldo conciliado atual</h3><p class="hint">Inclua caixa e bancos da empresa, sem limite de crédito. Confira os movimentos realizados antes de salvar.</p><div class="form-grid"><label>Saldo disponível (R$)<input name="amount" inputmode="decimal" required></label><label>Reserva mínima (R$)<input name="reserve" inputmode="decimal" value="0" required></label></div><button class="primary" type="submit">Registrar saldo atual</button></form>
+    <form class="form-card" id="treasuryForm"><h3>Registrar obrigação ou crédito</h3><p class="hint">Uma parcela por registro. Use a referência do contrato e da parcela. Não repita despesas já registradas em Custos e perdas.</p>
+    <div class="form-grid"><label>Tipo<select name="kind"><option value="loan">Parcela de empréstimo</option><option value="supplier">Fornecedor a pagar</option><option value="other_payable">Outra dívida</option><option value="receivable">Crédito a receber</option></select></label>
+    <label>Credor / devedor<input name="counterparty" maxlength="120" required></label><label>Descrição<input name="description" maxlength="200" required></label><label>Contrato / parcela<input name="contractRef" maxlength="100"></label>
+    <label>Vencimento<input name="dueOn" type="date" required></label><label>Principal (R$)<input name="principal" inputmode="decimal" required></label><label>Juros e encargos (R$)<input name="charges" inputmode="decimal" value="0" required></label></div><button type="submit" class="primary">Registrar obrigação</button></form>
+    <div id="treasuryRows"></div>
+   </section>
+   <section id="tab-costs" hidden>
+    <form class="form-card" id="costForm"><h2>Registrar custo, despesa ou perda</h2>
+     <p class="hint">Registre despesas pela competência. Perdas devem usar custo, não preço de venda. Vendas perdidas são receita potencial, separada das despesas.</p>
+     <div class="form-grid">
+      <label>Categoria<select name="category"><option value="staff">Funcionários e encargos</option><option value="staff_extra">Extras e diárias</option><option value="water">Água</option><option value="electricity">Energia elétrica</option><option value="rent">Aluguel</option><option value="gas">Gás</option><option value="internet">Internet</option><option value="maintenance">Manutenção</option><option value="cleaning">Limpeza</option><option value="delivery">Entregas</option><option value="payment_fee">Tarifa financeira manual</option><option value="tax">Tributos</option><option value="marketing">Marketing</option><option value="equipment">Equipamento (revisar classificação)</option><option value="other">Outros</option><option value="spoilage">Produto vencido</option><option value="damage">Produto danificado</option><option value="theft">Furto</option><option value="waste">Desperdício</option><option value="lost_sale">Venda perdida</option></select></label>
+      <label>Descrição<input name="description" required maxlength="200"></label>
+      <label>Data de competência / ocorrência<input type="date" name="date" required></label>
+      <label>CNPJ responsável (se identificado)<input name="buyerCnpj" maxlength="18" inputmode="numeric"></label>
+      <label>Valor (R$)<input name="amount" inputmode="decimal" required></label><label>Favorecido / fornecedor<input name="counterparty" maxlength="120"></label>
+      <label id="costPaymentLabel">Situação<select name="paymentStatus"><option value="pending">A pagar</option><option value="paid">Pago</option></select></label>
+      <label id="costPaidLabel" hidden>Data do pagamento<input name="paidOn" type="date"></label><label id="costDueLabel">Vencimento<input name="dueOn" type="date"></label>
+      <label>Documento / referência<input name="documentRef" maxlength="100"></label></div>
+     <label>Observação<input name="note" maxlength="500"></label><button class="primary" type="submit">Registrar</button>
+    </form>
+    <div class="section-head"><h3>Registros do mês</h3><label>Mês<input type="month" id="costMonth"></label><button class="soft" id="costRefresh" type="button">Atualizar</button></div>
+    <div class="cash-grid" id="costSummary"></div><p class="hint" id="costStatus" role="status"></p><div id="costRows"></div>
+   </section>
+   <section id="tab-purchases" hidden>
+    <form class="form-card" id="ingredientForm">
+     <h2>Registrar compra de matéria-prima</h2>
+     <p class="hint">Informe o valor total efetivo da compra do insumo. O custo por peso ou volume será calculado automaticamente.</p>
+     <div class="form-grid"><label>Insumo<input name="name" required maxlength="100" placeholder="Queijo mussarela"></label><label>Fornecedor<input name="supplier" required maxlength="120"></label>
+     <label>Data<input name="date" type="date" required></label><label>CNPJ comprador (se identificado)<input name="buyerCnpj" maxlength="18" inputmode="numeric"></label>
+     <label>Quantidade total<input name="quantity" inputmode="decimal" required placeholder="5"></label><label>Unidade<select name="unit"><option value="kg">kg</option><option value="g">g</option><option value="l">litro</option><option value="ml">ml</option><option value="un">unidade</option></select></label>
+     <label>Valor total (R$)<input name="amount" inputmode="decimal" required placeholder="150,00"></label><label>Documento / referência<input name="documentRef" maxlength="100"></label></div>
+     <p id="ingredientPreview" class="hint" aria-live="polite"></p>
+     <button class="primary" type="submit">Registrar compra</button>
+    </form>
+    <div class="section-head"><h3>Compras do mês</h3><label>Mês<input type="month" id="ingredientMonth"></label><button class="soft" type="button" id="ingredientRefresh">Atualizar</button></div>
+    <div id="ingredientSummary" class="cash-grid"></div><p id="ingredientStatus" role="status" class="hint"></p>
+    <div id="ingredientRows"></div>
+   </section>
    <section id="tab-fiscal" hidden><div id="fiscalContent"></div></section>
    <section id="tab-comandas" hidden>
     <form id="comandaForm" class="form-card"><h2>Abrir comanda</h2><p class="hint">CPF identifica o cadastro permanente, a comanda e o programa PanqueCoins. Não é exibido na cozinha ou na TV.</p><div class="form-grid"><label>CPF<input name="cpf" inputmode="numeric" maxlength="14" autocomplete="off" required></label><label id="comandaTableLabel" hidden>Mesa<input name="table" type="number" min="1" max="999"></label></div><button id="comandaFind" type="button" class="soft">Consultar cliente por CPF</button><p id="comandaIdentity" class="hint" aria-live="polite">Consulte o CPF para identificar o cliente.</p><div id="comandaRegister" hidden><div class="form-grid"><label>Nome<input name="name" maxlength="80"></label><label>Telefone<input name="phone" inputmode="tel"></label></div><label><input type="checkbox" name="confirmExisting"> Confirmei que, se o telefone já estiver cadastrado, pertence a este cliente e o nome corresponde.</label></div><label id="comandaConfirmIdentity" hidden><input type="checkbox" name="confirmIdentity"> Confirmei presencialmente que o cliente é titular do CPF informado.</label><button id="comandaOpen" type="submit" class="primary" disabled>Abrir comanda e lançar pedido</button><p id="comandaStatus" class="hint" role="status"></p></form><div id="comandaList"></div>
