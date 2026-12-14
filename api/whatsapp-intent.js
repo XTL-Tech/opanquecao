@@ -112,7 +112,7 @@ module.exports = async function handler(req, res) {
         if(!claimed.created)return res.status(200).json({...reply,replayed:true,telegramConfirmed:claimed.record.telegram_state==='sent'});
         try{
             const keyboard=[];
-            if(require('../lib/telegram-approval').approvalEnabled())keyboard.push([{text:'✅ Aceitar pedido',callback_data:'accept:'+requestId},{text:'❌ Negar pedido',callback_data:'reject:'+requestId}]);
+            if(await require('../lib/telegram-approval').approvalAvailable())keyboard.push([{text:'✅ Aceitar pedido',callback_data:'accept:'+requestId},{text:'❌ Negar pedido',callback_data:'reject:'+requestId}]);
             if(normalizedPhone)keyboard.push([{text:'💬 Contato WhatsApp',url:'https://wa.me/55'+normalizedPhone}]);
             const loc=deliveryDetails.location;
             if(loc)keyboard.push([{text:'📍 Ver rota de entrega',url:'https://www.google.com/maps?q='+loc.latitude+','+loc.longitude}]);
@@ -162,7 +162,7 @@ module.exports = async function handler(req, res) {
     }
     let started = false;
     try {
-        const canDecide = persisted && require('../lib/telegram-approval').approvalEnabled();
+        const canDecide = persisted && await require('../lib/telegram-approval').approvalAvailable();
         const keyboard = [[{ text: '💬 Confirmar pedido com cliente', url: whatsAppLink }]];
         const text = digital.orderText({id,name,phone:normalizedPhone,items:validated,fulfillment:deliveryDetails,note,deliveryFeeCents,preview,legacy:true,canDecide:persisted});
         if (!text) return res.status(400).json({error:'Pedido extenso demais para envio digital. Divida o pedido ou fale com a loja.'});
