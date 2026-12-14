@@ -689,7 +689,7 @@ checkoutForm.addEventListener('input', () => {
 // Acompanhamento somente no navegador que registrou o pedido. O UUID funciona
 // como capacidade de leitura de status por 24 horas; nenhum dado pessoal é armazenado.
 const deliveryTrackingKey='dp-delivery-tracking-v1';
-const trackingStates={pending_customer:0,awaiting_acceptance:0,accepted:1,preparing:1,completed:2,out_for_delivery:3,delivered:4};
+const trackingStates={pending_customer:0,awaiting_acceptance:0,returned_to_attendant:0,accepted:1,preparing:1,completed:2,out_for_delivery:3,delivered:4};
 let trackedOrder=null,trackingTimer=null,trackingBusy=false;
 const validTrackingId=id=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
 const trackingTerminal=status=>['delivered','cancelled'].includes(status);
@@ -737,7 +737,7 @@ async function checkTrackedOrder(force=false){
   if(trackedOrder?.id!==id)return;
   if(typeof d.status!=='string'||(!Object.hasOwn(trackingStates,d.status)&&d.status!=='cancelled'))throw Error('status');
   trackedOrder.status=d.status;persistTrackedOrder();renderTracking();
- }catch{if(trackedOrder?.id===id)renderTracking('Sem atualização agora. Mostrando a última situação conhecida; tentaremos novamente.');}
+ }catch{if(trackedOrder?.id===id)renderTracking('Sem atualização agora. Mostrando a última situação conhecida.');}
  finally{trackingBusy=false;scheduleTracking();}
 }
 function rememberOrder(id,ref,type){
