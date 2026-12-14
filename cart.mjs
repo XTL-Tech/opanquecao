@@ -10,7 +10,7 @@ function preparePartners(){const gen=++partnersGeneration;checkoutPartners=undef
 const byId = id => document.getElementById(id);
 const cart = [];
 const localMode=window.location.pathname.replace(/\/$/,'')==='/local';
-let digitalOrders=false,cpfComanda=false,panqueCoinsEnrollment=false,panqueCoinsIssuance=false,orderModeKnown=false,attempt=null;
+let digitalOrders=false,deliveryAccountRequired=false,cpfComanda=false,panqueCoinsEnrollment=false,panqueCoinsIssuance=false,orderModeKnown=false,attempt=null;
 let deliveryAreasData=null;
 let catalog;
 let sending = false;
@@ -541,6 +541,7 @@ const savedStatus=byId('savedAccountStatus'),savedSelect=byId('savedAddressSelec
 const accountNav=byId('customerAccountNav'),accountJoin=byId('accountJoinLink'),accountLogout=byId('checkoutAccountLogout'),accountReload=byId('loadSavedAccount');
 function savedMessage(msg){if(savedStatus)savedStatus.textContent=msg;}
 function renderAccountOffer(){
+ if(!orderModeKnown)return;
  const connected=!!activeAccount,member=activeAccount?.profile?.hasCpf===true,mode=checkoutForm.elements.fulfillmentType.value;
  const mandatory=(cpfComanda&&mode==='table')||((deliveryAccountRequired||digitalOrders)&&mode==='delivery');
  const heading=byId('savedAccountHeading'),pitch=byId('savedAccountPitch'),benefit=byId('checkoutLoyaltyBenefit'),requirement=byId('checkoutAccountRequirement');
