@@ -18,7 +18,7 @@ for(const name of ['deliveryCity','deliveryNeighborhood','deliveryStreet','deliv
   assert.ok(html.includes('id="'+name+'"'),'Campo ausente: '+name);
 }
 assert.match(html, /Tele-entrega a partir de R\$ 10,00/);
-assert.match(html, /não pedimos CPF/);
+assert.match(html, /comanda é identificada pelo cadastro com CPF/);
 assert.match(html, /id="sendOrder" disabled>Abrir WhatsApp/);
 assert.match(html, /id="whatsappOrderLink"/);
 assert.match(html, /id="cartFeedbackCart"/);
