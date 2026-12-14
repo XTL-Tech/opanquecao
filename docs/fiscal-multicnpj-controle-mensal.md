@@ -35,3 +35,13 @@ O módulo existente em lib/annual-ranking-fiscal.js registra solicitações fisc
 - Aprovação explícita para produção.
 
 Referências oficiais para validação: LC 123/2006; Resolução CGSN 140/2018 e alterações (https://normas.receita.fazenda.gov.br/sijut2consulta/link.action?idAto=92278); Receita Estadual RS, Nota Fiscal Fácil (https://receita.fazenda.rs.gov.br/servicos-a-empresas/servicos?servico=1972).
+
+
+## XTL Payments — despesas administrativas por cobrança Asaas
+- Cada pagamento processado pelo Asaas registra receita bruta, valor líquido informado, CNPJ vendedor, conta financeira, pedido, cobrança, modalidade, data de confirmação e data de disponibilização. Pagamentos confirmados ainda não disponíveis são contas a receber, não saldo bancário.
+- Classificação gerencial: Despesas administrativas > Custos financeiros > Tarifas Asaas > Pix / Débito / Crédito. O contador pode parametrizar a classificação contábil oficial. Tarifas são despesas do CNPJ que as suportou; não reduzem a receita bruta fiscal do MEI.
+- Após a confirmação autenticada do pagamento, registrar a tarifa informada como provisória quando ainda não debitada, utilizando value/netValue apenas como referência quando aplicável. Conciliar a despesa efetiva pelo extrato financeiro da conta (PAYMENT_FEE e, quando aplicável, PIX_TRANSACTION_CREDIT_FEE), pelo identificador da transação e vínculo com a cobrança. Não estimar tarifa como definitiva. Distinguir antecipação, mensageria e demais custos; não duplicar a provisão na liquidação.
+- Idempotência por conta, ambiente e identificador de evento/transação; lançamentos monetários em centavos, trilha auditável, estornos e devoluções de tarifa como ajustes vinculados aos lançamentos originais (PAYMENT_FEE_REVERSAL e demais eventos pertinentes). Não confundir baixa manual em dinheiro no Asaas com recebimento bancário. Não lançar tarifa inexistente; pagamentos em dinheiro fora da plataforma não geram tarifa Asaas por padrão.
+- Relatórios diários e mensais por CNPJ e modalidade: receita bruta, tarifas efetivas, tarifas pendentes de conciliação, ajustes, recebimento líquido, valores a receber e despesas totais. Consolidado opcional sem apagar separação jurídica. Reconciliação periódica com extrato e alertas de divergência.
+- Testes obrigatórios: webhook duplicado e fora de ordem, liquidação posterior, taxa promocional/zero, estorno de tarifa, devolução parcial, antecipação, divergência e isolamento entre contas. Sem lançamento financeiro real até homologação e ativação autorizada.
+- Documentação oficial: https://docs.asaas.com/reference/recuperar-extrato ; https://docs.asaas.com/docs/webhook-para-cobrancas ; https://docs.asaas.com/docs/sobre-os-webhooks .
