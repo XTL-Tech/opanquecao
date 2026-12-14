@@ -55,6 +55,28 @@ const query=(s,p=[])=>pool.query(s,p);
  await Promise.all([click('accept'),click('reject')]);const final=(await db.getOrder(guestId)).status;assert.ok(['accepted','cancelled'].includes(final));
  await click(final==='accepted'?'reject':'accept');assert.equal((await db.getOrder(guestId)).status,final);
  assert.equal(calls.filter(c=>c.url.endsWith('/editMessageText')).length,1);
+ process.env.TELEGRAM_OPERATOR_PAIRING_ENABLED='true';
+ const pairing=require('../lib/telegram-pairing');
+ let registered=false;
+ global.fetch=async(url,options)=>{
+  if(url.endsWith('/getWebhookInfo'))return {ok:true,json:async()=>({ok:true,result:{url:registered?'https://opanquecao.vercel.app/api/telegram-approval':''}})};
+  if(url.endsWith('/setWebhook')){registered=true;return {ok:true,json:async()=>({ok:true,result:true})};}
+  if(url.endsWith('/getMe'))return {ok:true,json:async()=>({ok:true,result:{username:'PanquecaoTestBot'}})};
+  if(url.endsWith('/sendMessage'))return {ok:true,json:async()=>({ok:true,result:{message_id:1}})};
+  throw Error('Unexpected Telegram request');
+ };
+ // Test manager linking only after the superadministrator has configured the webhook.
+ await assert.rejects(pairing.begin(staff),e=>e.status===403);
+ registered=true;
+ const link=await pairing.begin(staff),code=new URL(link.url).searchParams.get('start');
+ assert.equal(code.length,43);assert.equal(await pairing.operator('321'),null);
+ assert.equal(await pairing.redeem({chat:{type:'group',id:321},from:{id:321},text:'/start '+code}),false);
+ assert.equal(await pairing.redeem({chat:{type:'private',id:321},from:{id:321},text:'/start '+code}),true);
+ assert.equal(await pairing.operator('321'),staff.id);assert.equal(await pairing.hasOperator(),true);
+ assert.equal(await pairing.redeem({chat:{type:'private',id:322},from:{id:322},text:'/start '+code}),true);
+ assert.equal(await pairing.operator('322'),null);
+ assert.equal((await pairing.status(staff)).linked,true);
+ await pairing.revoke(staff);assert.equal(await pairing.operator('321'),null);assert.equal(await pairing.hasOperator(),false);
  const report=await db.dashboard();assert.equal(report.orders.length,2);
  const secrets=(await query('SELECT cpf_hash,cpf_last2 FROM dp.customer_accounts WHERE subject=$1',[a])).rows[0];assert.notEqual(secrets.cpf_hash,cpf);assert.equal(secrets.cpf_last2,'25');
  process.env.PANQUECOINS_ENROLLMENT_ENABLED='true';
