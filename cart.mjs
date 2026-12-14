@@ -10,7 +10,7 @@ function preparePartners(){const gen=++partnersGeneration;checkoutPartners=undef
 const byId = id => document.getElementById(id);
 const cart = [];
 const localMode=window.location.pathname.replace(/\/$/,'')==='/local';
-let digitalOrders=false,orderModeKnown=false,attempt=null;
+let digitalOrders=false,cpfComanda=false,orderModeKnown=false,attempt=null;
 let deliveryAreasData=null;
 let catalog;
 let sending = false;
@@ -419,8 +419,10 @@ function setDeliveryMode() {
         field.disabled = mode !== 'delivery' || (field === neighborhoodSelect && !checkoutForm.elements.deliveryCity.value) ||
             (field === otherNeighborhood && neighborhoodSelect.value !== '__other__');
     }
-    checkoutForm.elements.tableIdentifier.disabled = mode !== 'table';
-    checkoutForm.elements.tableIdentifier.required = mode === 'table';
+    checkoutForm.elements.tableIdentifier.disabled = mode !== 'table'||cpfComanda;
+    checkoutForm.elements.tableIdentifier.required = mode === 'table'&&!cpfComanda;
+    byId('tableIdentifierLabel').hidden=cpfComanda;
+    byId('tableIdentityNote').textContent=cpfComanda?'Comer no local: entre em Minha conta com CPF vinculado. Sua comanda será identificada automaticamente.':'Informe a identificação da mesa ou comanda.';
     otherNeighborhood.required = mode === 'delivery' && neighborhoodSelect.value === '__other__';
     if (mode !== 'delivery') clearLocation();
 }
@@ -646,7 +648,7 @@ function getFulfillment() {
         table: e.tableIdentifier.value,
         latitude: type === 'delivery' ? deliveryLocation?.latitude : undefined,
         longitude: type === 'delivery' ? deliveryLocation?.longitude : undefined
-    }, deliveryAreasData || {cities:{'Nova Hartz':[], 'Araricá':[]}});
+    }, deliveryAreasData || {cities:{'Nova Hartz':[], 'Araricá':[]}},{cpfComanda});
 }
 
 function openCart() {
@@ -777,7 +779,7 @@ async function ensureTurnstile() {
     const response = await fetch('/api/order-config', {cache: 'no-store'});
     if (!response.ok) throw new Error('Não conseguimos iniciar o registro seguro de pedidos.');
     const config = await response.json();
-    deliveryAccountRequired=config.deliveryAccountRequired===true;
+    deliveryAccountRequired=config.deliveryAccountRequired===true;cpfComanda=config.cpfComanda===true;
     digitalOrders=config.digitalOrders===true;orderModeKnown=true;
     if(localMode&&!digitalOrders)throw new Error('Pedidos presenciais ainda indisponíveis.');
     if (!config.siteKey) throw new Error('O registro pelo bot está indisponível neste momento.');
@@ -886,7 +888,7 @@ checkoutForm.onsubmit = async event => {
             registration = lastRegistration;
         } else {
             const challenge = await getChallenge();
-            if((deliveryAccountRequired||digitalOrders)&&fulfillment.type==='delivery'&&(!activeAccount?.profile?.hasCpf)){
+            if(((deliveryAccountRequired||digitalOrders)&&fulfillment.type==='delivery'||cpfComanda&&fulfillment.type==='table')&&(!activeAccount?.profile?.hasCpf)){
                 const e=new Error('Entre em Minha conta e vincule seu CPF para continuar.');e.accountRequired=true;throw e;
             }
             if(!attempt||attempt.signature!==signature)attempt={signature,id:requestId()};
@@ -906,7 +908,7 @@ checkoutForm.onsubmit = async event => {
                 signal: AbortSignal.timeout(50000)
             });
             const data = await response.json();
-            if((response.status===401||response.status===403)&&(linkAccount||(fulfillment.type==='delivery'&&deliveryAccountRequired))){const e=new Error(data.error||'Confira sua conta.');e.accountRequired=true;throw e;}
+            if((response.status===401||response.status===403)&&(linkAccount||(fulfillment.type==='delivery'&&deliveryAccountRequired)||(cpfComanda&&fulfillment.type==='table'))){const e=new Error(data.error||'Confira sua conta.');e.accountRequired=true;throw e;}
             if(response.status===423){const e=new Error('Loja fechada. Volte no próximo expediente.');e.storeClosed=true;throw e;}
             if (!response.ok || data.status !== 'registered' || data.pending) {
                 throw new Error(data.error || 'Não foi possível confirmar seu pré-pedido.');
@@ -954,7 +956,7 @@ checkoutForm.onsubmit = async event => {
             if(error?.storeClosed){storeOpenForOrders=false;document.documentElement.classList.add('store-lights-off');const lights=byId('storeLightsStatus');if(lights)lights.hidden=false;}
             return;
         }
-        if(error?.accountRequired||digitalOrders||localMode||!orderModeKnown||(deliveryAccountRequired&&fulfillment.type==='delivery')){
+        if(error?.accountRequired||digitalOrders||localMode||!orderModeKnown||(deliveryAccountRequired&&fulfillment.type==='delivery')||(cpfComanda&&fulfillment.type==='table')){
             orderStatus.textContent=error?.message||'Não foi possível registrar seu pedido.';
             fallback.hidden=true;return;
         }
@@ -981,10 +983,12 @@ if(localMode){
 }
 if(accountNav)void detectAccount();
 void fetch('/api/order-config',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(c=>{
- orderModeKnown=true;digitalOrders=c.digitalOrders===true;deliveryAccountRequired=c.deliveryAccountRequired===true;
+ orderModeKnown=true;digitalOrders=c.digitalOrders===true;deliveryAccountRequired=c.deliveryAccountRequired===true;cpfComanda=c.cpfComanda===true;
+ if(cpfComanda&&localMode){window.location.replace('/#cardapio');return;}
+ if(cpfComanda){byId('localOrderLink').hidden=true;setDeliveryMode();}
  if(digitalOrders){document.body.classList.add('digital-order-mode');byId('sendOrder').textContent='Enviar pedido à loja';byId('startCheckout').textContent='Continuar pedido';const privacy=document.querySelector('.order-privacy');if(privacy){privacy.replaceChildren(document.createTextNode(localMode?'O pedido inclui mesa, itens e observações. Não informe dados pessoais nas observações. ':'O pedido inclui seus dados de contato, itens e endereço, se necessário. Aguarde o aceite da loja. '));const link=document.createElement('a');link.href='/privacidade.html';link.textContent='Privacidade';privacy.append(link);}}
  if(localMode&&!digitalOrders)byId('localOrderBanner').textContent='Cardápio presencial · pedidos digitais ainda indisponíveis.';
- if(deliveryAccountRequired&&!localMode)byId('savedAccountPitch').textContent='Entre na sua conta e vincule o CPF para pedidos de delivery.';
+ if((deliveryAccountRequired||cpfComanda)&&!localMode)byId('savedAccountPitch').textContent=cpfComanda?'Para comer no local, use sua conta com CPF vinculado.':'Entre na sua conta e vincule o CPF para pedidos de delivery.';
  refresh();
 }).catch(()=>{if(localMode)byId('localOrderBanner').textContent='Cardápio presencial · pedidos temporariamente indisponíveis.';});
 
