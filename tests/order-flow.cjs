@@ -24,25 +24,20 @@ console.info=entry=>{
 w.turnstile={render(_,o){tokenCb=o.callback;return 1},reset(){},execute(){tokenCb('token-verified')}};
 const handler=require(path.resolve('api/order.js'));
 const intentHandler=require(path.resolve('api/whatsapp-intent.js'));
-const {PDFDocument}=require(path.resolve('node_modules/pdf-lib'));
 Object.assign(process.env,{TELEGRAM_BOT_TOKEN:'fake',TELEGRAM_CHAT_ID:'fake',TURNSTILE_SECRET_KEY:'fake',VERCEL_ENV:'preview'});
 global.fetch=async (url,init)=>{
  if(url.endsWith('siteverify'))return {ok:true,json:async()=>({success:verified})};
- if(url.endsWith('sendDocument')){
-  const caption=init.body.get('caption');
-  const pdf=await PDFDocument.load(await init.body.get('document').arrayBuffer());
-  assert.ok(Math.abs(pdf.getPage(0).getWidth()-58*72/25.4)<0.1);
-  assert.ok(!init.body.get('document').name.includes('cupom-termico'),'Não enviar cupom no checkout atual');
-  calls++;lastTelegramCaption=caption;
-  assert.equal(caption,'TESTE - NAO PREPARAR!\n🔔 NOVO PEDIDO\nAguardando confirmação pelo WhatsApp.');
-  assert.match(JSON.parse(init.body.get('reply_markup')).inline_keyboard[0][0].url,/^https:\/\/wa\.me\/55/);
-  assert.match(init.body.get('document').name,/TESTE-nao-preparar/);
-  return {ok:deliver,json:async()=>({ok:deliver})};
- }
+ if(url.endsWith('sendDocument'))throw Error('Não enviar PDF ao Telegram');
  if(url.endsWith('/sendMessage')){
-   intentCalls++;lastBotMessage=JSON.parse(init.body);
-   assert.match(lastBotMessage.text,/NOVO PEDIDO/);
-   assert.match(lastBotMessage.reply_markup.inline_keyboard[0][0].url,/^https:\/\/wa\.me\/55/);
+   const message=JSON.parse(init.body);
+   assert.match(message.text,/TESTE — NÃO PREPARAR/);
+   assert.match(message.text,/NOVO PEDIDO/);
+   assert.match(message.reply_markup.inline_keyboard[0][0].url,/^https:\/\/wa\.me\/55/);
+   if(message.text.includes('Pagamento informado:')){
+      calls++;lastTelegramCaption=message.text;
+      return {ok:deliver,json:async()=>({ok:deliver})};
+   }
+   intentCalls++;lastBotMessage=message;
    return {ok:true,json:async()=>({ok:true,result:{message_id:4321}})};
  }
  if(url==='/delivery-areas.json')return {ok:true,json:async()=>deliveryAreas};
@@ -356,15 +351,15 @@ centerArea.feeCents=450;
 try {
  response=resFor();await handler({...request,body:{...request.body,fulfillment:{...deliveryBase,feeCents:0}}},response);
  assert.equal(response.code,200);assert.equal(calls,2);
- assert.doesNotMatch(lastTelegramCaption,/Taxa:|Total:|4,50/);
+ assert.match(lastTelegramCaption,/4,50/);assert.match(lastTelegramCaption,/Total:/);
 } finally { centerArea.feeCents=null; }
 response=resFor();await handler({...request,body:{...request.body,fulfillment:{...deliveryBase,neighborhood:'__other__',otherNeighborhood:'Estrada particular'}}},response);
 assert.equal(response.code,200);assert.equal(calls,3);
-assert.doesNotMatch(lastTelegramCaption,/Taxa:/);
+assert.match(lastTelegramCaption,/Frete a confirmar/);
 const araricaBase={...deliveryBase,city:'Araricá',neighborhood:'Centro',street:'Rua Central'};
 response=resFor();await handler({...request,headers:{'x-checkout-trace':'test1234'},body:{...request.body,fulfillment:araricaBase}},response);
 assert.equal(response.code,200);assert.equal(calls,4);
-assert.doesNotMatch(lastTelegramCaption,/Taxa:|10,00/);
+assert.match(lastTelegramCaption,/10,00/);
 assert.equal(response.data.trace,'test1234');
 assert.ok(checkoutLogs.some(x=>x.trace==='test1234'&&x.step==='received'));
 assert.ok(checkoutLogs.some(x=>x.trace==='test1234'&&x.step==='sent'));
