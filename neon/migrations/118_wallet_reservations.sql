@@ -142,7 +142,7 @@ END $$;
 
 -- Customer-facing accounting projection: no spendable balance promised while disabled.
 CREATE OR REPLACE FUNCTION dp.wallet_snapshot(p_subject text)
-RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $
+RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $$
  SELECT jsonb_build_object(
   'creditedCents',t.credits::text,'debitedCents',t.debits::text,'reversedCents',t.reversals::text,'reservedCents',t.held::text,
   'balanceCents',greatest(0,t.net)::text,'adjustmentPending',t.refund_hold OR t.net<0,
@@ -159,7 +159,7 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $
   'redeemEnabled',false,'issuanceEnabled',false)
  FROM dp.wallet_totals(p_subject) t
  WHERE EXISTS(SELECT 1 FROM dp.customer_accounts a WHERE a.subject=p_subject AND a.cpf_hash IS NOT NULL);
-$;
+$$;
 REVOKE ALL ON FUNCTION dp.wallet_snapshot(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION dp.wallet_totals(text),dp.wallet_reserve(text,uuid,uuid,integer),dp.wallet_capture(text,uuid),dp.wallet_release(text,uuid),dp.wallet_reverse_full(uuid) FROM PUBLIC;
 COMMIT;
