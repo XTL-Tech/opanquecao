@@ -63,6 +63,8 @@ const query=(s,p=[])=>pool.query(s,p);
   if(url.endsWith('/setWebhook')){registered=true;return {ok:true,json:async()=>({ok:true,result:true})};}
   if(url.endsWith('/getMe'))return {ok:true,json:async()=>({ok:true,result:{username:'PanquecaoTestBot'}})};
   if(url.endsWith('/sendMessage'))return {ok:true,json:async()=>({ok:true,result:{message_id:1}})};
+  if(url.endsWith('/sendPhoto')){assert.equal(options.body.get('photo').type,'image/png');assert.equal(JSON.parse(options.body.get('reply_parameters')).message_id,1);return {ok:true,json:async()=>({ok:true,result:{message_id:2}})};}
+  if(url.endsWith('/editMessageText')||url.endsWith('/answerCallbackQuery'))return {ok:true,json:async()=>({ok:true})};
   throw Error('Unexpected Telegram request');
  };
  // Production can have an active manager but no admin. Do not elevate the manager's role.
@@ -77,6 +79,27 @@ const query=(s,p=[])=>pool.query(s,p);
  assert.equal(await pairing.redeem({chat:{type:'private',id:322},from:{id:322},text:'/start '+code}),true);
  assert.equal(await pairing.operator('322'),null);
  assert.equal((await pairing.status(staff)).linked,true);
+ const qa=require('../lib/telegram-qa');
+ const demo=await qa.launch(staff);assert.equal(demo.messageConfirmed,true);assert.equal(demo.imageConfirmed,true);
+ assert.match(qa.render(demo.id,'accepted'),/NÃO PRODUZIR/);
+ assert.match(qa.keyboard(demo.id,'accepted')[0][0].callback_data,/^qa:prepare:/);
+ await assert.rejects(qa.launch(staff),e=>e.status===409);
+ const qaClick=async(action,user=321,message=1)=>{
+  const res={code:0,setHeader(){},status(n){this.code=n;return this;},json(v){this.body=v;return this;}};
+  await telegram.handler({method:'POST',headers:{'x-telegram-bot-api-secret-token':'a'.repeat(40)},body:{callback_query:{id:'qa-test',data:'qa:'+action+':'+demo.id,from:{id:user},message:{chat:{id:-100123},message_id:message,text:'TESTE'}}}},res);
+  assert.equal(res.code,200);return (await query('SELECT status FROM dp.telegram_qa_orders WHERE id=$1',[demo.id])).rows[0].status;
+ };
+ assert.equal(await qaClick('accept',999),'awaiting_acceptance');
+ assert.equal(await qaClick('accept',321,999),'awaiting_acceptance');
+ assert.equal(await qaClick('ready'),'awaiting_acceptance');
+ assert.equal(await qaClick('accept'),'accepted');
+ assert.equal(await qaClick('prepare'),'preparing');
+ assert.equal(await qaClick('prepare'),'preparing');
+ assert.equal(await qaClick('ready'),'completed');
+ assert.equal(await qaClick('dispatch'),'out_for_delivery');
+ assert.equal(await qaClick('deliver'),'delivered');
+ assert.equal(await qaClick('reject'),'delivered');
+ assert.equal((await db.dashboard()).orders.length,2);
  await pairing.revoke(staff);assert.equal(await pairing.operator('321'),null);assert.equal(await pairing.hasOperator(),false);
  const report=await db.dashboard();assert.equal(report.orders.length,2);
  const secrets=(await query('SELECT cpf_hash,cpf_last2 FROM dp.customer_accounts WHERE subject=$1',[a])).rows[0];assert.notEqual(secrets.cpf_hash,cpf);assert.equal(secrets.cpf_last2,'25');
