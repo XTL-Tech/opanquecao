@@ -155,18 +155,19 @@
   S.catalogPending=pending;
   try{await pending;}finally{if(S.catalogPending===pending)S.catalogPending=null;}
  }
- const liteTabs=new Set(['orders','customers','catalog','store-hours','purchases','costs']);
+ const liteTabs=new Set(['orders','customers','catalog','store-hours','purchases','costs','treasury']);
  const liteTabAllowed=tab=>liteTabs.has(tab)||(tab==='comandas'&&S.data?.presentialClub===true);
  function showTab(tab){
   if(S.data?.lite&&!liteTabAllowed(tab))return;
   if(S.data?.operational)return;
   if(['kitchen','courier','integrations'].includes(tab)&&S.actor?.role!=='admin')return;
-  if(['reports','bi','ranking','fiscal','partners','store-hours','purchases','costs'].includes(tab)&&!['admin','manager'].includes(S.actor?.role))return;
+  if(['reports','bi','ranking','fiscal','partners','store-hours','purchases','costs','treasury'].includes(tab)&&!['admin','manager'].includes(S.actor?.role))return;
   if(tab!=='bi')exitBiTV();
   $('#tab-operational').hidden=true;
-  S.tab=tab;for(const name of ['orders','customers','cash','catalog','after-sales','reports','integrations','bi','comandas','ranking','fiscal','partners','store-hours','purchases','costs'])$('#tab-'+name).hidden=name!==tab;
+  S.tab=tab;for(const name of ['orders','customers','cash','catalog','after-sales','reports','integrations','bi','comandas','ranking','fiscal','partners','store-hours','purchases','costs','treasury'])$('#tab-'+name).hidden=name!==tab;
   document.querySelectorAll('[data-tab]').forEach(n=>n.classList.toggle('active',n.dataset.tab===tab));
   const meta={orders:['Pedidos','Acompanhe cada pedido, do primeiro contato à entrega.'],
+   treasury:['Tesouraria e alertas','Dívidas, recebíveis, saldos conciliados e previsão de caixa.'],
    costs:['Custos e perdas','Despesas operacionais, vencimentos, pagamentos e perdas separadas.'],
    purchases:['Compras e insumos','Registre custos de aquisição e referências por peso, volume ou unidade.'],
    'store-hours':['Horários da loja','Controle do expediente e pausa de pedidos online.'],
@@ -203,7 +204,7 @@
   $('#pageTitle').textContent=kitchen?'Fila da cozinha':'Entregas';
   $('#pageSubtitle').textContent=kitchen?'Pedidos aceitos e em preparo.':'Pedidos preparados e suas entregas em andamento.';
   $('#navigation').hidden=!isAdmin;
-  for(const name of ['orders','customers','cash','catalog','after-sales','reports','integrations','bi','comandas','ranking','fiscal','partners','store-hours','purchases','costs'])$('#tab-'+name).hidden=true;
+  for(const name of ['orders','customers','cash','catalog','after-sales','reports','integrations','bi','comandas','ranking','fiscal','partners','store-hours','purchases','costs','treasury'])$('#tab-'+name).hidden=true;
   const section=$('#tab-operational');section.hidden=false;
   const list=$('#operationalQueue');clear(list);
   const orders=data.orders||[];
@@ -533,7 +534,7 @@
    $('#hoursStatus').textContent=(d.integrated?'Controle online ativo. ':'Integração do horário ainda não ativada. ')+(c?'Estado atual da agenda: '+(d.status.open?'Aberta':'Fechada')+' · '+d.status.reason:'Nenhum horário cadastrado.');hoursLoaded=true;$('#hoursSave').disabled=false;
   }catch(e){$('#hoursStatus').textContent=e.message;}finally{hoursBusy=false;}
  }
- function renderTab(){if(S.tab==='costs')void refreshCosts();if(S.tab==='purchases')void refreshPurchases();if(S.tab==='store-hours')void refreshHours();if(S.tab==='partners')void refreshAds();if(['ranking','fiscal'].includes(S.tab))void refreshAnnual();if(S.tab==='comandas')void refreshComandas();if(S.tab==='bi')void refreshBI();if(S.tab==='reports')void refreshReports();if(S.tab==='integrations')void refreshAsaas();if(['kitchen','courier'].includes(S.tab))void adminOperational(S.tab);if(S.tab==='orders')renderOrders();if(S.tab==='customers')renderCustomers();if(S.tab==='cash')renderCash();if(S.tab==='catalog')renderCatalog();if(S.tab==='after-sales')refreshAfterSales();}
+ function renderTab(){if(S.tab==='treasury')void refreshTreasury();if(S.tab==='costs')void refreshCosts();if(S.tab==='purchases')void refreshPurchases();if(S.tab==='store-hours')void refreshHours();if(S.tab==='partners')void refreshAds();if(['ranking','fiscal'].includes(S.tab))void refreshAnnual();if(S.tab==='comandas')void refreshComandas();if(S.tab==='bi')void refreshBI();if(S.tab==='reports')void refreshReports();if(S.tab==='integrations')void refreshAsaas();if(['kitchen','courier'].includes(S.tab))void adminOperational(S.tab);if(S.tab==='orders')renderOrders();if(S.tab==='customers')renderCustomers();if(S.tab==='cash')renderCash();if(S.tab==='catalog')renderCatalog();if(S.tab==='after-sales')refreshAfterSales();}
  async function lookupOrders(more=false){
   if(S.demo||!S.data)return renderOrders();
   try{
@@ -814,7 +815,7 @@
  function parseMobilePrice(text){
   const match=/R\$\s*(\d+),(\d{2})/.exec(text||'');return match?Number(match[1])*100+Number(match[2]):null;
  }
- function loggedOut(){costEpoch++;costAttempt=null;clear($('#costRows'));clear($('#costSummary'));$('#costForm').reset();$('#costStatus').textContent='';clear($('#ingredientRows'));clear($('#ingredientSummary'));$('#ingredientForm').reset();ingredientAttempt=null;$('#ingredientStatus').textContent='';for(const id of ['accountSearchResults','accountHistory','deliveryMapResult']){const n=$('#'+id);if(n)clear(n);}exitBiTV();biData=null;biLastOK=0;clear($('#biCards'));clear($('#biCharts'));S.actor=null;S.data=null;S.catalogLoadedAt=0;S.catalogPending=null;$('#appShell').hidden=true;$('#loginScreen').hidden=false;}
+ function loggedOut(){treasuryEpoch++;treasuryAttempts.clear();$('#treasuryCnpj').value='';$('#treasuryForm').reset();$('#treasuryBalance').reset();clearTreasury();costEpoch++;costAttempt=null;clear($('#costRows'));clear($('#costSummary'));$('#costForm').reset();$('#costStatus').textContent='';clear($('#ingredientRows'));clear($('#ingredientSummary'));$('#ingredientForm').reset();ingredientAttempt=null;$('#ingredientStatus').textContent='';for(const id of ['accountSearchResults','accountHistory','deliveryMapResult']){const n=$('#'+id);if(n)clear(n);}exitBiTV();biData=null;biLastOK=0;clear($('#biCards'));clear($('#biCharts'));S.actor=null;S.data=null;S.catalogLoadedAt=0;S.catalogPending=null;$('#appShell').hidden=true;$('#loginScreen').hidden=false;}
 
  let ingredientAttempt=null,ingredientEpoch=0;
  function ingredientPayload(){
@@ -917,8 +918,74 @@
   });
  }
 
+
+ let treasuryEpoch=0;const treasuryAttempts=new Map();
+ const treasuryCompany=()=>$('#treasuryCnpj').value.replace(/\D/g,'');
+ function clearTreasury(){for(const key of ['treasurySummary','treasuryAlerts','treasuryProjection','treasuryRows'])clear($('#'+key));$('#treasuryStatus').textContent='';}
+ async function treasuryWrite(action,body,key=action){
+  const signature=JSON.stringify(body),prior=treasuryAttempts.get(key);
+  if(prior&&prior.signature!==signature)throw Error('Há um envio sem confirmação. Repita os dados originais antes de alterar.');
+  const attempt=prior||{signature,id:crypto.randomUUID()};treasuryAttempts.set(key,attempt);
+  try{const result=await run(action,{...body,id:attempt.id});treasuryAttempts.delete(key);return result;}
+  catch(e){if(e.status===400||e.status===403)treasuryAttempts.delete(key);throw e;}
+ }
+ async function refreshTreasury(){
+  if(S.tab!=='treasury'||!['admin','manager'].includes(S.actor?.role))return;
+  const actor=S.actor,epoch=++treasuryEpoch,company=treasuryCompany();clearTreasury();
+  if(S.demo){$('#treasuryStatus').textContent='Demonstração: não são consultadas informações financeiras reais.';return;}
+  if(company.length!==14){$('#treasuryStatus').textContent='Informe o CNPJ para consultar.';return;}
+  $('#treasuryStatus').textContent='Consultando...';
+  try{
+   const d=await request('/api/backoffice?action=treasury&cnpj='+encodeURIComponent(company));
+   if(epoch!==treasuryEpoch||S.actor!==actor||S.tab!=='treasury'||treasuryCompany()!==company)return;
+   stat('#treasurySummary','A pagar',money(d.payables));stat('#treasurySummary','A receber',money(d.receivables));stat('#treasurySummary','Principal de empréstimos registrado',money(d.loanPrincipal));stat('#treasurySummary','Obrigações vencidas',money(d.overdue));
+   const alerts=$('#treasuryAlerts');
+   for(const a of d.alerts){const card=el('article',null,'form-card');card.append(el('strong',a.level==='critical'?'🔴 CRÍTICO':'🟡 AVISO'),el('p',a.message));alerts.append(card);}
+   if(d.snapshot)stat('#treasurySummary',d.stale?'Último saldo (desatualizado)':'Saldo conciliado informado',money(d.snapshot.amount_cents));
+   if(d.points.length)$('#treasuryProjection').append(reportRows('Projeção manual de caixa — não garantida',['Horizonte','Entradas previstas','Saídas previstas','Saldo projetado','Menor saldo'],d.points.map(x=>[x.days+' dias',money(x.inCents),money(x.outCents),money(x.balanceCents),money(x.minimumCents)])));
+   const labels={loan:'Empréstimo',supplier:'Fornecedor',other_payable:'Conta a pagar',receivable:'Crédito a receber'},root=$('#treasuryRows');
+   for(const x of d.rows){
+    const a=el('article',null,'form-card');a.append(el('h3',x.description+' · '+money(x.remaining_cents)),el('p',[labels[x.kind],x.counterparty,x.contract_ref,x.due_on?'Vencimento '+x.due_on:'Sem vencimento'].filter(Boolean).join(' · '),'hint'));
+    a.append(el('p','Principal restante: '+money(x.remaining_principal)+' · Encargos restantes: '+money(x.remaining_charges)));
+    if(Number(x.remaining_cents)>0){
+     if(x.source==='cost')a.append(el('p','Baixa disponível em Custos e perdas.','hint'));
+     else{
+      a.append(button('Registrar baixa realizada',async()=>{
+       if(treasuryCompany()!==company||S.actor!==actor)return;
+       const principal=prompt('Principal efetivamente '+(x.kind==='receivable'?'recebido':'pago')+' (R$)',(Number(x.remaining_principal)/100).toFixed(2));if(principal===null)return;
+       const charges=prompt('Juros/encargos efetivamente liquidados (R$)',(Number(x.remaining_charges)/100).toFixed(2));if(charges===null)return;
+       const settledOn=prompt('Data real (AAAA-MM-DD)',localDate());if(!settledOn)return;
+       const principalCents=number(principal),chargesCents=number(charges);if(principalCents===null||chargesCents===null)return show('Valores inválidos.',true);
+       try{await treasuryWrite('treasury_settle',{obligationId:x.id,principalCents,chargesCents,settledOn},'settle:'+x.id);await refreshTreasury();}catch(e){show(e.message,true);}
+      },'soft'));
+      a.append(button('Corrigir registro sem baixas',async()=>{if(treasuryCompany()!==company||S.actor!==actor)return;const reason=prompt('Motivo da correção; nenhum dinheiro será movimentado:');if(!reason||reason.trim().length<3)return;try{await run('treasury_void',{id:x.id,reason});await refreshTreasury();}catch(e){show(e.message,true);}},'soft'));
+     }
+    }
+    root.append(a);
+   }
+   $('#treasuryStatus').textContent=d.totalRecords>d.rows.length?'Exibindo até 300 registros; totais consideram todos.':d.rows.length?'':'Nenhuma obrigação registrada para este CNPJ.';
+  }catch(e){if(epoch===treasuryEpoch&&S.actor===actor){clearTreasury();$('#treasuryStatus').textContent=e.message;}}
+ }
+ function setupTreasury(){
+  $('#treasuryRefresh').addEventListener('click',()=>void refreshTreasury());
+  $('#treasuryCnpj').addEventListener('input',()=>{treasuryEpoch++;clearTreasury();});
+  for(const [selector,action,make] of [
+   ['#treasuryForm','treasury_save',f=>({kind:f.kind.value,counterparty:f.counterparty.value,description:f.description.value,contractRef:f.contractRef.value,dueOn:f.dueOn.value,principalCents:number(f.principal.value),chargesCents:number(f.charges.value)})],
+   ['#treasuryBalance','treasury_snapshot',f=>{const raw=f.amount.value.trim(),negative=raw.startsWith('-'),n=number(negative?raw.slice(1):raw);return {amountCents:n===null?null:(negative?-n:n),reserveCents:number(f.reserve.value)};}]
+  ]){
+   const form=$(selector);form.addEventListener('submit',async e=>{
+    e.preventDefault();if(S.demo)return show('Demonstração: nenhuma movimentação registrada.',true);
+    const company=treasuryCompany(),body={cnpj:company,...make(form.elements)},b=form.querySelector('button[type=submit]');
+    if(company.length!==14||Object.values(body).some(v=>v===null))return show('Confira CNPJ e valores.',true);
+    if(action==='treasury_snapshot'&&!confirm('Confirma que o saldo informado já considera todos os movimentos realizados?'))return;
+    b.disabled=true;
+    try{await treasuryWrite(action,body);form.reset();await refreshTreasury();show('Registro salvo.');}catch(e){show(e.message,true);}finally{b.disabled=false;}
+   });
+  }
+ }
+
  async function boot(){
-  setupPurchases();setupCosts();
+  setupPurchases();setupCosts();setupTreasury();
   $('#holidayAdd').addEventListener('click',()=>holidayRow());
   $('#hoursForm').addEventListener('submit',async e=>{
    e.preventDefault();if(!hoursLoaded||S.demo||!['admin','manager'].includes(S.actor?.role))return;
