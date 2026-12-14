@@ -6,7 +6,7 @@ const approval=require('../lib/telegram-approval');
 const handler=require('../api/whatsapp-intent'),legacy=require('../api/order');
 const catalog=require('../cardapio.json');
 Object.assign(process.env,{DIGITAL_ORDERS_ENABLED:'true',DELIVERY_ACCOUNT_REQUIRED:'true',VERCEL_ENV:'production',STORE_HOURS_MODE:'required',STORE_HOURS_SOURCE:'neon',CATALOG_SOURCE:'neon',TELEGRAM_BOT_TOKEN:'fake',TELEGRAM_CHAT_ID:'fake',TURNSTILE_SECRET_KEY:'fake'});
-const saved=new Map();let open=true,telegramOk=true,authorized=true,notifications=0;
+const saved=new Map();let open=true,telegramOk=true,authorized=true,notifications=0,photos=0;
 db.configured=()=>true;
 db.getCatalog=async()=>({catalog,revision:1});
 db.run=async(sql,params)=>{
@@ -29,8 +29,9 @@ approval.approvalEnabled=()=>true;
 global.fetch=async(url,opts)=>{
  if(url.endsWith('/siteverify'))return {ok:true,json:async()=>({success:true,action:'order_intent',hostname:'example.test'})};
  if(url.endsWith('/sendMessage')){
-  notifications++;const b=JSON.parse(opts.body);assert.match(b.text,/NOVO PEDIDO/);assert.equal(b.reply_markup.inline_keyboard[0].length,2);assert.deepEqual(b.reply_markup.inline_keyboard[0].map(x=>x.text),['✅ Aceitar pedido','❌ Negar pedido']);assert.match(b.text,/🧾 ITENS DO PEDIDO/);return{ok:telegramOk,json:async()=>({ok:telegramOk})};
+  notifications++;const b=JSON.parse(opts.body);assert.match(b.text,/NOVO PEDIDO/);assert.equal(b.reply_markup.inline_keyboard[0].length,2);assert.deepEqual(b.reply_markup.inline_keyboard[0].map(x=>x.text),['✅ Aceitar pedido','❌ Negar pedido']);assert.match(b.text,/🧾 ITENS DO PEDIDO/);return{ok:telegramOk,json:async()=>({ok:telegramOk,result:{message_id:42}})};
  }
+ if(url.endsWith('/sendPhoto')){photos++;assert.equal(JSON.parse(opts.body.get('reply_parameters')).message_id,42);assert.equal(opts.body.get('photo').type,'image/png');return {ok:true,json:async()=>({ok:true})};}
  throw Error('Unexpected network');
 };
 const item={category:'bebidas',product:'Coca-Cola Lata',option:'Único',quantity:1,note:'',flavors:[],freeExtras:[],paidExtras:[],cents:1};
@@ -41,7 +42,7 @@ async function call(body,fn=handler){
 }
 (async()=>{
  let p=payload(),r=await call(p);assert.equal(r.code,201);assert.equal(r.body.digital,true);assert.equal(r.body.deliveryFeeCents,null);assert.equal(saved.get(p.requestId).data.accountSubject,null);
- await call(p);assert.equal(notifications,1);
+ assert.equal(r.body.imageConfirmed,true);await call(p);assert.equal(notifications,1);assert.equal(photos,1);
  p=payload('delivery');r=await call(p);assert.equal(r.code,201);assert.equal(r.body.deliveryFeeCents,1000);assert.equal(saved.get(p.requestId).data.accountSubject,'test-subject');
  p=payload('delivery','Parobé');r=await call(p);assert.equal(r.code,201);assert.equal(r.body.deliveryFeeCents,3500);assert.equal(r.body.prepaidPix,true);
  authorized=false;r=await call(payload('delivery'));assert.equal(r.code,401);authorized=true;
