@@ -140,5 +140,26 @@ BEGIN
  RETURN credit_id;
 END $$;
 
+-- Customer-facing accounting projection: no spendable balance promised while disabled.
+CREATE OR REPLACE FUNCTION dp.wallet_snapshot(p_subject text)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $
+ SELECT jsonb_build_object(
+  'creditedCents',t.credits::text,'debitedCents',t.debits::text,'reversedCents',t.reversals::text,'reservedCents',t.held::text,
+  'balanceCents',greatest(0,t.net)::text,'adjustmentPending',t.refund_hold OR t.net<0,
+  'entries',coalesce((SELECT jsonb_agg(jsonb_build_object('id',v.id,'kind',v.kind,'cents',v.cents,'date',v.moment,'reference',v.ref_code) ORDER BY v.moment DESC,v.id DESC)
+   FROM (
+    SELECT e.* FROM (
+      SELECT 'credit:'||w.id AS id,'purchase_credit'::text AS kind,w.delta_cents AS cents,w.created_at AS moment,o.ref_code FROM dp.wallet_ledger w JOIN dp.orders o ON o.request_id=w.order_id WHERE w.subject=p_subject
+      UNION ALL
+      SELECT 'capture:'||r.id,'redemption_debit',r.amount_cents,e.created_at,o.ref_code FROM dp.wallet_reservations r JOIN dp.wallet_reservation_events e ON e.reservation_id=r.id AND e.kind='capture' JOIN dp.orders o ON o.request_id=r.order_id WHERE r.subject=p_subject
+      UNION ALL
+      SELECT 'reversal:'||w.id,'credit_reversal',w.delta_cents,x.created_at,o.ref_code FROM dp.wallet_ledger w JOIN dp.wallet_reversals x ON x.credit_id=w.id JOIN dp.orders o ON o.request_id=w.order_id WHERE w.subject=p_subject
+    ) e ORDER BY e.moment DESC,e.id DESC LIMIT 50
+   ) v),'[]'::jsonb),
+  'redeemEnabled',false,'issuanceEnabled',false)
+ FROM dp.wallet_totals(p_subject) t
+ WHERE EXISTS(SELECT 1 FROM dp.customer_accounts a WHERE a.subject=p_subject AND a.cpf_hash IS NOT NULL);
+$;
+REVOKE ALL ON FUNCTION dp.wallet_snapshot(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION dp.wallet_totals(text),dp.wallet_reserve(text,uuid,uuid,integer),dp.wallet_capture(text,uuid),dp.wallet_release(text,uuid),dp.wallet_reverse_full(uuid) FROM PUBLIC;
 COMMIT;

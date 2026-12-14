@@ -34,6 +34,9 @@ BEGIN
  IF NOT dp.wallet_reverse_full(src) OR NOT dp.wallet_reverse_full(src) THEN RAISE EXCEPTION 'full reversal idempotency';END IF;
  SELECT * INTO v FROM dp.wallet_totals('reserve-a');
  IF v.net<>-400 OR v.available<>0 OR v.reversals<>500 THEN RAISE EXCEPTION 'negative net must not become spendable';END IF;
+ IF dp.wallet_snapshot('reserve-a')->>'balanceCents'<>'0' OR dp.wallet_snapshot('reserve-a')->>'debitedCents'<>'400' OR dp.wallet_snapshot('reserve-a')->>'reversedCents'<>'500' OR dp.wallet_snapshot('reserve-a')->>'adjustmentPending'<>'true' THEN RAISE EXCEPTION 'incorrect private snapshot';END IF;
+ IF jsonb_array_length(dp.wallet_snapshot('reserve-a')->'entries')<>3 THEN RAISE EXCEPTION 'incomplete statement';END IF;
+ IF jsonb_array_length(dp.wallet_snapshot('reserve-b')->'entries')<>0 THEN RAISE EXCEPTION 'cross-account statement';END IF;
  IF (SELECT net FROM dp.wallet_totals('reserve-b'))<>0 OR dp.wallet_release('reserve-b',r3) THEN RAISE EXCEPTION 'isolation';END IF;
  IF has_function_privilege('public','dp.wallet_reserve(text,uuid,uuid,integer)','EXECUTE') THEN RAISE EXCEPTION 'public grant';END IF;
  BEGIN UPDATE dp.wallet_reservation_events SET kind='release' WHERE reservation_id=r3; RAISE EXCEPTION 'mutated' USING ERRCODE='XX001'; EXCEPTION WHEN raise_exception THEN NULL; END;
