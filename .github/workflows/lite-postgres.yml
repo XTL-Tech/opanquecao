@@ -39,6 +39,7 @@ jobs:
             psql "$CI_PG_URL" -v ON_ERROR_STOP=1 -f "$f"
           done
       - run: node tests/postgres-lite.cjs
+      - run: node tests/ingredient-costs.cjs
       - name: Verify native backup and restore
         run: |
           pg_dump --format=custom --no-owner --no-acl "$CI_PG_URL" -f /tmp/lite-ci.dump
