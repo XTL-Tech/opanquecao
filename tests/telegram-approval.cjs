@@ -8,11 +8,12 @@ Object.assign(process.env,{VERCEL_ENV:'production',TELEGRAM_APPROVAL_ENABLED:'tr
  TELEGRAM_APPROVAL_WEBHOOK_SECRET:'a'.repeat(40),TELEGRAM_CHAT_ID:'-100123',
  TELEGRAM_BOT_TOKEN:'fake',TELEGRAM_APPROVAL_USERS:JSON.stringify({'123':actor})});
 db.configured=()=>true;
-let status='pending_customer',fee=null,type='pickup',active=true,updates=0;
-db.staff=async v=>v===actor?{active,role:'attendant'}:null;
+let status='pending_customer',fee=null,type='pickup',active=true,updates=0,role='attendant';
+db.staff=async v=>v===actor?{active,role}:null;
 db.getOrder=async()=>({status,delivery_fee_cents:fee,fulfillment:{type}});
 db.run=async(sql,params)=>{
  assert.match(sql,/status IN \('pending_customer','awaiting_acceptance'\)/);
+ if(sql.includes("SET status='cancelled'")){assert.match(sql,/payment_status='pending'/);assert.deepEqual(params,[id,actor]);if(!active||role!=='manager'||!['pending_customer','awaiting_acceptance'].includes(status))return [];status='cancelled';updates++;return [{request_id:id}];}
  assert.match(sql,/delivery_fee_cents IS NOT NULL/);
  assert.match(sql,/telegram_state='sent'/);
  assert.match(sql,/EXISTS\(SELECT 1 FROM dp.staff/);
@@ -22,10 +23,10 @@ db.run=async(sql,params)=>{
 };
 const calls=[];
 global.fetch=async(url,opts)=>{calls.push({url,body:JSON.parse(opts.body)});return{ok:true,json:async()=>({ok:true})};};
-const run=async({user=123,chat=-100123,secret='a'.repeat(40),data='accept:'+id}={})=>{
+const run=async({user=123,chat=-100123,secret='a'.repeat(40),data='accept:'+id,text}={})=>{
  const res={code:0,setHeader(){},status(n){this.code=n;return this},json(v){this.body=v;return this}};
  await handler({method:'POST',headers:{'x-telegram-bot-api-secret-token':secret},body:{callback_query:{
- id:'callback',data,from:{id:user},message:{message_id:10,chat:{id:chat},reply_markup:{inline_keyboard:[[{url:'https://wa.me/5551999999999?text=oi'}]]}}
+ id:'callback',data,from:{id:user},message:{message_id:10,chat:{id:chat},text,reply_markup:{inline_keyboard:[[{url:'https://wa.me/5551999999999?text=oi'}]]}}
  }}},res);return res;
 };
 (async()=>{
@@ -40,6 +41,12 @@ const run=async({user=123,chat=-100123,secret='a'.repeat(40),data='accept:'+id}=
  assert.match(edit.body.caption,/PEDIDO ACEITO/);assert.equal(edit.body.reply_markup.inline_keyboard[0][0].url,'https://wa.me/5551999999999?text=oi');
  await run();assert.equal(updates,1);
  status='cancelled';await run();assert.equal(updates,1);
+ status='pending_customer';role='attendant';await run({data:'reject:'+id,text:'Pedido fictício'});assert.equal(status,'pending_customer');
+ role='manager';await run({data:'reject:'+id,text:'Pedido fictício'});assert.equal(status,'cancelled');assert.equal(updates,2);
+ assert.match(calls.filter(c=>c.url.endsWith('/editMessageText')).at(-1).body.text,/PEDIDO NEGADO/);
+ await run({data:'reject:'+id,text:'Pedido fictício'});assert.equal(updates,2);
+ status='pending_customer';await run({text:'Pedido fictício'});assert.equal(status,'accepted');assert.equal(updates,3);
+ assert.match(calls.filter(c=>c.url.endsWith('/editMessageText')).at(-1).body.text,/PEDIDO ACEITO/);
  process.env.VERCEL_ENV='preview';assert.equal(approvalEnabled(),false);assert.equal((await run()).code,503);
  console.log('PASS Telegram approval: webhook secret, staff allowlist, chat, fee, atomic acceptance and replay.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

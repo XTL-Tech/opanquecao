@@ -1,4 +1,4 @@
-const { orderPdf } = require('../lib/order-pdf');
+const { orderText } = require('../lib/digital-orders');
 const deliveryAreas = require('../delivery-areas.json');
 const { loadCatalog, CatalogUnavailableError } = require('../lib/catalog-source');
 const { UUID_V4, isEnabled, initLedger, OrderLedgerUnavailable, payloadDigest, replayResponse } = require('../lib/order-idempotency');
@@ -98,7 +98,7 @@ module.exports = async function handler(req, res) {
         location = { latitude, longitude };
     }
     const delivery = { ...deliveryDetails, table: method === 'table' ? table : '', location };
-    const { priceOrder, money } = await import('../order-catalog.mjs');
+    const { priceOrder } = await import('../order-catalog.mjs');
     let items;
     try {
         const catalog = await loadCatalog();
@@ -166,21 +166,18 @@ module.exports = async function handler(req, res) {
                 return reject(503, 'Não foi possível registrar o pedido com segurança. Contate a loja.', 'ledger_claim_failed');
             }
         }
-        stage = 'pdf';
-        const pdf = await orderPdf({ id, name: name.trim(), phone, items, subtotal, money, fulfillment: delivery, payment: validatedPayment, testMode });
-        const form = new FormData();
-        form.set('chat_id', TELEGRAM_CHAT_ID);
-        form.set('caption', (testMode ? 'TESTE - NAO PREPARAR!\n' : '') +
-            '🔔 NOVO PEDIDO\nAguardando confirmação pelo WhatsApp.');
+        stage = 'notification';
+        const text = orderText({id,name:name.trim(),phone,items,fulfillment:delivery,deliveryFeeCents:delivery.feeCents,payment:validatedPayment,preview:testMode,legacy:true,canDecide:false});
+        if(!text)throw Error('Pedido extenso demais para notificação sem painel');
         const whatsAppLink = 'https://wa.me/55' + phone + '?text=' +
             encodeURIComponent('Olá! Aqui é o Disk Panquecão. Podemos confirmar os detalhes do seu pedido #' + id + '?');
-        form.set('reply_markup', JSON.stringify({
-            inline_keyboard: [[{ text: '💬 Confirmar pedido com cliente', url: whatsAppLink }]]
-        }));
-        form.set('document', new Blob([pdf], { type: 'application/pdf' }), `${testMode ? 'TESTE-nao-preparar-' : 'pre-pedido-'}${id}.pdf`);
+        const keyboard = [[{text:'💬 Confirmar pedido com cliente',url:whatsAppLink}]];
+        if(location)keyboard.push([{text:'📍 Ver rota de entrega',url:'https://www.google.com/maps?q='+location.latitude+','+location.longitude}]);
         stage = 'telegram';
-        const sent = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument`, {
-            method: 'POST', body: form, signal: AbortSignal.timeout(8000)
+        const sent = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({chat_id:TELEGRAM_CHAT_ID,text,reply_markup:{inline_keyboard:keyboard},link_preview_options:{is_disabled:true}}),
+            signal:AbortSignal.timeout(8000)
         });
         telegramStatus = Number.isInteger(sent.status) ? sent.status : null;
         const telegram = await sent.json();

@@ -29,7 +29,7 @@ approval.approvalEnabled=()=>true;
 global.fetch=async(url,opts)=>{
  if(url.endsWith('/siteverify'))return {ok:true,json:async()=>({success:true,action:'order_intent',hostname:'example.test'})};
  if(url.endsWith('/sendMessage')){
-  notifications++;const b=JSON.parse(opts.body);assert.match(b.text,/NOVO PEDIDO/);assert.equal(b.reply_markup.inline_keyboard[0].length,2);return{ok:telegramOk,json:async()=>({ok:telegramOk})};
+  notifications++;const b=JSON.parse(opts.body);assert.match(b.text,/NOVO PEDIDO/);assert.equal(b.reply_markup.inline_keyboard[0].length,2);assert.deepEqual(b.reply_markup.inline_keyboard[0].map(x=>x.text),['✅ Aceitar pedido','❌ Negar pedido']);assert.match(b.text,/🧾 ITENS DO PEDIDO/);return{ok:telegramOk,json:async()=>({ok:telegramOk})};
  }
  throw Error('Unexpected network');
 };
