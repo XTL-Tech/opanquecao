@@ -348,7 +348,7 @@
   try{
    const result=await request('/api/backoffice?action=management_reports&start='+encodeURIComponent(start.value)+'&end='+encodeURIComponent(end.value));
    if(S.actor!==actor||S.tab!=='reports')return;reportData=result;renderReports(result);
-   $('#reportStatus').textContent='Receita por data de liquidação; pedidos por data de entrada. '+result.period.from+' a '+result.period.to+'.';
+   $('#reportStatus').textContent='Ciclo gerencial ativo; histórico excluído preservado no caixa formal. Receita por data de liquidação; pedidos por data de entrada. '+result.period.from+' a '+result.period.to+'.';
   }catch(e){$('#reportStatus').textContent=e.message;}
   finally{reportBusy=false;}
  }
@@ -634,7 +634,7 @@
  }
  function renderCash(){
   const data=S.data,date=data.today,closing=data.closings.find(x=>x.business_date===date);
-  const cash=S.demo?tally():data.cash;clear($('#cashCards'));
+  const cash=S.demo?tally():(data.formalCash||data.cash);clear($('#cashCards'));
   for(const [lbl,value] of [['Total recebido',cash.total_cents],['Dinheiro',cash.cash_cents],['Pix',cash.pix_cents],
    ['Cartão crédito',cash.credit_cents],['Cartão débito',cash.debit_cents],['Outros',cash.other_cents]]){
    stat('#cashCards',lbl,money(value));
@@ -650,7 +650,7 @@
   updateDifference();
  }
  function updateDifference(){
-  if(!S.data)return;const amount=number($('#countedCash').value),cash=(S.demo?tally():S.data.cash).cash_cents;
+  if(!S.data)return;const amount=number($('#countedCash').value),cash=(S.demo?tally():(S.data.formalCash||S.data.cash)).cash_cents;
   $('#cashDifference').textContent=amount===null?'Informe quanto há em dinheiro físico.':
    'Esperado: '+money(cash)+' · Contado: '+money(amount)+' · Diferença: '+money(amount-cash);
  }
