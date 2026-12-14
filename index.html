@@ -1021,7 +1021,7 @@ if(location.hostname==='opanquecao.vercel.app'){
 <header class="gourmet-header">
     <div class="local-strip"><span class="local-strip-location">📍 NOVA HARTZ · RS</span><span class="local-strip-message">Da nossa cozinha para sua família</span></div>
     <div class="container gourmet-header-inner">
-        <h1 class="restaurant-logo"><a href="/" aria-label="Panquecão — início"><img src="img/logo-disk-panquecao.webp" width="160" height="175" alt="Disk Panquecão"><span class="brand-caption"><strong>O PANQUECÃO</strong><small>MAIS QUE UMA PANQUECA, É O PANQUECÃO</small></span></a></h1>
+        <h1 class="restaurant-logo"><a href="/" aria-label="Panquecão — início"><img src="img/logo-disk-panquecao.webp" width="160" height="175" alt="Disk Panquecão"><span class="brand-caption"><strong>O PANQUECÃO</strong><small>MAIS QUE UMA PANQUECA, É O PANQUECÃO</small><span class="brand-stars" aria-hidden="true">★★★★★</span></span></a></h1>
         <nav class="site-tabs" aria-label="Navegação principal">
             <a href="#cardapio">Cardápio</a>
             <a href="#nossa-historia">Nossa história</a>
@@ -1062,7 +1062,7 @@ if(location.hostname==='opanquecao.vercel.app'){
         <p id="menuLoading" role="status">Carregando cardápio…</p>
     </div>
 </main>
-<section class="premium-loyalty"><div><span class="premium-eyebrow">EM BREVE · PROGRAMA DE FIDELIDADE</span><h2>PanqueCoins</h2><p>Peça. Acumule. Saboreie.</p><p class="loyalty-sub">Seu consumo poderá virar recompensas: 5% de retorno em PanqueCoins sobre produtos pagos e concluídos.</p><small>Crie sua conta e vincule seu CPF para participar automaticamente. O acúmulo e o resgate serão liberados após a ativação do programa.</small><a class="loyalty-join" href="/minha-conta.html" id="loyaltyAccountLink">Quero fazer parte →</a></div><div class="premium-medal" aria-hidden="true">P</div></section>
+<section class="premium-loyalty"><div><span class="premium-eyebrow" id="loyaltyEyebrow">PROGRAMA DE FIDELIDADE</span><h2>PanqueCoins</h2><p>Peça. Acumule. Saboreie.</p><p class="loyalty-sub" id="loyaltyMainBenefit">Seu consumo poderá virar recompensas: 5% de retorno em PanqueCoins sobre produtos pagos e concluídos.</p><small id="loyaltyMainDetail">Crie sua conta e vincule seu CPF para participar automaticamente. Consulte as condições do programa em Minha conta.</small><a class="loyalty-join" href="/minha-conta.html" id="loyaltyAccountLink">Quero fazer parte →</a></div><div class="premium-medal" aria-hidden="true">P</div></section>
 <dialog class="product-dialog" id="productDialog" aria-labelledby="productDialogTitle">
     <form method="dialog"><button autofocus>Voltar ao cardápio</button></form>
     <h2 id="productDialogTitle"></h2>
@@ -1112,7 +1112,7 @@ if(location.hostname==='opanquecao.vercel.app'){
 <footer class="gourmet-footer">
     <div class="container">
         <div class="footer-main">
-            <div class="footer-brand"><img src="img/logo-disk-panquecao.webp" alt="Disk Panquecão" width="84" height="92" loading="lazy"><h2>MAIS QUE UMA PANQUECA, É O PANQUECÃO</h2><p>O sabor da família. O carinho de quem é daqui.</p><p><a href="#nossa-historia">Conheça nossa história →</a></p><p><a href="/minha-conta.html">Seja de casa · Minha conta →</a></p></div>
+            <div class="footer-brand"><img src="img/logo-disk-panquecao.webp" alt="Disk Panquecão" width="84" height="92" loading="lazy"><h2>MAIS QUE UMA PANQUECA, É O PANQUECÃO<span class="brand-stars" aria-hidden="true">★★★★★</span></h2><p>O sabor da família. O carinho de quem é daqui.</p><p><a href="#nossa-historia">Conheça nossa história →</a></p><p><a href="/minha-conta.html">Seja de casa · Minha conta →</a></p></div>
             <div class="footer-visit"><h2>Vem pro Panquecão</h2><p>Nova Hartz · Rio Grande do Sul</p><p><a href="/turismo-nova-hartz.html">Conheça nossa cidade ↗</a></p><p data-store-weekly>Consulte o horário de atendimento no site.</p><p>Tele-entrega · Retirada · Presencial</p></div>
             <section class="footer-info" id="contato" aria-labelledby="titulo-contato">
             <h2 id="titulo-contato">Fale com a gente</h2>
@@ -1629,8 +1629,8 @@ if(location.hostname==='opanquecao.vercel.app'){
     <form id="checkout" class="order-form" hidden>
         <p class="checkout-assurance">Escolha como receber e informe seus dados.</p>
         <section class="checkout-account" aria-label="Minha conta">
-    <div><strong id="savedAccountHeading">Seja de casa!</strong><p id="savedAccountPitch">Crie sua conta, salve seus endereços e prepare-se para acumular PanqueCoins quando o programa for liberado. Você também pode pedir sem cadastro.</p></div>
-    <div class="checkout-account-actions"><a class="account-join" id="accountJoinLink" href="/minha-conta.html">Entrar ou criar conta →</a><button type="button" id="loadSavedAccount" hidden>Atualizar dados</button><button type="button" id="checkoutAccountLogout" hidden>Sair da conta</button></div>
+    <div><strong id="savedAccountHeading">Seja de casa!</strong><p id="savedAccountPitch">Crie sua conta grátis para participar do PanqueCoins e preparar seus próximos pedidos.</p><p id="checkoutLoyaltyBenefit" hidden>🪙 Benefícios previstos: 5% de retorno em PanqueCoins sobre produtos elegíveis, após a ativação do acúmulo.</p><p id="checkoutAccountRequirement"></p></div>
+    <div class="checkout-account-actions"><a class="account-join" id="accountJoinLink" href="/minha-conta.html?origem=checkout" target="_blank" rel="noopener">Criar conta grátis →</a><button type="button" id="loadSavedAccount" hidden>Atualizar dados</button><button type="button" id="checkoutAccountLogout" hidden>Sair da conta</button></div>
     <p id="savedAccountStatus" role="status" aria-live="polite"></p>
     <div id="savedAddresses" hidden><label>Endereço cadastrado<select id="savedAddressSelect"><option value="">Escolha um endereço</option></select></label><button type="button" id="moreSavedAddresses" hidden>Carregar mais</button></div>
  </section><div class="customer-fields">

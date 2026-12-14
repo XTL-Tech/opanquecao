@@ -367,7 +367,7 @@ assert.ok(checkoutLogs.every(x=>!JSON.stringify(x).includes('Cliente fictício')
 process.env.ORDER_ESTIMATE_DELIVERY_MIN='45';
 const config=require(path.resolve('api/order-config.js'));
 const configRes={setHeader(){},json(data){this.data=data;return this}};
-config({method:'GET'},configRes);assert.equal(configRes.data.deliveryEstimateMinutes,45);
+await config({method:'GET'},configRes);assert.equal(configRes.data.deliveryEstimateMinutes,45);
 delete process.env.ORDER_ESTIMATE_DELIVERY_MIN;
 console.info=originalInfo;
 console.log('PASS: cardápio, carrinho, pedido simples WhatsApp, sabores, adicionais e validação API legada isolada.');

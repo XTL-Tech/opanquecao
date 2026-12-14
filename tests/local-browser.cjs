@@ -13,7 +13,7 @@ const html=fs.readFileSync('index.html','utf8'),catalog=require('../cardapio.jso
  const req=route.request(),u=new URL(req.url());if(u.origin!==base)return route.abort();
  if(u.pathname==='/local'||u.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
  if(u.pathname==='/api/catalog')return route.fulfill({json:catalog});
- if(u.pathname==='/api/order-config')return route.fulfill({json:{digitalOrders:!unified,cpfComanda:unified,deliveryAccountRequired:true,siteKey:'fake',testMode:false}});
+ if(u.pathname==='/api/order-config')return route.fulfill({json:{digitalOrders:!unified,cpfComanda:unified,deliveryAccountRequired:true,panqueCoinsEnrollment:unified,panqueCoinsIssuance:false,siteKey:'fake',testMode:false}});
  if(u.pathname==='/api/store-status')return route.fulfill({json:{enabled:true,open,reason:open?'open':'closed',date:'2026-11-27'}});
  if(u.pathname==='/delivery-areas.json')return route.fulfill({json:areas});
  if(unified&&u.pathname==='/api/customer-account'){const a=u.searchParams.get('action');return route.fulfill({json:a==='state'?{email:'test@example.invalid',profile:{name:'Cliente Fictício',phone:'51999999999',hasCpf:true}}:{addresses:[],next:null}});}
@@ -47,6 +47,9 @@ const html=fs.readFileSync('index.html','utf8'),catalog=require('../cardapio.jso
  unified=true;open=true;await page.goto(base+'/local');await page.waitForFunction(()=>location.pathname==='/'&&window.storeOperationStatus?.open===true);
  await page.locator('.category-card[href="#bebidas"]').click();await page.locator('#bebidas .quick-add').first().click();await page.locator('#openCart').click();await page.locator('#startCheckout').click();
  await page.locator('input[name=fulfillmentType][value=table]').check();await page.waitForFunction(()=>document.querySelector('#customerName').value==='Cliente Fictício');
+ assert.equal(await page.locator('.restaurant-logo .brand-stars').textContent(),'★★★★★');
+ assert.match(await page.locator('#checkoutLoyaltyBenefit').textContent(),/5% em PanqueCoins/);
+ assert.equal(await page.locator('#accountJoinLink').getAttribute('target'),'_blank');
  assert.equal(await page.locator('#tableIdentifier').isVisible(),false);assert.equal(await page.locator('#customerName').isVisible(),true);
  await page.locator('#sendOrder').click();await page.locator('#digitalOrderReceipt').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#digitalOrderMessage').textContent.includes('Pedido aceito'));
  assert.equal(submitted,2);assert.deepEqual(errors,[]);await ctx.close();
