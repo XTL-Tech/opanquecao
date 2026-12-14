@@ -686,48 +686,71 @@ checkoutForm.addEventListener('input', () => {
 });
 
 
- // Acompanhamento apenas enquanto o navegador mantém o site aberto.
- // Não solicita permissão de notificações nem armazena dados pessoais.
+// Acompanhamento somente no navegador que registrou o pedido. O UUID funciona
+// como capacidade de leitura de status por 24 horas; nenhum dado pessoal é armazenado.
 const deliveryTrackingKey='dp-delivery-tracking-v1';
-let deliveryTimer=null;
-function readDeliveryTracking(){
+const trackingStates={pending_customer:0,awaiting_acceptance:0,returned_to_attendant:0,accepted:1,preparing:1,completed:2,out_for_delivery:3,delivered:4};
+let trackedOrder=null,trackingTimer=null,trackingBusy=false;
+const validTrackingId=id=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+const trackingTerminal=status=>['delivered','cancelled'].includes(status);
+function readTrackedOrder(){
  try{
   const v=JSON.parse(window.localStorage.getItem(deliveryTrackingKey)||'null');
-  return v&&typeof v.id==='string'&&Date.now()-v.at<86400000?v:null;
+  if(!v||!validTrackingId(v.id)||!Number.isFinite(v.at)||Date.now()-v.at>=86400000||v.at>Date.now()){window.localStorage.removeItem(deliveryTrackingKey);return null;}
+  return {id:v.id,at:v.at,ref:typeof v.ref==='string'&&/^[A-Z0-9]{8}$/i.test(v.ref)?v.ref:v.id.slice(0,8).toUpperCase(),type:['delivery','pickup','table'].includes(v.type)?v.type:'delivery',status:typeof v.status==='string'&&(Object.hasOwn(trackingStates,v.status)||v.status==='cancelled')?v.status:'unknown'};
  }catch{return null;}
 }
-function rememberDelivery(id){
- try{window.localStorage.setItem(deliveryTrackingKey,JSON.stringify({id,at:Date.now(),notified:false}));}catch{return;}
- startDeliveryTracking();
+function persistTrackedOrder(){try{if(trackedOrder)window.localStorage.setItem(deliveryTrackingKey,JSON.stringify(trackedOrder));else window.localStorage.removeItem(deliveryTrackingKey);}catch{/* Storage may be unavailable. Keep this tab working. */}}
+function renderTracking(message=''){
+ const root=byId('digitalOrderReceipt'),heading=byId('digitalOrderMessage'),steps=byId('digitalOrderSteps'),hint=byId('digitalOrderHint'),cartLink=byId('cartTrackOrder');
+ if(!root||!heading||!steps||!hint)return;
+ root.hidden=!trackedOrder;if(cartLink)cartLink.hidden=!trackedOrder;
+ if(!trackedOrder){heading.textContent='';steps.replaceChildren();hint.textContent='';return;}
+ const {ref,type,status}=trackedOrder,delivery=type==='delivery';
+ const names=['Pedido recebido','Pedido aceito','Pedido pronto',...(delivery?['Saiu para entrega']:[]),delivery?'Entregue':type==='table'?'Servido':'Retirado'];
+ const stage=status==='delivered'?names.length-1:trackingStates[status];
+ const current=Number.isInteger(stage)&&stage<names.length?stage:-1;
+ heading.textContent='Pedido #'+ref+' · '+(status==='cancelled'?'Cancelado':current<0?'Aguardando atualização':names[current])+(delivery?'':' · Sem frete');
+ steps.replaceChildren();
+ for(const [i,label] of names.entries()){
+  const li=document.createElement('li');
+  li.textContent=label;
+  if(status!=='cancelled'&&current>=0){li.className=i<current||status==='delivered'?'done':i===current?'current':'pending';if(i===current)li.setAttribute('aria-current','step');}
+  else li.className='pending';
+  steps.append(li);
+ }
+ steps.hidden=status==='cancelled';
+ hint.textContent=message||(status==='cancelled'?'A loja não aceitou ou cancelou este pedido. Fale com a loja em caso de dúvida.':status==='delivered'?'Obrigado pela preferência!':current===2&&!delivery?(type==='table'?'Aguarde o atendimento na mesa.':'Seu pedido está disponível para retirada.'):'Atualização automática enquanto o site estiver aberto.');
 }
-async function checkDelivery(){
- const v=readDeliveryTracking();
- if(!v||v.notified){if(deliveryTimer!==null)clearInterval(deliveryTimer);deliveryTimer=null;return;}
- if(document.hidden)return;
+function stopTrackingTimer(){if(trackingTimer!==null){clearTimeout(trackingTimer);trackingTimer=null;}}
+function scheduleTracking(){stopTrackingTimer();if(trackedOrder&&!trackingTerminal(trackedOrder.status)&&!document.hidden)trackingTimer=setTimeout(()=>void checkTrackedOrder(),30000);}
+async function checkTrackedOrder(force=false){
+ if(!trackedOrder||trackingBusy||document.hidden&&!force)return;
+ if(Date.now()-trackedOrder.at>=86400000){clearTrackedOrder();return;}
+ if(!force&&trackingTerminal(trackedOrder.status))return;
+ const id=trackedOrder.id;trackingBusy=true;stopTrackingTimer();
  try{
-  const r=await fetch('/api/delivery-status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:v.id}),cache:'no-store'});
-  if(!r.ok)return;
+  const r=await fetch('/api/delivery-status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id}),cache:'no-store',signal:AbortSignal.timeout(10000)});
+  if(trackedOrder?.id!==id)return;
+  if(!r.ok)throw Error('status');
   const d=await r.json();
-  if(d.status==='out_for_delivery'){
-   // Recheck in case a new order replaced the tracked order.
-   if(readDeliveryTracking()?.id!==v.id)return;
-   window.localStorage.setItem(deliveryTrackingKey,JSON.stringify({...v,notified:true}));
-   window.alert('🛵 Seu pedido do Disk Panquecão saiu para entrega!');
-   clearInterval(deliveryTimer);deliveryTimer=null;
-  }else if(['delivered','cancelled'].includes(d.status)){
-   if(readDeliveryTracking()?.id===v.id)window.localStorage.removeItem(deliveryTrackingKey);
-   clearInterval(deliveryTimer);deliveryTimer=null;
-  }
- }catch{/* Tracking must never interrupt ordering. */}
+  if(trackedOrder?.id!==id)return;
+  if(typeof d.status!=='string'||(!Object.hasOwn(trackingStates,d.status)&&d.status!=='cancelled'))throw Error('status');
+  trackedOrder.status=d.status;persistTrackedOrder();renderTracking();
+ }catch{if(trackedOrder?.id===id)renderTracking('Sem atualização agora. Mostrando a última situação conhecida.');}
+ finally{trackingBusy=false;scheduleTracking();}
 }
-function startDeliveryTracking(){
- const v=readDeliveryTracking();
- if(!v||v.notified||deliveryTimer!==null)return;
- deliveryTimer=setInterval(checkDelivery,30000);
- if(!document.hidden)void checkDelivery();
+function rememberOrder(id,ref,type){
+ if(!validTrackingId(id)||!['delivery','pickup','table'].includes(type))return;
+ if(trackedOrder?.id!==id){trackedOrder={id,ref:typeof ref==='string'&&/^[A-Z0-9]{8}$/i.test(ref)?ref:id.slice(0,8).toUpperCase(),type,at:Date.now(),status:'unknown'};persistTrackedOrder();}
+ renderTracking();void checkTrackedOrder();
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void checkDelivery();});
-startDeliveryTracking();
+function clearTrackedOrder(){stopTrackingTimer();trackedOrder=null;persistTrackedOrder();renderTracking();}
+byId('digitalOrderCheck')?.addEventListener('click',()=>void checkTrackedOrder(true));
+byId('digitalOrderClear')?.addEventListener('click',clearTrackedOrder);
+byId('cartTrackOrder')?.addEventListener('click',()=>{if(cartDialog.open)cartDialog.close();byId('digitalOrderReceipt')?.scrollIntoView?.({behavior:'smooth'});});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTrackingTimer();else void checkTrackedOrder();});
+trackedOrder=readTrackedOrder();renderTracking();if(trackedOrder)void checkTrackedOrder();
 
 function requestId() {
     const bytes = new Uint8Array(16);
@@ -889,14 +912,12 @@ checkoutForm.onsubmit = async event => {
                 throw new Error(data.error || 'Não foi possível confirmar seu pré-pedido.');
             }
             registration = {id: data.id, digital:data.digital===true,prepaidPix:data.prepaidPix===true,trackingId,telegramConfirmed:data.telegramConfirmed, test: data.test, signature,deliveryFeeCents:Number.isSafeInteger(data.deliveryFeeCents)?data.deliveryFeeCents:null};
-            if(data.tracking===true && !data.test && fulfillment.type==='delivery') rememberDelivery(trackingId);
+            if((data.tracking===true||data.digital===true) && !data.test) rememberOrder(trackingId,data.id,fulfillment.type);
             lastRegistration = registration;
         }
         if(registration.digital){
-            const message='Pedido #'+registration.id+' registrado. '+(fulfillment.type==='delivery'?(registration.deliveryFeeCents===null?'Frete a confirmar. ':'Tele-entrega '+money(registration.deliveryFeeCents)+' · Total '+money(lines.reduce((n,i)=>n+i.cents*i.quantity,0)+registration.deliveryFeeCents)+'. '):'Sem frete. ')+(registration.prepaidPix?'Pix antes do preparo. ':'')+'Aguarde a decisão da loja.';
-            const p=byId('digitalOrderReceipt');p.hidden=false;byId('digitalOrderMessage').textContent=message;
-            byId('digitalOrderCheck').onclick=async()=>{try{const r=await fetch('/api/delivery-status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:registration.trackingId}),cache:'no-store'});if(!r.ok)throw Error();const d=await r.json();byId('digitalOrderMessage').textContent='Pedido #'+registration.id+' · '+({awaiting_acceptance:'Aguardando aceite',accepted:'Aceito',preparing:'Em preparo',completed:'Pronto',out_for_delivery:'Saiu para entrega',delivered:'Concluído',cancelled:'Rejeitado ou cancelado'}[d.status]||'Aguardando atualização');}catch{byId('digitalOrderMessage').textContent=message+' Acompanhamento temporariamente indisponível.';}};
-            byId('digitalOrderClear').onclick=()=>{p.hidden=true;byId('digitalOrderMessage').textContent='';byId('digitalOrderCheck').onclick=null;};
+            rememberOrder(registration.trackingId,registration.id,fulfillment.type);
+            const p=byId('digitalOrderReceipt');
             cart.length=0;attempt=null;lastRegistration=null;checkoutForm.reset();setDeliveryMode();orderStatus.textContent='';cartDialog.close();refresh();p.scrollIntoView?.({behavior:'smooth'});return;
         }
         if (registration.test) {

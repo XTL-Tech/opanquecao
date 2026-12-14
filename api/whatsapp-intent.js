@@ -108,7 +108,7 @@ module.exports = async function handler(req, res) {
             const customer=accountSubject?await digital.customerForAccount(accountSubject,clean(name,80),normalizedPhone):guest?await digital.guestCustomer(requestId,clean(name,80)):await backoffice.upsertCustomer({name:clean(name,80),phone:normalizedPhone});
             claimed=await backoffice.createOrder({requestId,customer,items:validated,fulfillment:deliveryDetails,note:clean(note,400),origin:'site',status:'awaiting_acceptance',telegramState:'pending',deliveryFeeCents,accountSubject,contact:{name:clean(name,80),phone:normalizedPhone}});
         }catch(e){return res.status(e.status===409?409:503).json({error:'Não foi possível confirmar o registro. Confira antes de reenviar.'});}
-        const reply={id,status:'registered',digital:true,test:false,tracking:false,prepaidPix:digital.prepaid(deliveryDetails),deliveryFeeCents:claimed.record.delivery_fee_cents??null};
+        const reply={id,status:'registered',digital:true,test:false,tracking:true,prepaidPix:digital.prepaid(deliveryDetails),deliveryFeeCents:claimed.record.delivery_fee_cents??null};
         if(!claimed.created)return res.status(200).json({...reply,replayed:true,telegramConfirmed:claimed.record.telegram_state==='sent'});
         try{
             const keyboard=[];
@@ -150,7 +150,7 @@ module.exports = async function handler(req, res) {
             });
             if (!claimed.created) {
                 return claimed.record.telegram_state==='sent'
-                    ? res.status(201).json({id,status:'registered',test:false,replayed:true,tracking:deliveryDetails.type==='delivery',deliveryFeeCents:claimed.record.delivery_fee_cents??null})
+                    ? res.status(201).json({id,status:'registered',test:false,replayed:true,tracking:true,deliveryFeeCents:claimed.record.delivery_fee_cents??null})
                     : res.status(202).json({id,pending:true,
                         error:'Este pré-pedido já existe, mas o envio ao Telegram requer conferência. Não reenvie automaticamente.'});
             }
@@ -191,7 +191,7 @@ module.exports = async function handler(req, res) {
         }
         const imageConfirmed=await sendOrderImages(config,{id,name,phone:normalizedPhone,items:validated,fulfillment:deliveryDetails,note,deliveryFeeCents,preview,legacy:true},receiptResult.result?.message_id);
         console.info(JSON.stringify({ event: 'whatsapp_intent', id, status: 'registered', notification: 'text', preview }));
-        return res.status(201).json({ id, status: 'registered', test: preview, tracking: persisted && deliveryDetails.type==='delivery',deliveryFeeCents,imageConfirmed });
+        return res.status(201).json({ id, status: 'registered', test: preview, tracking: persisted,deliveryFeeCents,imageConfirmed });
     } catch {
         if(persisted){
             try { await backoffice.patchOrder(requestId,{telegram_state:'eq.pending'},{telegram_state:'uncertain'}); }

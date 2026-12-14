@@ -34,7 +34,11 @@ const html=fs.readFileSync('index.html','utf8'),catalog=require('../cardapio.jso
  await page.locator('#tableIdentifier').fill('04');await page.locator('#sendOrder').click();
  await page.locator('#digitalOrderReceipt').waitFor({state:'visible'});
  assert.match(await page.locator('#digitalOrderMessage').textContent(),/Sem frete/);
- await page.locator('#digitalOrderCheck').click();await page.waitForFunction(()=>document.querySelector('#digitalOrderMessage').textContent.includes('Aceito'));
+ await page.waitForFunction(()=>document.querySelector('#digitalOrderMessage').textContent.includes('Pedido aceito'));
+ assert.equal(await page.locator('#digitalOrderSteps li').count(),4);
+ assert.equal(await page.locator('#digitalOrderSteps li[aria-current=step]').textContent(),'Pedido aceito');
+ assert.equal(await page.locator('#digitalOrderSteps li').filter({hasText:'Saiu para entrega'}).count(),0);
+ await page.locator('#digitalOrderCheck').click();
  await page.locator('#digitalOrderClear').click();assert.equal(await page.locator('#digitalOrderReceipt').isVisible(),false);assert.equal(submitted,1);
  open=false;await page.reload();await page.waitForFunction(()=>window.storeOperationStatus?.open===false&&!window.storeOperationStatus?.unknown);
  assert.equal(await page.locator('#openCart').isVisible(),false);assert.equal(await page.locator('a.whatsapp-float').isVisible(),false);
