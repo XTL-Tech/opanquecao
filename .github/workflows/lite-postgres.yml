@@ -33,13 +33,14 @@ jobs:
       - run: npm install --no-save --package-lock=false pg@8.16.3
       - name: Apply migrations in disposable database
         run: |
-          for f in neon/migrations/0*.sql neon/migrations/10*.sql neon/migrations/116_club_presential_identity.sql neon/migrations/117_telegram_operator_links.sql neon/migrations/118_telegram_qa_orders.sql neon/migrations/119_telegram_nightly_reports.sql neon/migrations/120_unified_cpf_comanda.sql neon/migrations/121_reporting_order_scope.sql neon/migrations/117_wallet_foundation.sql neon/migrations/122_wallet_issuance.sql neon/migrations/123_ingredient_purchases.sql neon/migrations/124_operating_costs.sql; do
+          for f in neon/migrations/0*.sql neon/migrations/10*.sql neon/migrations/116_club_presential_identity.sql neon/migrations/117_telegram_operator_links.sql neon/migrations/118_telegram_qa_orders.sql neon/migrations/119_telegram_nightly_reports.sql neon/migrations/120_unified_cpf_comanda.sql neon/migrations/121_reporting_order_scope.sql neon/migrations/117_wallet_foundation.sql neon/migrations/122_wallet_issuance.sql neon/migrations/123_ingredient_purchases.sql neon/migrations/124_operating_costs.sql neon/migrations/125_treasury.sql; do
             case "$f" in *012_superadmin_post_deploy.sql) continue;; esac
             echo "Applying $f"
             psql "$CI_PG_URL" -v ON_ERROR_STOP=1 -f "$f"
           done
       - run: node tests/postgres-lite.cjs
       - run: node tests/ingredient-costs.cjs
+      - run: node tests/treasury.cjs
       - name: Verify native backup and restore
         run: |
           pg_dump --format=custom --no-owner --no-acl "$CI_PG_URL" -f /tmp/lite-ci.dump
