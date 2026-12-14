@@ -34,7 +34,8 @@ const response = {
   status(code) { this.code = code; return this; },
   end() { return this; }
 };
-require(path.join(root, 'api', 'order-config.js'))({method: 'GET'}, response);
+(async()=>{
+await require(path.join(root, 'api', 'order-config.js'))({method: 'GET'}, response);
 assert.equal(response.headers['cache-control'], 'no-store');
 assert.equal(response.data.testMode, process.env.VERCEL_ENV !== 'production');
 assert.ok(!Object.hasOwn(response.data, 'TELEGRAM_BOT_TOKEN'),
@@ -55,3 +56,5 @@ assert.ok(total <= 22 * 1024 * 1024, 'Catálogo de fotos acima de 22 MiB');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 assert.match(html, /loading="lazy"/, 'Preservar carregamento preguiçoso das fotos');
 console.log(`Cache seguro; ${photos.length} fotos WebP; ${(total / 1048576).toFixed(2)} MiB.`);
+
+})().catch(e=>{console.error(e);process.exitCode=1;});
