@@ -190,3 +190,9 @@ body>footer.gourmet-footer #analyticsManage:focus-visible{outline:2px solid #f3d
 .local-story .local-link,.local-story .local-link:visited{color:#394b3f;text-decoration:underline;text-underline-offset:3px}
 .local-story .local-photo figcaption a,.local-story .local-photo figcaption a:visited{color:#394b3f}
 @media(max-width:700px){.local-strip{padding:8px 16px;min-height:28px}}
+
+/* Decorative brand motif: not a customer review or numerical rating. */
+.gourmet-header .brand-caption .brand-stars,.footer-brand .brand-stars{display:block;color:#9b610d!important;font:800 17px/1.15 Montserrat,Arial,sans-serif;letter-spacing:.16em;white-space:nowrap}
+.footer-brand .brand-stars{color:#ffd080!important;margin-top:8px;font-size:17px}
+.checkout-account #checkoutLoyaltyBenefit{background:#fff3d9;border-radius:8px;padding:8px 10px;color:#68430c;font-weight:650}
+.checkout-account #checkoutAccountRequirement{color:#665c60}
