@@ -32,16 +32,7 @@ global.fetch=async (url,init)=>{
   const caption=init.body.get('caption');
   const pdf=await PDFDocument.load(await init.body.get('document').arrayBuffer());
   assert.ok(Math.abs(pdf.getPage(0).getWidth()-58*72/25.4)<0.1);
-  if(init.body.get('document').name.includes('cupom-termico')){
-    intentDocuments++;lastThermalCaption=caption;
-    assert.match(caption,/TESTE — NÃO PREPARAR/);
-    assert.equal(caption,'🧪 TESTE — NÃO PREPARAR!\n🔔 NOVO PEDIDO\nAguardando confirmação pelo WhatsApp.');
-    assert.match(init.body.get('document').name,/TESTE-NAO-PREPARAR-[A-F0-9]{8}-cupom-termico.pdf/);
-    assert.equal(init.body.get('reply_to_message_id'),null);
-    lastBotMessage={reply_markup:JSON.parse(init.body.get('reply_markup'))};
-    assert.match(lastBotMessage.reply_markup.inline_keyboard[0][0].url,/^https:\/\/wa\.me\/55/);
-    return {ok:true,json:async()=>({ok:true,result:{message_id:4322}})};
-  }
+  assert.ok(!init.body.get('document').name.includes('cupom-termico'),'Não enviar cupom no checkout atual');
   calls++;lastTelegramCaption=caption;
   assert.equal(caption,'TESTE - NAO PREPARAR!\n🔔 NOVO PEDIDO\nAguardando confirmação pelo WhatsApp.');
   assert.match(JSON.parse(init.body.get('reply_markup')).inline_keyboard[0][0].url,/^https:\/\/wa\.me\/55/);
@@ -50,7 +41,7 @@ global.fetch=async (url,init)=>{
  }
  if(url.endsWith('/sendMessage')){
    intentCalls++;lastBotMessage=JSON.parse(init.body);
-   assert.match(lastBotMessage.text,/PRÉ-REGISTRO DO SITE/);
+   assert.match(lastBotMessage.text,/NOVO PEDIDO/);
    assert.match(lastBotMessage.reply_markup.inline_keyboard[0][0].url,/^https:\/\/wa\.me\/55/);
    return {ok:true,json:async()=>({ok:true,result:{message_id:4321}})};
  }
@@ -228,9 +219,9 @@ assert.equal(metaCalls().filter(args=>args[1]==='Purchase').length,0,
 assert.doesNotMatch(JSON.stringify(metaCalls()),/Cliente fictício|99999-9999|Rua das Flores|\-29\.585/,
     'Eventos Meta não devem enviar nome, telefone, endereço nem GPS');
 assert.equal(calls,0,'A API PDF legada não deve ser chamada');
-assert.equal(intentDocuments,1,'Pré-registro deve anexar cupom térmico em PDF');
-assert.equal(intentCalls,0,'Não enviar texto separado');
-assert.doesNotMatch(lastThermalCaption,/Cliente fictício|Rua das Flores|R\$/);
+assert.equal(intentDocuments,0,'Não enviar cupom térmico');
+assert.equal(intentCalls,1,'Enviar mensagem única');
+assert.match(lastBotMessage.text,/Cliente fictício/);assert.match(lastBotMessage.text,/Rua das Flores/);assert.match(lastBotMessage.text,/R\$/);
 assert.match(lastBotMessage.reply_markup.inline_keyboard[0][0].url,/51999999999/);
 let directUrl=d.querySelector('#whatsappOrderLink').href;
 assert.match(directUrl,/^https:\/\/wa\.me\/5551997383849\?text=/);
@@ -246,8 +237,8 @@ assert.match(directMessage,/Cliente fictício/);
 assert.match(directMessage,/Referência: #[0-9A-F]{8}/);
 assert.doesNotMatch(directMessage,/Forma: Pix|WhatsApp: 51|Taxa: R\$/);
 await submit();
-assert.equal(intentCalls,0,'Não enviar mensagem de texto separada');
-assert.equal(intentDocuments,1,'Não duplicar cupom térmico na mesma sessão sem alterações');
+assert.equal(intentCalls,1,'Não duplicar mensagem');
+assert.equal(intentDocuments,0,'Não enviar cupom térmico');
 assert.equal(metaCalls().filter(args=>args[1]==='Lead').length,1,
     'Não duplicar conversão Meta ao reabrir o mesmo pré-registro');
 assert.equal(d.querySelector('#cartEmpty').hidden,true,'Carrinho deve permanecer até confirmação');
@@ -333,7 +324,7 @@ assert.throws(()=>priceOrder(catalog,[{category:'panquecas-salgadas',product:'Ba
 checkout.elements.orderNote.value='';
 await submit();
 assert.equal(calls,0);
-assert.equal(intentDocuments,2,'Novo carrinho deve gerar novo cupom térmico');
+assert.equal(intentDocuments,0,'Não enviar cupom térmico');assert.equal(intentCalls,2,'Novo carrinho gera nova mensagem');
 directMessage=new URL(d.querySelector('#whatsappOrderLink').href).searchParams.get('text');
 assert.match(directMessage,/Sabores: Bacon \/ Calabresa/);
 assert.match(directMessage,/^\d+\. \d+x /m);
