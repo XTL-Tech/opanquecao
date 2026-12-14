@@ -44,6 +44,7 @@ module.exports = async function handler(req, res) {
         return reject(400, 'Confira seu nome, telefone e a verificação.', 'identity_fields');
     }
     const method = fulfillment?.type;
+    if(method==='table'&&require('../lib/cpf-comanda').enabled())return reject(410,'Use o checkout atualizado e entre na sua conta com CPF.','legacy_presential_disabled');
     if (!['delivery', 'pickup', 'table'].includes(method)) {
         return reject(400, 'Selecione entrega, retirada ou mesa.', 'fulfillment_type');
     }
