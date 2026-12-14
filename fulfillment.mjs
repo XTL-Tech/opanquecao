@@ -16,7 +16,7 @@ const readable = (value, min, max, label) => {
     return s;
 };
 
-export function normalizeFulfillment(raw, areas) {
+export function normalizeFulfillment(raw, areas,{cpfComanda=false}={}) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         throw new Error('Escolha entrega, retirada ou consumo no local.');
     }
@@ -30,7 +30,7 @@ export function normalizeFulfillment(raw, areas) {
         }
         return type === 'pickup'
             ? { type: 'pickup' }
-            : { type: 'table', table: readable(raw.table, 1, 12, 'a mesa ou comanda') };
+            : cpfComanda ? {type:'table'} : { type: 'table', table: readable(raw.table, 1, 12, 'a mesa ou comanda') };
     }
     const city = raw.city;
     if (typeof city!=='string'||!Object.hasOwn(areas?.cities||{},city)) {
@@ -70,7 +70,7 @@ export function describeFulfillment(fulfillment) {
         'Modalidade: Retirada no estabelecimento', 'Taxa de entrega: não se aplica'
     ];
     if (fulfillment?.type === 'table') return [
-        'Modalidade: Consumo no local', 'Mesa/comanda: ' + fulfillment.table,
+        'Modalidade: Consumo no local', ...(fulfillment.table?['Mesa/comanda: '+fulfillment.table]:['Comanda vinculada ao cadastro']),
         'Taxa de entrega: não se aplica'
     ];
     if (fulfillment?.type !== 'delivery') throw new Error('Modalidade não informada.');
