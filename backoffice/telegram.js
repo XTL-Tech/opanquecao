@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id),status=$('status'),begin=$('begin'),pair=$('pair'),revoke=$('revoke'),refresh=$('refresh');
 async function request(action){
- const r=await fetch('/api/telegram-setup',{credentials:'same-origin',cache:'no-store',...(action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)}:{})});
+ const r=await fetch('/api/telegram-approval?setup=1',{credentials:'same-origin',cache:'no-store',...(action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)}:{})});
  const data=await r.json();if(!r.ok)throw Error(data.error||'Não foi possível consultar.');return data;
 }
 async function load(){
