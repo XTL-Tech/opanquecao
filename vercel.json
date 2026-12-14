@@ -9,6 +9,9 @@
     "api/whatsapp-intent.js": {
       "includeFiles": "cardapio.json",
       "maxDuration": 60
+    },
+    "api/telegram-approval.js": {
+      "maxDuration": 60
     }
   },
   "headers": [
