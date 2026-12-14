@@ -722,7 +722,7 @@ function renderTracking(message=''){
   steps.append(li);
  }
  steps.hidden=status==='cancelled';
- hint.textContent=message||(status==='cancelled'?'A loja não aceitou ou cancelou este pedido. Fale com a loja em caso de dúvida.':status==='delivered'?'Obrigado pela preferência!':current===2&&!delivery?(type==='table'?'Aguarde o atendimento na mesa.':'Seu pedido está disponível para retirada.'):'Atualização automática enquanto o site estiver aberto.');
+ hint.textContent=message||(status==='cancelled'?'A loja não aceitou ou cancelou este pedido. Fale com a loja em caso de dúvida.':status==='delivered'?'Obrigado pela preferência!':current===2&&!delivery?(type==='table'?'Aguarde o atendimento no local.':'Seu pedido está disponível para retirada.'):'Atualização automática enquanto o site estiver aberto.');
 }
 function stopTrackingTimer(){if(trackingTimer!==null){clearTimeout(trackingTimer);trackingTimer=null;}}
 function scheduleTracking(){stopTrackingTimer();if(trackedOrder&&!trackingTerminal(trackedOrder.status)&&!document.hidden)trackingTimer=setTimeout(()=>void checkTrackedOrder(),30000);}
@@ -851,6 +851,7 @@ checkoutForm.onsubmit = async event => {
     event.preventDefault();
     if(accountCheck||savedLoading){savedMessage('Aguarde a conferência da conta e do endereço.');return;}
     if (sending) return;
+    if(!orderModeKnown&&checkoutForm.elements.fulfillmentType.value==='table'){orderStatus.textContent='Aguarde a confirmação do checkout.';return;}
     hideCheckoutPartners();
     if (!storeOpenForOrders) {
         orderStatus.textContent = 'A loja está fechada. Tente novamente no próximo expediente.';
@@ -862,8 +863,9 @@ checkoutForm.onsubmit = async event => {
     }
     let lines, customer, note, signature, fulfillment, linkAccount;
     try {
-        customer = validateCustomer();
         fulfillment = getFulfillment();
+        if(cpfComanda&&fulfillment.type==='table'&&!activeAccount?.profile?.hasCpf)throw new Error('Entre em Minha conta e vincule seu CPF para comer no local.');
+        customer = validateCustomer();
         lines = priceOrder(catalog, cart);
         note = checkoutForm.elements.orderNote.value.trim();
         linkAccount=!localMode&&activeAccount?.profile?.hasCpf===true&&activeAccount.profile.name===customer.name&&activeAccount.profile.phone===customer.phone;
@@ -985,7 +987,7 @@ if(accountNav)void detectAccount();
 void fetch('/api/order-config',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(c=>{
  orderModeKnown=true;digitalOrders=c.digitalOrders===true;deliveryAccountRequired=c.deliveryAccountRequired===true;cpfComanda=c.cpfComanda===true;
  if(cpfComanda&&localMode){window.location.replace('/#cardapio');return;}
- if(cpfComanda){byId('localOrderLink').hidden=true;setDeliveryMode();}
+ if(cpfComanda)setDeliveryMode();
  if(digitalOrders){document.body.classList.add('digital-order-mode');byId('sendOrder').textContent='Enviar pedido à loja';byId('startCheckout').textContent='Continuar pedido';const privacy=document.querySelector('.order-privacy');if(privacy){privacy.replaceChildren(document.createTextNode(localMode?'O pedido inclui mesa, itens e observações. Não informe dados pessoais nas observações. ':'O pedido inclui seus dados de contato, itens e endereço, se necessário. Aguarde o aceite da loja. '));const link=document.createElement('a');link.href='/privacidade.html';link.textContent='Privacidade';privacy.append(link);}}
  if(localMode&&!digitalOrders)byId('localOrderBanner').textContent='Cardápio presencial · pedidos digitais ainda indisponíveis.';
  if((deliveryAccountRequired||cpfComanda)&&!localMode)byId('savedAccountPitch').textContent=cpfComanda?'Para comer no local, use sua conta com CPF vinculado.':'Entre na sua conta e vincule o CPF para pedidos de delivery.';
