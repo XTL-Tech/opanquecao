@@ -82,7 +82,7 @@ const query=(s,p=[])=>pool.query(s,p);
  const qa=require('../lib/telegram-qa');
  const demo=await qa.launch(staff);assert.equal(demo.messageConfirmed,true);assert.equal(demo.imageConfirmed,true);
  assert.match(qa.render(demo.id,'accepted'),/NÃO PRODUZIR/);
- assert.match(qa.keyboard(demo.id,'accepted')[0][0].callback_data,/^qa:prepare:/);
+ assert.match(qa.keyboard(demo.id,'accepted')[0][0].callback_data,/^qa:ready:/);
  await assert.rejects(qa.launch(staff),e=>e.status===409);
  const qaClick=async(action,user=321,message=1)=>{
   const res={code:0,setHeader(){},status(n){this.code=n;return this;},json(v){this.body=v;return this;}};
@@ -93,8 +93,7 @@ const query=(s,p=[])=>pool.query(s,p);
  assert.equal(await qaClick('accept',321,999),'awaiting_acceptance');
  assert.equal(await qaClick('ready'),'awaiting_acceptance');
  assert.equal(await qaClick('accept'),'accepted');
- assert.equal(await qaClick('prepare'),'preparing');
- assert.equal(await qaClick('prepare'),'preparing');
+ assert.equal(await qaClick('ready'),'completed');
  assert.equal(await qaClick('ready'),'completed');
  assert.equal(await qaClick('dispatch'),'out_for_delivery');
  assert.equal(await qaClick('deliver'),'delivered');
