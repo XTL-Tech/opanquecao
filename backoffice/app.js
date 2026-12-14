@@ -52,7 +52,7 @@
   const opts=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{method:'GET'};
   const response=await fetch(url,{...opts,cache:'no-store',credentials:'same-origin'});
   let data;try{data=await response.json();}catch{throw Error('O servidor não respondeu com dados válidos.');}
-  if(!response.ok)throw Error(data.error||'Não foi possível concluir a operação.');
+  if(!response.ok){const e=Error(data.error||'Não foi possível concluir a operação.');e.status=response.status;throw e;}
   return data;
  }
  // Somente arquivos públicos: não envia cookies e respeita o cache HTTP estático.
@@ -155,18 +155,19 @@
   S.catalogPending=pending;
   try{await pending;}finally{if(S.catalogPending===pending)S.catalogPending=null;}
  }
- const liteTabs=new Set(['orders','customers','catalog','store-hours','purchases']);
+ const liteTabs=new Set(['orders','customers','catalog','store-hours','purchases','costs']);
  const liteTabAllowed=tab=>liteTabs.has(tab)||(tab==='comandas'&&S.data?.presentialClub===true);
  function showTab(tab){
   if(S.data?.lite&&!liteTabAllowed(tab))return;
   if(S.data?.operational)return;
   if(['kitchen','courier','integrations'].includes(tab)&&S.actor?.role!=='admin')return;
-  if(['reports','bi','ranking','fiscal','partners','store-hours','purchases'].includes(tab)&&!['admin','manager'].includes(S.actor?.role))return;
+  if(['reports','bi','ranking','fiscal','partners','store-hours','purchases','costs'].includes(tab)&&!['admin','manager'].includes(S.actor?.role))return;
   if(tab!=='bi')exitBiTV();
   $('#tab-operational').hidden=true;
-  S.tab=tab;for(const name of ['orders','customers','cash','catalog','after-sales','reports','integrations','bi','comandas','ranking','fiscal','partners','store-hours','purchases'])$('#tab-'+name).hidden=name!==tab;
+  S.tab=tab;for(const name of ['orders','customers','cash','catalog','after-sales','reports','integrations','bi','comandas','ranking','fiscal','partners','store-hours','purchases','costs'])$('#tab-'+name).hidden=name!==tab;
   document.querySelectorAll('[data-tab]').forEach(n=>n.classList.toggle('active',n.dataset.tab===tab));
   const meta={orders:['Pedidos','Acompanhe cada pedido, do primeiro contato à entrega.'],
+   costs:['Custos e perdas','Despesas operacionais, vencimentos, pagamentos e perdas separadas.'],
    purchases:['Compras e insumos','Registre custos de aquisição e referências por peso, volume ou unidade.'],
    'store-hours':['Horários da loja','Controle do expediente e pausa de pedidos online.'],
    partners:['Parceiros e publicidade','Contratos, vigências e programação da TV.'],
@@ -202,7 +203,7 @@
   $('#pageTitle').textContent=kitchen?'Fila da cozinha':'Entregas';
   $('#pageSubtitle').textContent=kitchen?'Pedidos aceitos e em preparo.':'Pedidos preparados e suas entregas em andamento.';
   $('#navigation').hidden=!isAdmin;
-  for(const name of ['orders','customers','cash','catalog','after-sales','reports','integrations','bi','comandas','ranking','fiscal','partners','store-hours','purchases'])$('#tab-'+name).hidden=true;
+  for(const name of ['orders','customers','cash','catalog','after-sales','reports','integrations','bi','comandas','ranking','fiscal','partners','store-hours','purchases','costs'])$('#tab-'+name).hidden=true;
   const section=$('#tab-operational');section.hidden=false;
   const list=$('#operationalQueue');clear(list);
   const orders=data.orders||[];
@@ -532,7 +533,7 @@
    $('#hoursStatus').textContent=(d.integrated?'Controle online ativo. ':'Integração do horário ainda não ativada. ')+(c?'Estado atual da agenda: '+(d.status.open?'Aberta':'Fechada')+' · '+d.status.reason:'Nenhum horário cadastrado.');hoursLoaded=true;$('#hoursSave').disabled=false;
   }catch(e){$('#hoursStatus').textContent=e.message;}finally{hoursBusy=false;}
  }
- function renderTab(){if(S.tab==='purchases')void refreshPurchases();if(S.tab==='store-hours')void refreshHours();if(S.tab==='partners')void refreshAds();if(['ranking','fiscal'].includes(S.tab))void refreshAnnual();if(S.tab==='comandas')void refreshComandas();if(S.tab==='bi')void refreshBI();if(S.tab==='reports')void refreshReports();if(S.tab==='integrations')void refreshAsaas();if(['kitchen','courier'].includes(S.tab))void adminOperational(S.tab);if(S.tab==='orders')renderOrders();if(S.tab==='customers')renderCustomers();if(S.tab==='cash')renderCash();if(S.tab==='catalog')renderCatalog();if(S.tab==='after-sales')refreshAfterSales();}
+ function renderTab(){if(S.tab==='costs')void refreshCosts();if(S.tab==='purchases')void refreshPurchases();if(S.tab==='store-hours')void refreshHours();if(S.tab==='partners')void refreshAds();if(['ranking','fiscal'].includes(S.tab))void refreshAnnual();if(S.tab==='comandas')void refreshComandas();if(S.tab==='bi')void refreshBI();if(S.tab==='reports')void refreshReports();if(S.tab==='integrations')void refreshAsaas();if(['kitchen','courier'].includes(S.tab))void adminOperational(S.tab);if(S.tab==='orders')renderOrders();if(S.tab==='customers')renderCustomers();if(S.tab==='cash')renderCash();if(S.tab==='catalog')renderCatalog();if(S.tab==='after-sales')refreshAfterSales();}
  async function lookupOrders(more=false){
   if(S.demo||!S.data)return renderOrders();
   try{
@@ -813,7 +814,7 @@
  function parseMobilePrice(text){
   const match=/R\$\s*(\d+),(\d{2})/.exec(text||'');return match?Number(match[1])*100+Number(match[2]):null;
  }
- function loggedOut(){clear($('#ingredientRows'));clear($('#ingredientSummary'));$('#ingredientForm').reset();ingredientAttempt=null;$('#ingredientStatus').textContent='';for(const id of ['accountSearchResults','accountHistory','deliveryMapResult']){const n=$('#'+id);if(n)clear(n);}exitBiTV();biData=null;biLastOK=0;clear($('#biCards'));clear($('#biCharts'));S.actor=null;S.data=null;S.catalogLoadedAt=0;S.catalogPending=null;$('#appShell').hidden=true;$('#loginScreen').hidden=false;}
+ function loggedOut(){costEpoch++;costAttempt=null;clear($('#costRows'));clear($('#costSummary'));$('#costForm').reset();$('#costStatus').textContent='';clear($('#ingredientRows'));clear($('#ingredientSummary'));$('#ingredientForm').reset();ingredientAttempt=null;$('#ingredientStatus').textContent='';for(const id of ['accountSearchResults','accountHistory','deliveryMapResult']){const n=$('#'+id);if(n)clear(n);}exitBiTV();biData=null;biLastOK=0;clear($('#biCards'));clear($('#biCharts'));S.actor=null;S.data=null;S.catalogLoadedAt=0;S.catalogPending=null;$('#appShell').hidden=true;$('#loginScreen').hidden=false;}
 
  let ingredientAttempt=null,ingredientEpoch=0;
  function ingredientPayload(){
@@ -861,13 +862,63 @@
    ingredientAttempt??={signature,id:crypto.randomUUID()};
    b.disabled=true;
    try{await run('ingredient_purchase_save',{...body,id:ingredientAttempt.id});ingredientAttempt=null;form.reset();form.elements.date.value=localDate();ingredientPreview();$('#ingredientMonth').value=body.date.slice(0,7);await refreshPurchases();show('Compra registrada.');}
-   catch(e){show(e.message,true);}
+   catch(e){if(e.status===400)ingredientAttempt=null;show(e.message,true);}
+   finally{b.disabled=false;}
+  });
+ }
+
+
+ let costAttempt=null,costEpoch=0;
+ function costLabels(){return Object.fromEntries([...$('#costForm').elements.category.options].map(o=>[o.value,o.textContent]));}
+ function costFields(){
+  const f=$('#costForm').elements,noncash=['spoilage','damage','theft','waste','lost_sale'].includes(f.category.value),paid=f.paymentStatus.value==='paid';
+  $('#costPaymentLabel').hidden=noncash;$('#costPaidLabel').hidden=noncash||!paid;$('#costDueLabel').hidden=noncash;
+  f.paidOn.required=!noncash&&paid;if(!noncash&&paid&&!f.paidOn.value)f.paidOn.value=localDate();
+ }
+ async function refreshCosts(){
+  if(S.tab!=='costs'||!['admin','manager'].includes(S.actor?.role))return;
+  const f=$('#costForm').elements,month=$('#costMonth'),status=$('#costStatus'),actor=S.actor,epoch=++costEpoch;
+  if(!f.date.value)f.date.value=localDate();if(!month.value)month.value=localDate().slice(0,7);
+  if(S.demo){status.textContent='Demonstração: nenhum registro real será enviado.';return;}
+  status.textContent='Consultando registros…';
+  try{
+   const d=await request('/api/backoffice?action=operating_costs&month='+encodeURIComponent(month.value));
+   if(epoch!==costEpoch||S.actor!==actor||S.tab!=='costs')return;
+   clear($('#costSummary'));stat('#costSummary','Despesas registradas',money(d.expenses_cents));stat('#costSummary','Equipamentos a classificar',money(d.equipment_cents));stat('#costSummary','Perdas ao custo',money(d.losses_cents));stat('#costSummary','Receita potencial perdida',money(d.lost_sales_cents));
+   const root=$('#costRows'),labels=costLabels();clear(root);
+   for(const x of d.rows){
+    const a=el('article',null,'form-card');
+    a.append(el('h3',x.description+' · '+money(x.amount_cents)),el('p',[labels[x.category],x.occurred_on.slice(0,10),x.counterparty,x.buyer_cnpj].filter(Boolean).join(' · '),'hint'));
+    a.append(el('p',x.void_reason?'Corrigido: '+x.void_reason:({paid:'Pago',pending:'A pagar',not_applicable:'Não financeiro / perda'}[x.payment_status]||'—')+(x.paid_on?' · Pago em '+x.paid_on.slice(0,10):'')+(x.due_on?' · Vence em '+x.due_on.slice(0,10):'')));
+    if(!x.void_reason){
+     if(x.payment_status==='pending')a.append(button('Registrar pagamento realizado',async()=>{const paidOn=prompt('Data do pagamento (AAAA-MM-DD)',localDate());if(!paidOn)return;try{await run('operating_cost_pay',{id:x.id,paidOn});await refreshCosts();}catch(e){show(e.message,true);}},'soft'));
+     a.append(button('Corrigir lançamento incorreto',async()=>{const reason=prompt('Motivo da correção. O histórico será preservado; isso não movimenta dinheiro:');if(!reason||reason.trim().length<3)return;try{await run('operating_cost_void',{id:x.id,reason});await refreshCosts();}catch(e){show(e.message,true);}},'soft'));
+    }
+    root.append(a);
+   }
+   status.textContent=d.rows.length===200?'Exibindo até 200 registros recentes; totais consideram todo o mês.':d.rows.length?'':'Nenhum registro no mês.';
+  }catch(e){if(epoch===costEpoch&&S.actor===actor){clear($('#costRows'));clear($('#costSummary'));status.textContent=e.message;}}
+ }
+ function setupCosts(){
+  const form=$('#costForm');
+  form.addEventListener('change',costFields);costFields();
+  $('#costRefresh').addEventListener('click',()=>void refreshCosts());
+  $('#costMonth').addEventListener('change',()=>void refreshCosts());
+  form.addEventListener('submit',async e=>{
+   e.preventDefault();if(S.demo)return show('Demonstração: nenhuma despesa real registrada.',true);
+   const f=form.elements,body={category:f.category.value,description:f.description.value,date:f.date.value,buyerCnpj:f.buyerCnpj.value,amountCents:number(f.amount.value),counterparty:f.counterparty.value,paymentStatus:f.paymentStatus.value,paidOn:f.paidOn.value,dueOn:f.dueOn.value,documentRef:f.documentRef.value,note:f.note.value};
+   if(!body.amountCents)return show('Informe valor positivo.',true);
+   const signature=JSON.stringify(body),b=form.querySelector('button[type=submit]');
+   if(costAttempt&&costAttempt.signature!==signature)return show('Há um envio sem confirmação. Restaure os dados originais e tente novamente.',true);
+   costAttempt??={id:crypto.randomUUID(),signature};b.disabled=true;
+   try{await run('operating_cost_save',{...body,id:costAttempt.id});costAttempt=null;form.reset();f.date.value=localDate();costFields();$('#costMonth').value=body.date.slice(0,7);await refreshCosts();show('Registro salvo.');}
+   catch(e){if(e.status===400)costAttempt=null;show(e.message,true);}
    finally{b.disabled=false;}
   });
  }
 
  async function boot(){
-  setupPurchases();
+  setupPurchases();setupCosts();
   $('#holidayAdd').addEventListener('click',()=>holidayRow());
   $('#hoursForm').addEventListener('submit',async e=>{
    e.preventDefault();if(!hoursLoaded||S.demo||!['admin','manager'].includes(S.actor?.role))return;
