@@ -66,6 +66,11 @@ const run=async({user=123,chat=-100123,secret='a'.repeat(40),data='accept:'+id,t
  assert.equal(stageKeyboard(id,await db.getOrder(id),[])[0][0].callback_data,'pix_confirm:'+id);
  await click('prepare');assert.equal(status,'accepted');await click('pix_confirm');assert.equal(payment_status,'paid');await click('prepare');assert.equal(status,'preparing');
  active=false;await click('ready');assert.equal(status,'preparing');active=true;
+ const routed=require('../api/telegram-approval');
+ const route=async(method,query,headers={})=>{const res={code:0,setHeader(){},status(n){this.code=n;return this},json(v){this.body=v;return this}};await routed({method,query,headers,body:{}},res);return res;};
+ assert.equal((await route('GET',{setup:'1'})).code,401);
+ assert.equal((await route('POST',{setup:'1'},{host:'opanquecao.vercel.app',origin:'https://example.invalid'})).code,403);
+ assert.equal((await route('POST',{},{})).code,403);
  process.env.VERCEL_ENV='preview';assert.equal(approvalEnabled(),false);assert.equal((await run()).code,503);
  console.log('PASS Telegram approval: webhook secret, staff allowlist, chat, fee, atomic acceptance and replay.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
