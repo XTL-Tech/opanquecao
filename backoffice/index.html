@@ -31,6 +31,7 @@
    <button data-tab="reports" data-management hidden type="button">Relatórios gerenciais</button>
    <button data-tab="integrations" data-superadmin hidden type="button">Integrações XTL</button>
    <button data-tab="cash" type="button"><span aria-hidden="true">▣</span> Caixa diário</button>
+   <button data-tab="costs" data-management hidden type="button">Custos e perdas</button>
    <button data-tab="purchases" data-management hidden type="button">Compras e insumos</button>
    <button data-tab="catalog" type="button"><span aria-hidden="true">≡</span> Preços do cardápio</button>
   </nav>
@@ -132,6 +133,23 @@
     </div><button id="adSave" type="submit" class="primary">Salvar contrato</button> <button id="adReset" type="button" class="soft">Novo / limpar</button><p id="adStatus" role="status" class="hint"></p></form>
    </section>
    <section id="tab-ranking" hidden><div class="form-card"><h2>Campeões do Panquecão</h2><label>Ano<select id="annualYear"><option>2027</option><option>2026</option></select></label><p class="hint">Somente posição e apelido. Compras, valores e CPF permanecem privados.</p></div><div id="annualContent"></div></section>
+   <section id="tab-costs" hidden>
+    <form class="form-card" id="costForm"><h2>Registrar custo, despesa ou perda</h2>
+     <p class="hint">Registre despesas pela competência. Perdas devem usar custo, não preço de venda. Vendas perdidas são receita potencial, separada das despesas.</p>
+     <div class="form-grid">
+      <label>Categoria<select name="category"><option value="staff">Funcionários e encargos</option><option value="staff_extra">Extras e diárias</option><option value="water">Água</option><option value="electricity">Energia elétrica</option><option value="rent">Aluguel</option><option value="gas">Gás</option><option value="internet">Internet</option><option value="maintenance">Manutenção</option><option value="cleaning">Limpeza</option><option value="delivery">Entregas</option><option value="payment_fee">Tarifa financeira manual</option><option value="tax">Tributos</option><option value="marketing">Marketing</option><option value="equipment">Equipamento (revisar classificação)</option><option value="other">Outros</option><option value="spoilage">Produto vencido</option><option value="damage">Produto danificado</option><option value="theft">Furto</option><option value="waste">Desperdício</option><option value="lost_sale">Venda perdida</option></select></label>
+      <label>Descrição<input name="description" required maxlength="200"></label>
+      <label>Data de competência / ocorrência<input type="date" name="date" required></label>
+      <label>CNPJ responsável (se identificado)<input name="buyerCnpj" maxlength="18" inputmode="numeric"></label>
+      <label>Valor (R$)<input name="amount" inputmode="decimal" required></label><label>Favorecido / fornecedor<input name="counterparty" maxlength="120"></label>
+      <label id="costPaymentLabel">Situação<select name="paymentStatus"><option value="pending">A pagar</option><option value="paid">Pago</option></select></label>
+      <label id="costPaidLabel" hidden>Data do pagamento<input name="paidOn" type="date"></label><label id="costDueLabel">Vencimento<input name="dueOn" type="date"></label>
+      <label>Documento / referência<input name="documentRef" maxlength="100"></label></div>
+     <label>Observação<input name="note" maxlength="500"></label><button class="primary" type="submit">Registrar</button>
+    </form>
+    <div class="section-head"><h3>Registros do mês</h3><label>Mês<input type="month" id="costMonth"></label><button class="soft" id="costRefresh" type="button">Atualizar</button></div>
+    <div class="cash-grid" id="costSummary"></div><p class="hint" id="costStatus" role="status"></p><div id="costRows"></div>
+   </section>
    <section id="tab-purchases" hidden>
     <form class="form-card" id="ingredientForm">
      <h2>Registrar compra de matéria-prima</h2>
