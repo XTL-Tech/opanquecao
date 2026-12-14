@@ -1023,7 +1023,7 @@ if(location.hostname==='opanquecao.vercel.app'){
     <div class="container gourmet-header-inner">
         <h1 class="restaurant-logo"><a href="/" aria-label="Panquecão — início"><img src="img/logo-disk-panquecao.webp" width="160" height="175" alt="Disk Panquecão"><span class="brand-caption"><strong>O PANQUECÃO</strong><small>MAIS QUE UMA PANQUECA, É O PANQUECÃO</small></span></a></h1>
         <nav class="site-tabs" aria-label="Navegação principal">
-            <a href="#cardapio">Cardápio</a><a href="/local" id="localOrderLink">Pedir na mesa</a>
+            <a href="#cardapio">Cardápio</a><a href="/local" id="localOrderLink" hidden>Pedir na mesa</a>
             <a href="#nossa-historia">Nossa história</a>
             <a href="#contato">Contato</a>
             <a href="#como-chegar">Como chegar</a><a href="/minha-conta.html" id="customerAccountNav">Minha conta</a>
@@ -1694,10 +1694,10 @@ if(location.hostname==='opanquecao.vercel.app'){
             </div>
         </div>
         <div id="tableFields" class="fulfillment-fields" hidden>
-            <label for="tableIdentifier">Número da mesa ou comanda
+            <label id="tableIdentifierLabel" for="tableIdentifier">Número da mesa ou comanda
                 <input id="tableIdentifier" name="tableIdentifier" type="text" maxlength="12" placeholder="Ex.: Mesa 03" disabled>
             </label>
-            <p class="delivery-fee-note">Para consumir no local, não pedimos CPF. Informe apenas a identificação da mesa ou comanda.</p>
+            <p id="tableIdentityNote" class="delivery-fee-note">Comer no local: sua comanda é identificada pelo cadastro com CPF.</p>
         </div>
         <label for="orderNote">Observação geral (opcional)
             <textarea id="orderNote" name="orderNote" maxlength="400" rows="2" placeholder="Ex.: preparar separado..."></textarea>
