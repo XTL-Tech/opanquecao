@@ -39,9 +39,11 @@ async function action(req,actor,body){
  if(a==='manual_order'){
   if(lite.enabled()&&(process.env.PANQUECOINS_PRESENTIAL_ENABLED!=='true'||!body.comandaId))throw new auth.AuthError('No modo simplificado, somente pedidos de comandas identificadas são permitidos.',403);
   const tab=body.comandaId?await comandas.context(actor,body.comandaId):null;
+  const unified=require('../lib/cpf-comanda');
+  if(unified.enabled()&&((body.fulfillment?.type==='table'&&!tab)||(tab&&!tab.account_subject)))throw new db.StoreError('Abra a comanda pelo CPF antes de lançar consumo no local.',409);
   const customer=tab?{id:tab.customer_id,name:tab.name,phone:tab.phone}:await db.upsertCustomer({name:c.name(body.name),phone:c.phone(body.phone)});
   const {normalizeFulfillment,standardDeliveryFee}=await import('../fulfillment.mjs');
-  const fulfillment=normalizeFulfillment(tab?{type:'table',table:String(tab.table_number)}:body.fulfillment,areas);
+  const fulfillment=tab&&unified.enabled()?unified.fulfillment(tab):normalizeFulfillment(tab?{type:'table',table:String(tab.table_number)}:body.fulfillment,areas);
   const deliveryFeeCents=fulfillment.type==='delivery'&&body.fulfillment?.neighborhood!=='__other__'?standardDeliveryFee(fulfillment.city,fulfillment.neighborhood,areas):null;
   const catalog=(await db.getCatalog()).catalog;
   if(!catalog)throw new db.StoreError('Catálogo indisponível.');
@@ -171,7 +173,7 @@ module.exports=async function handler(req,res){
    if(act==='live_bi')return respond(res,200,await liveBI.live(actor));
    if(act==='management_reports')return respond(res,200,await reports.report(actor,req.query));
    if(act==='after_sales')return respond(res,200,await afterSales.queue(actor));
-   if(act==='dashboard')return respond(res,200,{actor,lite:lite.enabled(),presentialClub:process.env.PANQUECOINS_PRESENTIAL_ENABLED==='true',...await db.dashboard()});
+   if(act==='dashboard')return respond(res,200,{actor,lite:lite.enabled(),presentialClub:process.env.PANQUECOINS_PRESENTIAL_ENABLED==='true',unifiedCpf:require('../lib/cpf-comanda').enabled(),...await db.dashboard()});
    if(act==='catalog')return respond(res,200,{catalog:await db.getCatalog()});
    if(act==='customers')return respond(res,200,{customers:await db.searchCustomers(req.query?.term,req.query?.cursor||0)});
    if(act==='orders')return respond(res,200,{orders:await db.searchOrders({term:req.query?.term,status:req.query?.status,channel:req.query?.channel,before:req.query?.before,beforeId:req.query?.beforeId})});

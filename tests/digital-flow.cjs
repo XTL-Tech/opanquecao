@@ -51,5 +51,15 @@ async function call(body,fn=handler){
  telegramOk=true;const before=notifications;await call(p);assert.equal(notifications,before);
  r=await call(payload(),legacy);assert.equal(r.code,410);
  process.env.VERCEL_ENV='preview';r=await call(payload());assert.equal(r.code,503);assert.equal(notifications,before);
+ process.env.VERCEL_ENV='production';process.env.UNIFIED_CPF_COMANDA_ENABLED='true';process.env.DIGITAL_ORDERS_ENABLED='false';
+ const tabs=require('../lib/cpf-comanda');
+ tabs.forOrder=async(subject)=>{assert.equal(subject,'test-subject');return {tab_id:'00000000-0000-4000-8000-000000000003',customer_id:'00000000-0000-4000-8000-000000000002',table_number:null};};
+ p={...payload(),phone:'51999999999',fulfillment:{type:'table',table:'UNTRUSTED'}};
+ authorized=false;r=await call(p);assert.equal(r.code,401);authorized=true;
+ r=await call(p);assert.equal(r.code,201);assert.equal(r.body.digital,true);assert.equal(r.body.deliveryFeeCents,null);
+ assert.deepEqual(saved.get(p.requestId).data.fulfillment,{type:'table'});
+ assert.equal(saved.get(p.requestId).data.comandaId,'00000000-0000-4000-8000-000000000003');
+ assert.equal(saved.get(p.requestId).data.accountSubject,'test-subject');
+ assert.equal((await call(p,legacy)).code,410);
  console.log('PASS: digital order API — table, CPF delivery, R$10/R$35 server tariffs, replay, closed, Telegram fallback and preview isolation');
 })().catch(e=>{console.error(e);process.exitCode=1});

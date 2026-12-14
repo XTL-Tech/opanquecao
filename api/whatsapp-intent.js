@@ -2,6 +2,7 @@
 
 const backoffice=require('../lib/backoffice-neon');
 const digital=require('../lib/digital-orders');
+const cpfComanda=require('../lib/cpf-comanda');
 const {sendOrderImages}=require('../lib/order-image');
 const { loadCatalog } = require('../lib/catalog-source');
 const { loadStoreStatus } = require('../lib/store-hours-source');
@@ -34,7 +35,8 @@ module.exports = async function handler(req, res) {
         return res.status(400).json({ error: 'Pedido inválido ou muito grande.' });
     }
     const { requestId, name, phone, challenge, lines, note, fulfillment } = raw;
-    const guest=digital.enabled()&&fulfillment?.type==='table'&&!phone;
+    const unified=cpfComanda.enabled()&&fulfillment?.type==='table';
+    const guest=!unified&&digital.enabled()&&fulfillment?.type==='table'&&!phone;
     const normalizedPhone = guest?null:normalizePhone(phone);
     if (!REQUEST_ID.test(requestId) || typeof name !== 'string' || !clean(name, 80) ||
         name.length > 80 || /[\r\n]/.test(name) || (!guest&&!normalizedPhone) ||
@@ -45,14 +47,14 @@ module.exports = async function handler(req, res) {
     let deliveryDetails, deliveryFeeCents=null;
     try {
         const functions = await import('../fulfillment.mjs');
-        deliveryDetails = functions.normalizeFulfillment(fulfillment, deliveryAreas);
+        deliveryDetails = functions.normalizeFulfillment(fulfillment, deliveryAreas,{cpfComanda:unified});
         if(deliveryDetails.type==='delivery')deliveryFeeCents=functions.standardDeliveryFee(deliveryDetails.city,fulfillment.neighborhood,deliveryAreas);
     } catch (error) {
         return res.status(400).json({ error: error?.message || 'Confira o endereço e a modalidade do pedido.' });
     }
     let accountSubject=null;
     const accountIdentity=require('../lib/customer-cpf');
-    const requiresAccount=deliveryDetails.type==='delivery'&&(digital.enabled()||accountIdentity.enabled());
+    const requiresAccount=unified||(deliveryDetails.type==='delivery'&&(digital.enabled()||accountIdentity.enabled()));
     const requestedAccount=raw.linkAccount===true&&process.env.PANQUECOINS_CLUB_ENABLED==='true';
     try{accountSubject=await accountIdentity.orderAccount(req,deliveryDetails,clean(name,80),normalizedPhone,requiresAccount,requestedAccount);}
     catch(e){return res.status([401,403].includes(e.status)?e.status:503).json({error:[401,403].includes(e.status)?e.message:'Não foi possível validar sua conta.'});}
@@ -60,7 +62,7 @@ module.exports = async function handler(req, res) {
     // conferir catálogo e horário no servidor.
     try {
         const status = await loadStoreStatus();
-        if(digital.enabled()&&!status.enabled)return res.status(503).json({error:'Horário de atendimento não configurado.'});
+        if((digital.enabled()||unified)&&!status.enabled)return res.status(503).json({error:'Horário de atendimento não configurado.'});
         if (status.enabled && !status.open) {
             return res.status(423).json({ error: 'A loja está fechada para novos pedidos.' });
         }
@@ -98,15 +100,17 @@ module.exports = async function handler(req, res) {
 
     const id = requestId.slice(0, 8).toUpperCase();
     const preview = process.env.VERCEL_ENV !== 'production';
-    if(digital.enabled()){
+    if(digital.enabled()||unified){
         // Preview never writes to the restaurant DB or sends actual Telegram messages.
         if(preview||!backoffice.configured()||process.env.CATALOG_SOURCE!=='neon')return res.status(503).json({error:'Pedidos digitais indisponíveis neste ambiente.'});
         if(deliveryDetails.type==='delivery'&&!accountSubject)return res.status(403).json({error:'Entre na sua conta.'});
         let claimed;
         try{
             if(!await digital.preflight())return res.status(423).json({error:'Loja fechada ou atendimento digital indisponível.'});
-            const customer=accountSubject?await digital.customerForAccount(accountSubject,clean(name,80),normalizedPhone):guest?await digital.guestCustomer(requestId,clean(name,80)):await backoffice.upsertCustomer({name:clean(name,80),phone:normalizedPhone});
-            claimed=await backoffice.createOrder({requestId,customer,items:validated,fulfillment:deliveryDetails,note:clean(note,400),origin:'site',status:'awaiting_acceptance',telegramState:'pending',deliveryFeeCents,accountSubject,contact:{name:clean(name,80),phone:normalizedPhone}});
+            const tab=unified?await cpfComanda.forOrder(accountSubject,requestId):null;
+            if(tab)deliveryDetails=cpfComanda.fulfillment(tab);
+            const customer=tab?{id:tab.customer_id,name:clean(name,80),phone:null}:accountSubject?await digital.customerForAccount(accountSubject,clean(name,80),normalizedPhone):guest?await digital.guestCustomer(requestId,clean(name,80)):await backoffice.upsertCustomer({name:clean(name,80),phone:normalizedPhone});
+            claimed=await backoffice.createOrder({requestId,customer,items:validated,fulfillment:deliveryDetails,note:clean(note,400),origin:'site',status:'awaiting_acceptance',telegramState:'pending',deliveryFeeCents,accountSubject,comandaId:tab?.tab_id,contact:{name:clean(name,80),phone:normalizedPhone}});
         }catch(e){return res.status(e.status===409?409:503).json({error:'Não foi possível confirmar o registro. Confira antes de reenviar.'});}
         const reply={id,status:'registered',digital:true,test:false,tracking:true,prepaidPix:digital.prepaid(deliveryDetails),deliveryFeeCents:claimed.record.delivery_fee_cents??null};
         if(!claimed.created)return res.status(200).json({...reply,replayed:true,telegramConfirmed:claimed.record.telegram_state==='sent'});
@@ -117,14 +121,14 @@ module.exports = async function handler(req, res) {
             if(normalizedPhone)keyboard.push([{text:'💬 Contato WhatsApp',url:'https://wa.me/55'+normalizedPhone}]);
             const loc=deliveryDetails.location;
             if(loc)keyboard.push([{text:'📍 Ver rota de entrega',url:'https://www.google.com/maps?q='+loc.latitude+','+loc.longitude}]);
-            const text=digital.orderText({id,name,phone:normalizedPhone,items:validated,fulfillment:deliveryDetails,note,deliveryFeeCents,canDecide});
+            const text=digital.orderText({id,name,phone:normalizedPhone,items:validated,fulfillment:unified?{type:'table'}:deliveryDetails,note,deliveryFeeCents,canDecide});
             if(!text)throw Error('Pedido extenso');
             if(text.includes('Pedido extenso. Consulte'))keyboard.splice(0,keyboard.length,...keyboard.filter(row=>!row.some(b=>b.callback_data)));
             const response=await fetch('https://api.telegram.org/bot'+config.token+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:config.chat,text,reply_markup:{inline_keyboard:keyboard},link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(12000)});
             const sent=await response.json();
             if(!response.ok||sent.ok!==true)throw Error('telegram');
             await backoffice.patchOrder(requestId,{telegram_state:'eq.pending'},{telegram_state:'sent'});
-            const imageConfirmed=await sendOrderImages(config,{id,name,phone:normalizedPhone,items:validated,fulfillment:deliveryDetails,note,deliveryFeeCents},sent.result?.message_id);
+            const imageConfirmed=await sendOrderImages(config,{id,name,phone:normalizedPhone,items:validated,fulfillment:unified?{type:'table'}:deliveryDetails,note,deliveryFeeCents},sent.result?.message_id);
             return res.status(201).json({...reply,telegramConfirmed:true,imageConfirmed});
         }catch{
             try{await backoffice.patchOrder(requestId,{telegram_state:'eq.pending'},{telegram_state:'uncertain'});}catch{}

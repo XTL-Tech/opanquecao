@@ -162,10 +162,11 @@
       ]
     }
   ],
-  "rewrites": [
+  "redirects": [
     {
       "source": "/local",
-      "destination": "/index.html"
+      "destination": "/",
+      "permanent": false
     }
   ],
   "crons": [
