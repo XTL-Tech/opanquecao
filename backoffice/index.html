@@ -31,6 +31,7 @@
    <button data-tab="reports" data-management hidden type="button">Relatórios gerenciais</button>
    <button data-tab="integrations" data-superadmin hidden type="button">Integrações XTL</button>
    <button data-tab="cash" type="button"><span aria-hidden="true">▣</span> Caixa diário</button>
+   <button data-tab="purchases" data-management hidden type="button">Compras e insumos</button>
    <button data-tab="catalog" type="button"><span aria-hidden="true">≡</span> Preços do cardápio</button>
   </nav>
   <div class="sidebar-foot"><div id="staffLabel">—</div><small id="staffRole"></small><a class="soft" href="/backoffice/telegram.html">⚙️ Vincular Telegram</a><button id="logout" class="soft" type="button">Sair da conta</button><small>Gestão por <b>XTL TECH</b></small></div>
@@ -131,6 +132,21 @@
     </div><button id="adSave" type="submit" class="primary">Salvar contrato</button> <button id="adReset" type="button" class="soft">Novo / limpar</button><p id="adStatus" role="status" class="hint"></p></form>
    </section>
    <section id="tab-ranking" hidden><div class="form-card"><h2>Campeões do Panquecão</h2><label>Ano<select id="annualYear"><option>2027</option><option>2026</option></select></label><p class="hint">Somente posição e apelido. Compras, valores e CPF permanecem privados.</p></div><div id="annualContent"></div></section>
+   <section id="tab-purchases" hidden>
+    <form class="form-card" id="ingredientForm">
+     <h2>Registrar compra de matéria-prima</h2>
+     <p class="hint">Informe o valor total efetivo da compra do insumo. O custo por peso ou volume será calculado automaticamente.</p>
+     <div class="form-grid"><label>Insumo<input name="name" required maxlength="100" placeholder="Queijo mussarela"></label><label>Fornecedor<input name="supplier" required maxlength="120"></label>
+     <label>Data<input name="date" type="date" required></label><label>CNPJ comprador (se identificado)<input name="buyerCnpj" maxlength="18" inputmode="numeric"></label>
+     <label>Quantidade total<input name="quantity" inputmode="decimal" required placeholder="5"></label><label>Unidade<select name="unit"><option value="kg">kg</option><option value="g">g</option><option value="l">litro</option><option value="ml">ml</option><option value="un">unidade</option></select></label>
+     <label>Valor total (R$)<input name="amount" inputmode="decimal" required placeholder="150,00"></label><label>Documento / referência<input name="documentRef" maxlength="100"></label></div>
+     <p id="ingredientPreview" class="hint" aria-live="polite"></p>
+     <button class="primary" type="submit">Registrar compra</button>
+    </form>
+    <div class="section-head"><h3>Compras do mês</h3><label>Mês<input type="month" id="ingredientMonth"></label><button class="soft" type="button" id="ingredientRefresh">Atualizar</button></div>
+    <div id="ingredientSummary" class="cash-grid"></div><p id="ingredientStatus" role="status" class="hint"></p>
+    <div id="ingredientRows"></div>
+   </section>
    <section id="tab-fiscal" hidden><div id="fiscalContent"></div></section>
    <section id="tab-comandas" hidden>
     <form id="comandaForm" class="form-card"><h2>Abrir comanda</h2><p class="hint">CPF identifica o cadastro permanente, a comanda e o programa PanqueCoins. Não é exibido na cozinha ou na TV.</p><div class="form-grid"><label>CPF<input name="cpf" inputmode="numeric" maxlength="14" autocomplete="off" required></label><label id="comandaTableLabel" hidden>Mesa<input name="table" type="number" min="1" max="999"></label></div><button id="comandaFind" type="button" class="soft">Consultar cliente por CPF</button><p id="comandaIdentity" class="hint" aria-live="polite">Consulte o CPF para identificar o cliente.</p><div id="comandaRegister" hidden><div class="form-grid"><label>Nome<input name="name" maxlength="80"></label><label>Telefone<input name="phone" inputmode="tel"></label></div><label><input type="checkbox" name="confirmExisting"> Confirmei que, se o telefone já estiver cadastrado, pertence a este cliente e o nome corresponde.</label></div><label id="comandaConfirmIdentity" hidden><input type="checkbox" name="confirmIdentity"> Confirmei presencialmente que o cliente é titular do CPF informado.</label><button id="comandaOpen" type="submit" class="primary" disabled>Abrir comanda e lançar pedido</button><p id="comandaStatus" class="hint" role="status"></p></form><div id="comandaList"></div>
