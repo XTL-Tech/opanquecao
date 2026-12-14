@@ -43,7 +43,7 @@ function response() {
         if (url.includes('/siteverify')) {
             return {ok:true, json:async () => ({success:true})};
         }
-        if (url.includes('/sendDocument')) {
+        if (url.includes('/sendMessage')) {
             sent++;
             return {ok:accepted, json:async () => ({ok:accepted,result:{message_id:sent}})};
         }
