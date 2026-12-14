@@ -1,4 +1,5 @@
 const { orderText } = require('../lib/digital-orders');
+const {sendOrderImages}=require('../lib/order-image');
 const deliveryAreas = require('../delivery-areas.json');
 const { loadCatalog, CatalogUnavailableError } = require('../lib/catalog-source');
 const { UUID_V4, isEnabled, initLedger, OrderLedgerUnavailable, payloadDigest, replayResponse } = require('../lib/order-idempotency');
@@ -192,8 +193,9 @@ module.exports = async function handler(req, res) {
                     error: 'A loja pode ter recebido o pedido, mas não foi possível confirmar o registro. Não reenvie.' });
             }
         }
+        const imageConfirmed=await sendOrderImages({token:TELEGRAM_BOT_TOKEN,chat:TELEGRAM_CHAT_ID},{id,name:name.trim(),phone,items,fulfillment:delivery,deliveryFeeCents:delivery.feeCents,payment:validatedPayment,preview:testMode,legacy:true},telegram.result?.message_id);
         log('sent', { httpStatus: 200 });
-        return res.status(200).json({ id, test: testMode, trace });
+        return res.status(200).json({ id, test: testMode, trace,imageConfirmed });
     } catch (error) {
         if (claimed) {
             try { await ledger.finish(requestId, 'needs_review'); } catch { /* Reconciliar manualmente. */ }

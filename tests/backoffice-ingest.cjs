@@ -6,7 +6,7 @@ const handler=require('../api/whatsapp-intent');
 const example='11111111-1111-4111-8111-111111111111';
 const record={customer:{id:example}};
 const status=new Map();
-let texts=0,docs=0,documentOk=true,dbOk=true;
+let texts=0,docs=0,photos=0,documentOk=true,dbOk=true;
 Object.assign(process.env,{
  VERCEL_ENV:'production',BACKOFFICE_ENABLED:'true',
  TELEGRAM_BOT_TOKEN:'fake',TELEGRAM_CHAT_ID:'fake',TURNSTILE_SECRET_KEY:'fake'
@@ -35,6 +35,7 @@ db.patchOrder=async(id,filter,update)=>{
 global.fetch=async(url,opts)=>{
  if(String(url).endsWith('/siteverify'))return{ok:true,json:async()=>({success:true,action:'order_intent',hostname:'opanquecao.vercel.app'})};
  if(String(url).endsWith('/sendMessage')){texts++;const b=JSON.parse(opts.body);assert.match(b.text,/NOVO PEDIDO/);assert.match(b.text,/Cliente Exemplo/);assert.match(b.reply_markup.inline_keyboard[0][0].url,/^https:\/\/wa\.me\/5551999999999\?text=/);return{ok:documentOk,json:async()=>({ok:documentOk,result:{message_id:201}})};}
+ if(String(url).endsWith('/sendPhoto')){photos++;assert.equal(JSON.parse(opts.body.get('reply_parameters')).message_id,201);assert.equal(opts.body.get('photo').type,'image/png');return {ok:true,json:async()=>({ok:true})};}
  if(String(url).endsWith('/sendDocument')){docs++;throw Error('Cupom não permitido');}
  throw Error('Unauthorized network: '+url);
 };
@@ -49,12 +50,12 @@ const request=async body=>{
  const id=randomUUID();
  let r=await request(payload(id));
  assert.equal(r.code,201);assert.equal(r.body.status,'registered');
- assert.equal(texts,1);assert.equal(docs,0);
+ assert.equal(texts,1);assert.equal(docs,0);assert.equal(photos,1);assert.equal(r.body.imageConfirmed,true);
  assert.equal(status.get(id).telegram_state,'sent');
  r=await request(payload(id));
  assert.equal(r.code,201);assert.equal(r.body.replayed,true);
  assert.equal(texts,1,'Não duplicar mensagem');
- assert.equal(docs,0,'Nenhum cupom');
+ assert.equal(docs,0,'Nenhum PDF');assert.equal(photos,1,'Replay não envia outra imagem');
  const next=randomUUID();documentOk=false;
  r=await request(payload(next));
  assert.equal(r.code,202);

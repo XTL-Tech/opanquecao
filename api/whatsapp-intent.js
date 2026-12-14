@@ -2,6 +2,7 @@
 
 const backoffice=require('../lib/backoffice-neon');
 const digital=require('../lib/digital-orders');
+const {sendOrderImages}=require('../lib/order-image');
 const { loadCatalog } = require('../lib/catalog-source');
 const { loadStoreStatus } = require('../lib/store-hours-source');
 const deliveryAreas = require('../delivery-areas.json');
@@ -121,7 +122,8 @@ module.exports = async function handler(req, res) {
             const sent=await response.json();
             if(!response.ok||sent.ok!==true)throw Error('telegram');
             await backoffice.patchOrder(requestId,{telegram_state:'eq.pending'},{telegram_state:'sent'});
-            return res.status(201).json({...reply,telegramConfirmed:true});
+            const imageConfirmed=await sendOrderImages(config,{id,name,phone:normalizedPhone,items:validated,fulfillment:deliveryDetails,note,deliveryFeeCents},sent.result?.message_id);
+            return res.status(201).json({...reply,telegramConfirmed:true,imageConfirmed});
         }catch{
             try{await backoffice.patchOrder(requestId,{telegram_state:'eq.pending'},{telegram_state:'uncertain'});}catch{}
             // The database has already committed. Do not ask the customer to reorder.
@@ -185,8 +187,9 @@ module.exports = async function handler(req, res) {
                     error:'A loja pode ter recebido o pré-pedido, mas o registro no painel requer conferência. Não reenvie.'});
             }
         }
+        const imageConfirmed=await sendOrderImages(config,{id,name,phone:normalizedPhone,items:validated,fulfillment:deliveryDetails,note,deliveryFeeCents,preview,legacy:true},receiptResult.result?.message_id);
         console.info(JSON.stringify({ event: 'whatsapp_intent', id, status: 'registered', notification: 'text', preview }));
-        return res.status(201).json({ id, status: 'registered', test: preview, tracking: persisted && deliveryDetails.type==='delivery',deliveryFeeCents });
+        return res.status(201).json({ id, status: 'registered', test: preview, tracking: persisted && deliveryDetails.type==='delivery',deliveryFeeCents,imageConfirmed });
     } catch {
         if(persisted){
             try { await backoffice.patchOrder(requestId,{telegram_state:'eq.pending'},{telegram_state:'uncertain'}); }
