@@ -170,7 +170,7 @@
    'store-hours':['Horários da loja','Controle do expediente e pausa de pedidos online.'],
    partners:['Parceiros e publicidade','Contratos, vigências e programação da TV.'],
    ranking:['Ranking anual','Classificação por categoria, sem divulgar valores.'],fiscal:['Fiscal e estornos','Solicitações e conciliação, sem execução externa.'],
-   comandas:['Mesas e comandas','Controle do consumo no local.'],
+   comandas:['Comandas por CPF','Controle do consumo no local.'],
    bi:['BI ao vivo','Visão executiva com atualização automática e modo TV.'],
    reports:['Relatórios gerenciais','Resultados comerciais e indicadores operacionais.'],integrations:['Integrações XTL','Ambiente técnico restrito.'],
    kitchen:['Fila da cozinha','Visão de superadmin'],courier:['Entregas','Visão de superadmin'],
@@ -214,7 +214,7 @@
     catch(e){show(e.message,true);}
    };
    if(kitchen){
-    card.append(el('p',({delivery:'Entrega',pickup:'Retirada',table:'Mesa'}[o.mode]||'')+(o.table_name?' · '+o.table_name:'')));
+    card.append(el('p',({delivery:'Entrega',pickup:'Retirada',table:'Comer no local'}[o.mode]||'')+(o.table_name?' · '+o.table_name:'')));
     for(const i of o.items||[]){
      card.append(el('h3',i.quantity+'x '+i.product+(i.option&&i.option!=='Único'?' · '+i.option:'')));
      const details=[i.flavors?.join(' / '),i.freeExtras?.join(', '),i.paidExtras?.join(', '),i.note].filter(Boolean).join(' · ');
@@ -348,7 +348,7 @@
   try{
    const result=await request('/api/backoffice?action=management_reports&start='+encodeURIComponent(start.value)+'&end='+encodeURIComponent(end.value));
    if(S.actor!==actor||S.tab!=='reports')return;reportData=result;renderReports(result);
-   $('#reportStatus').textContent='Receita por data de liquidação; pedidos por data de entrada. '+result.period.from+' a '+result.period.to+'.';
+   $('#reportStatus').textContent='Ciclo gerencial ativo; histórico excluído preservado no caixa formal. Receita por data de liquidação; pedidos por data de entrada. '+result.period.from+' a '+result.period.to+'.';
   }catch(e){$('#reportStatus').textContent=e.message;}
   finally{reportBusy=false;}
  }
@@ -428,9 +428,9 @@
  async function addComandaOrder(tab){
   await ensureCatalog();if(!S.data?.catalog?.catalog)return show('Catálogo indisponível.',true);
   resetComandaManual();const f=$('#manualForm');f.reset();await fillManual();
-  S.comandaId=tab.id;f.elements.name.value=tab.customer_name||'';f.elements.phone.value='';f.elements.type.value='table';f.elements.table.value=String(tab.table_number);
+  S.comandaId=tab.id;f.elements.name.value=tab.customer_name||'';f.elements.phone.value='';f.elements.type.value='table';f.elements.table.value=tab.table_number==null?'':String(tab.table_number);
   for(const key of ['name','phone','type','table'])f.elements[key].disabled=true;
-  $('#manualComandaHint').hidden=false;$('#manualComandaHint').textContent='Lançamento na mesa '+tab.table_number+' · CPF final '+tab.cpf_suffix;
+  $('#manualComandaHint').hidden=false;$('#manualComandaHint').textContent='Comanda · CPF final '+tab.cpf_suffix;
   updateManualType();openDialog('manualDialog');
  }
  async function refreshComandas(){
@@ -438,12 +438,13 @@
   const actor=S.actor;
   try{
    const d=await request('/api/backoffice?action=comandas');if(S.actor!==actor||S.tab!=='comandas')return;
+   $('#comandaTableLabel').hidden=d.unifiedCpf===true;$('#comandaForm').elements.table.required=!d.unifiedCpf;
    $('#comandaStatus').textContent=d.cpfEnabled?'CPF protegido · uma comanda aberta por CPF':'Abertura por CPF ainda não configurada.';
    $('#comandaFind').disabled=!d.cpfEnabled;$('#comandaOpen').disabled=!d.cpfEnabled||$('#comandaForm').dataset.ready!=='yes';
    const target=$('#comandaList');clear(target);
    if(!d.tabs.length)target.append(el('p','Nenhuma comanda aberta.','empty'));
    for(const t of d.tabs){
-    const card=el('article',null,'form-card');card.append(el('h3','Mesa '+t.table_number+' · CPF final '+t.cpf_suffix),el('p',t.customer_name),el('p','Consumo: '+money(t.total_cents)+' · Pendente: '+money(t.pending_cents)),el('p',t.orders+' pedido(s) · '+t.unfinished+' não finalizado(s)','hint'));
+    const card=el('article',null,'form-card');card.append(el('h3','Comanda · CPF final '+t.cpf_suffix),el('p',t.customer_name),el('p','Consumo: '+money(t.total_cents)+' · Pendente: '+money(t.pending_cents)),el('p',t.orders+' pedido(s) · '+t.unfinished+' não finalizado(s)','hint'));
     card.append(button('Lançar pedido',()=>addComandaOrder(t),'primary'));
     const close=button('Fechar comanda',async()=>{if(!confirm('Fechar esta comanda?'))return;try{await run('comanda_close',{id:t.id});await refreshComandas();show('Comanda fechada.');}catch(e){show(e.message,true);}});close.disabled=Number(t.unfinished)>0;card.append(close);target.append(card);
    }
@@ -634,7 +635,7 @@
  }
  function renderCash(){
   const data=S.data,date=data.today,closing=data.closings.find(x=>x.business_date===date);
-  const cash=S.demo?tally():data.cash;clear($('#cashCards'));
+  const cash=S.demo?tally():(data.formalCash||data.cash);clear($('#cashCards'));
   for(const [lbl,value] of [['Total recebido',cash.total_cents],['Dinheiro',cash.cash_cents],['Pix',cash.pix_cents],
    ['Cartão crédito',cash.credit_cents],['Cartão débito',cash.debit_cents],['Outros',cash.other_cents]]){
    stat('#cashCards',lbl,money(value));
@@ -650,7 +651,7 @@
   updateDifference();
  }
  function updateDifference(){
-  if(!S.data)return;const amount=number($('#countedCash').value),cash=(S.demo?tally():S.data.cash).cash_cents;
+  if(!S.data)return;const amount=number($('#countedCash').value),cash=(S.demo?tally():(S.data.formalCash||S.data.cash)).cash_cents;
   $('#cashDifference').textContent=amount===null?'Informe quanto há em dinheiro físico.':
    'Esperado: '+money(cash)+' · Contado: '+money(amount)+' · Diferença: '+money(amount-cash);
  }
@@ -712,7 +713,7 @@
      await mutate('order_fee',{id,feeCents:fee},'Taxa atualizada.');
     },'primary'));body.append(container);
    }
-  }else if(o.fulfillment?.type==='table')body.append(el('p','Mesa/comanda: '+o.fulfillment.table));
+  }else if(o.fulfillment?.type==='table')body.append(el('p',o.fulfillment.table?'Mesa histórica: '+o.fulfillment.table:'Consumo no local · Comanda por CPF'));
   if(o.return_reason)body.append(el('div','Devolvido pela cozinha: '+o.return_reason,'text-block'));
   if(o.note)body.append(el('div','Observação: '+o.note,'text-block'));
   const due=total(o),summary=el('div',null,'total-line');
@@ -805,7 +806,7 @@
  }
  function updateManualType(){
   const type=$('#manualForm').elements.type.value;
-  $('#manualDelivery').hidden=type!=='delivery';$('#manualTable').hidden=type!=='table';
+  $('#manualDelivery').hidden=type!=='delivery';$('#manualTable').hidden=type!=='table'||S.data?.unifiedCpf===true;
   if(type==='delivery')fillNeighborhood();
  }
  function parseMobilePrice(text){
@@ -848,7 +849,7 @@
     const x=d.customer;
     if(d.clubIdentity){
      if(!x){$('#comandaIdentity').textContent='Conta com CPF não localizada. Continue pelo atendimento habitual sem ranking ou oriente o cliente a criar conta.';return;}
-     if(x.tab_id)cf.elements.table.value=x.table_number;
+     if(x.tab_id)cf.elements.table.value=x.table_number??'';
      $('#comandaConfirmIdentity').hidden=false;$('#comandaIdentity').textContent='Conta localizada: '+x.customer_name+' · CPF final '+x.cpf_suffix;cf.dataset.ready='yes';$('#comandaOpen').disabled=false;return;
     }
     if(x?.tab_id){cf.reset();resetCpfLookup();await addComandaOrder({id:x.tab_id,customer_name:x.customer_name,table_number:x.table_number,cpf_suffix:x.cpf_suffix});return;}
