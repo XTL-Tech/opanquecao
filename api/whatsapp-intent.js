@@ -1,6 +1,5 @@
 'use strict';
 
-const { orderPdf } = require('../lib/order-pdf');
 const backoffice=require('../lib/backoffice-neon');
 const digital=require('../lib/digital-orders');
 const { loadCatalog } = require('../lib/catalog-source');
@@ -68,10 +67,8 @@ module.exports = async function handler(req, res) {
         return res.status(503).json({ error: 'Não foi possível verificar o horário da loja.' });
     }
     let validated;
-    let money;
     try {
         const catalog = await loadCatalog();
-        ({ money } = await import('../order-catalog.mjs'));
         const { priceOrder } = await import('../order-catalog.mjs');
         validated = priceOrder(catalog, lines);
     } catch {
@@ -114,11 +111,13 @@ module.exports = async function handler(req, res) {
         if(!claimed.created)return res.status(200).json({...reply,replayed:true,telegramConfirmed:claimed.record.telegram_state==='sent'});
         try{
             const keyboard=[];
-            if(require('../lib/telegram-approval').approvalEnabled())keyboard.push([{text:'Aceitar pedido',callback_data:'accept:'+requestId},{text:'Rejeitar pedido',callback_data:'reject:'+requestId}]);
-            if(normalizedPhone)keyboard.push([{text:'Contato WhatsApp',url:'https://wa.me/55'+normalizedPhone}]);
+            if(require('../lib/telegram-approval').approvalEnabled())keyboard.push([{text:'✅ Aceitar pedido',callback_data:'accept:'+requestId},{text:'❌ Negar pedido',callback_data:'reject:'+requestId}]);
+            if(normalizedPhone)keyboard.push([{text:'💬 Contato WhatsApp',url:'https://wa.me/55'+normalizedPhone}]);
             const loc=deliveryDetails.location;
-            if(loc)keyboard.push([{text:'Ver rota de entrega',url:'https://www.google.com/maps?q='+loc.latitude+','+loc.longitude}]);
-            const response=await fetch('https://api.telegram.org/bot'+config.token+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:config.chat,text:digital.orderText({id,name,phone:normalizedPhone,items:validated,fulfillment:deliveryDetails,note,deliveryFeeCents}),reply_markup:{inline_keyboard:keyboard}}),signal:AbortSignal.timeout(12000)});
+            if(loc)keyboard.push([{text:'📍 Ver rota de entrega',url:'https://www.google.com/maps?q='+loc.latitude+','+loc.longitude}]);
+            const text=digital.orderText({id,name,phone:normalizedPhone,items:validated,fulfillment:deliveryDetails,note,deliveryFeeCents,canDecide:true});
+            if(text.includes('Pedido extenso. Consulte'))keyboard.splice(0,keyboard.length,...keyboard.filter(row=>!row.some(b=>b.callback_data)));
+            const response=await fetch('https://api.telegram.org/bot'+config.token+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:config.chat,text,reply_markup:{inline_keyboard:keyboard},link_preview_options:{is_disabled:true}}),signal:AbortSignal.timeout(12000)});
             const sent=await response.json();
             if(!response.ok||sent.ok!==true)throw Error('telegram');
             await backoffice.patchOrder(requestId,{telegram_state:'eq.pending'},{telegram_state:'sent'});
@@ -133,27 +132,6 @@ module.exports = async function handler(req, res) {
         '?text=' + encodeURIComponent('Olá, ' + clean(name, 60) + '! Aqui é o Disk Panquecão. ' +
             'Vimos seu pré-pedido #' + id + ' no nosso cardápio. ' +
             'Você chegou a enviar a mensagem com o pedido no WhatsApp? Podemos confirmar os detalhes por aqui?');
-    // O fluxo ativo usa /api/whatsapp-intent; o PDF 58 mm já existia
-    // no checkout legado. Reaproveitamos o gerador com preços validados
-    // NO SERVIDOR e frete SEMPRE a confirmar (nunca inventar taxa).
-    // Gerar antes de alertar a loja evita uma mensagem sem cupom caso
-    // haja falha de renderização.
-    const subtotal = validated.reduce((total, line) => total + line.cents * line.quantity, 0);
-    let receipt;
-    try {
-        receipt = await orderPdf({
-            id, name: clean(name, 80), phone: '+55' + normalizedPhone,
-            items: validated, subtotal, money, note: clean(note, 400),
-            fulfillment: { ...deliveryDetails, feeCents: deliveryFeeCents },
-            payment: { method: 'pending', label: 'A confirmar', changeForCents: null },
-            testMode: preview, awaitingWhatsApp: true
-        });
-    } catch {
-        console.warn(JSON.stringify({event:'whatsapp_intent',id,status:'pdf_error',preview}));
-        return res.status(503).json({
-            error:'Não foi possível registrar seu pré-pedido. Tente novamente ou fale com a loja.'
-        });
-    }
     // Backoffice: persistir e reivindicar referência ANTES de emitir o alerta.
     // Em produção, se habilitado, banco indisponível => fail-closed, sem
     // notificações soltas e sem dois pedidos com o mesmo requestId.
@@ -182,26 +160,23 @@ module.exports = async function handler(req, res) {
     }
     let started = false;
     try {
-        // Um único envio, com aviso, PDF e botão. Dados do pedido ficam no PDF.
-        const form = new FormData();
-        form.set('chat_id', config.chat);
-        form.set('caption', (preview ? '🧪 TESTE — NÃO PREPARAR!\n' : '') +
-            '🔔 NOVO PEDIDO\nAguardando confirmação pelo WhatsApp.');
+        const canDecide = persisted && require('../lib/telegram-approval').approvalEnabled();
         const keyboard = [[{ text: '💬 Confirmar pedido com cliente', url: whatsAppLink }]];
-        if (persisted && require('../lib/telegram-approval').approvalEnabled()) {
-            keyboard.push([{ text: '✅ Aprovar pedido — liberar produção', callback_data: 'accept:' + requestId }]);
+        const text = digital.orderText({id,name,phone:normalizedPhone,items:validated,fulfillment:deliveryDetails,note,deliveryFeeCents,preview,legacy:true,canDecide:persisted});
+        if (!text) return res.status(400).json({error:'Pedido extenso demais para envio digital. Divida o pedido ou fale com a loja.'});
+        if (canDecide && !text.includes('Pedido extenso. Consulte')) {
+            keyboard.unshift([{text:'✅ Aceitar pedido',callback_data:'accept:'+requestId},{text:'❌ Negar pedido',callback_data:'reject:'+requestId}]);
         }
-        form.set('reply_markup', JSON.stringify({ inline_keyboard: keyboard }));
-        form.set('document', new Blob([receipt], { type: 'application/pdf' }),
-            (preview ? 'TESTE-NAO-PREPARAR-' : 'PRE-PEDIDO-') + id + '-cupom-termico.pdf');
+        const loc=deliveryDetails.location;
+        if(loc)keyboard.push([{text:'📍 Ver rota de entrega',url:'https://www.google.com/maps?q='+loc.latitude+','+loc.longitude}]);
         started = true;
-        const sentReceipt = await fetch('https://api.telegram.org/bot' + config.token + '/sendDocument', {
-            method: 'POST',
-            body: form,
+        const sentReceipt = await fetch('https://api.telegram.org/bot' + config.token + '/sendMessage', {
+            method: 'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({chat_id:config.chat,text,reply_markup:{inline_keyboard:keyboard},link_preview_options:{is_disabled:true}}),
             signal: AbortSignal.timeout(12000)
         });
         const receiptResult = await sentReceipt.json();
-        if (!sentReceipt.ok || receiptResult.ok !== true) throw new Error('Falha no cupom Telegram');
+        if (!sentReceipt.ok || receiptResult.ok !== true) throw new Error('Falha no Telegram');
         if(persisted){
             try {
                 await backoffice.patchOrder(requestId,{telegram_state:'eq.pending'},{telegram_state:'sent'});
@@ -210,7 +185,7 @@ module.exports = async function handler(req, res) {
                     error:'A loja pode ter recebido o pré-pedido, mas o registro no painel requer conferência. Não reenvie.'});
             }
         }
-        console.info(JSON.stringify({ event: 'whatsapp_intent', id, status: 'registered', receipt: true, preview }));
+        console.info(JSON.stringify({ event: 'whatsapp_intent', id, status: 'registered', notification: 'text', preview }));
         return res.status(201).json({ id, status: 'registered', test: preview, tracking: persisted && deliveryDetails.type==='delivery',deliveryFeeCents });
     } catch {
         if(persisted){
