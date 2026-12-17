@@ -96,6 +96,20 @@ const run=async({kind,user=123,chat=-100123,secret='a'.repeat(40),data='accept:'
  const command=async(text,chat=-100123)=>handler({method:'POST',headers:{'x-telegram-bot-api-secret-token':'a'.repeat(40)},body:{message:{text,chat:{id:chat,type:'group'},from:{id:999,is_bot:false}}}},{setHeader(){},status(){return this},json(){}});
  await command('/caixa hoje',-999);await command('/caixa hoje');await command('/frete ABCDEF12 10,50');
  assert.equal(reports,1);assert.equal(fees,1);
+ let qaStatus='awaiting_acceptance',reads=0;
+ db.run=async(sql,args)=>{
+  assert.match(sql,/dp.telegram_qa_orders/);assert.match(sql,/24 hours/);
+  assert.deepEqual(args.slice(0,2),[id,10]);reads++;
+  if(sql.startsWith('UPDATE')){
+   assert.match(sql,/updated_by=NULL/);assert.match(sql,/telegram:/);
+   assert.equal(args[3],'telegram:999');assert.equal(args[4],qaStatus);qaStatus=args[2];
+  }
+  return [{status:qaStatus}];
+ };
+ await member('qa:accept',{chat:-100999});await member('qa:accept',{kind:'private'});assert.equal(reads,0);
+ for(const action of ['accept','ready','dispatch','deliver'])await member('qa:'+action);
+ assert.equal(qaStatus,'delivered');
+ qaStatus='awaiting_acceptance';await member('qa:reject');assert.equal(qaStatus,'cancelled');
  const routed=require('../api/telegram-approval');
  const route=async(method,query,headers={})=>{const res={code:0,setHeader(){},status(n){this.code=n;return this},json(v){this.body=v;return this}};await routed({method,query,headers,body:{}},res);return res;};
  assert.equal((await route('GET',{setup:'1'})).code,401);
