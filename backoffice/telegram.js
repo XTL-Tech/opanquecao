@@ -20,3 +20,10 @@ $('cleanup').onclick=async()=>{
  catch{status.textContent='Não foi possível confirmar a remoção das mensagens.';}
  finally{button.disabled=false;}
 };
+
+$('cleanbot').onclick=async()=>{
+ const button=$('cleanbot');button.disabled=true;
+ try{const r=await request({action:'clean_bot',confirmed:true});status.textContent='Mensagens removidas: '+r.removed+'. Sem confirmação: '+r.failed+'.';}
+ catch{status.textContent='Não foi possível confirmar a limpeza.';}
+ finally{button.disabled=false;}
+};
