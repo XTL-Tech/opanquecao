@@ -1465,7 +1465,55 @@ if(location.hostname==='opanquecao.vercel.app'){
         }
         const search=document.getElementById("premiumSearch"), results=document.getElementById("premiumResults");
         const fold=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-        search.addEventListener("input",()=>{const q=fold(search.value).trim();results.replaceChildren();results.hidden=q.length<2;if(results.hidden)return;let n=0;for(const category of data.categorias){for(const item of category.itens){if(n>=15||!fold(item.nome+" "+(item.ingredientes||"")).includes(q))continue;const b=document.createElement("button");b.type="button";b.textContent=item.nome+" · "+category.titulo;b.onclick=()=>{history.pushState(null,"","#"+category.id);showRoute(true);const card=[...document.getElementById(category.id).querySelectorAll(".menu-item")].find(x=>x.dataset.product===item.nome);card?.querySelector(".product-details")?.click();};results.append(b);n++;}}if(!n)results.textContent="Nenhum prato encontrado."});
+        search.setAttribute("aria-controls",results.id);
+        const products=data.categorias.flatMap(category=>category.itens.map(item=>({
+            category,item,name:fold(item.nome),terms:fold([item.nome,item.ingredientes,category.titulo].join(" "))
+        })));
+        function findDishes(){
+            const q=fold(search.value).trim();
+            results.replaceChildren();
+            results.hidden=!q;
+            if(!q)return;
+            const words=q.split(/\s+/);
+            const matches=products.filter(p=>words.every(w=>p.terms.includes(w)))
+                .sort((a,b)=>Number(b.name.startsWith(q))-Number(a.name.startsWith(q)));
+            const count=document.createElement("p");
+            count.textContent=matches.length===0?"Nada encontrado. Tente um ingrediente, como frango.":matches.length===1?"1 opção encontrada":matches.length+" opções encontradas";
+            results.append(count);
+            const clear=document.createElement("button");
+            clear.type="button";clear.textContent="Limpar busca";
+            clear.onclick=()=>{search.value="";findDishes();search.focus();};
+            results.append(clear);
+            let offset=0;
+            function more(){
+                for(const {item,category} of matches.slice(offset,offset+8)){
+                    const b=document.createElement("button");
+                    b.type="button";b.textContent=item.nome+" · "+category.titulo;
+                    b.onclick=()=>{
+                        history.pushState(null,"","#"+category.id);
+                        showRoute(true);
+                        const card=[...document.getElementById(category.id).querySelectorAll(".menu-item")].find(x=>x.dataset.product===item.nome);
+                        card?.querySelector(".product-details")?.click();
+                    };
+                    results.append(b);
+                }
+                offset+=8;
+                if(offset<matches.length){
+                    const next=document.createElement("button");
+                    next.type="button";next.textContent="Ver mais opções";
+                    next.onclick=()=>{const last=next.previousElementSibling;next.remove();more();last.nextElementSibling.focus();};
+                    results.append(next);
+                }
+            }
+            more();
+        }
+        search.addEventListener("input",findDishes);
+        search.addEventListener("keydown",e=>{
+            if(e.key==="Escape"){search.value="";findDishes();}
+            if(e.key==="ArrowDown"&&results.querySelectorAll("button").length>1){
+                e.preventDefault();results.querySelectorAll("button")[1].focus();
+            }
+        });
         let lastCategory;
         const shareButton = document.getElementById('shareCategory');
         shareButton.addEventListener('click', async () => {
