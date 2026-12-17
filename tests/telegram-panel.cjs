@@ -11,6 +11,7 @@ db.staff=async id=>({active:true,role:'manager',email:id==='service:telegram-gro
 let calls=[],writes=0,pending,seq=1;
 global.fetch=async(url,opts)=>{calls.push({url,body:JSON.parse(opts.body)});return {ok:true,json:async()=>({ok:true,result:true})}};
 db.run=async(sql,p)=>{
+ if(sql.includes('telegram_guide'))return [];
  if(sql.includes('telegram_qa_removals'))return [];
  if(sql.startsWith('INSERT INTO dp.telegram_panel_actions')){pending=p;return [{id:p[0]}];}
  if(sql.includes('RETURNING operation')){
@@ -44,7 +45,7 @@ const invoke=async(text,{chat=-100999,user=33,cb,secret='z'.repeat(40),botUser=f
  assert.equal((await invoke('/painel',{secret:'x'})),403);
  await invoke('/painel',{chat:-1});await invoke('/painel',{botUser:true});assert.equal(calls.length,0);
  await invoke('/painel');assert.ok(calls.at(-1).body.reply_markup.inline_keyboard.length>=4);
- await invoke('menu',{cb:'bo:op:customer_save'});assert.match(calls.at(-1).body.reply_markup.inline_keyboard[0][0].copy_text.text,/Nome =/);
+ await invoke('menu',{cb:'bo:op:customer_save'});assert.match(calls.at(-1).body.text,/Qual é o nome/);
  await invoke('menu',{cb:'bo:pedidos'});assert.match(calls.at(-1).body.text,/Pedidos/);
  await invoke('/painel customers {"term":"teste"}');assert.match(calls.at(-1).body.text,/Cliente fictício/);assert.doesNotMatch(calls.at(-1).body.text,/hidden/);
  assert.ok(!panel.available('login')&&!panel.available('session')&&!panel.available('operational_status'));
