@@ -13,3 +13,10 @@ test.onclick=async()=>{test.disabled=true;try{const r=await request({action:'tes
 refresh.onclick=()=>void load();
 revoke.onclick=async()=>{if(!confirm('Desvincular sua conta do Telegram?'))return;try{await request({action:'revoke',confirmed:true});pair.hidden=true;pair.removeAttribute('href');await load();}catch(e){status.textContent=e.message;}};
 void load();
+
+$('cleanup').onclick=async()=>{
+ const button=$('cleanup');button.disabled=true;
+ try{const r=await request({action:'clean_qa',confirmed:true});status.textContent='Mensagens de teste removidas agora: '+r.removed;}
+ catch{status.textContent='Não foi possível confirmar a remoção das mensagens.';}
+ finally{button.disabled=false;}
+};
