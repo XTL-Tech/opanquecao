@@ -27,6 +27,14 @@ function payload(req){
    c.fail('Dados inválidos ou muito extensos.');
  return body;
 }
+// Compare the confirmed order with the current row and keep the comparison
+// in the UPDATE so another operator cannot change the fee during confirmation.
+function confirmedOrder(body,order){
+ if(!Object.hasOwn(body,'expectedStatus'))return {};
+ if(order.status!==body.expectedStatus||order.delivery_fee_cents!==body.expectedFee)
+  throw new db.StoreError('O pedido mudou. Abra a fila e confira antes de confirmar.',409);
+ return {delivery_fee_cents:order.delivery_fee_cents===null?'is.null':'eq.'+order.delivery_fee_cents};
+}
 async function action(req,actor,body){
  const a=body.action;
  if(a==='customer_save'){
@@ -75,6 +83,7 @@ async function action(req,actor,body){
   if(body.next==='delivered')change.delivered_at=new Date().toISOString();
   return {order:await db.patchOrder(id,{
    status:'eq.'+order.status,
+   ...confirmedOrder(body,order),
    ...(body.next==='cancelled'?{payment_status:'eq.pending'}:{})
   },change)};
  }
@@ -83,6 +92,7 @@ async function action(req,actor,body){
   if(!order)throw new db.StoreError('Pedido não encontrado.',404);
   if(order.fulfillment?.type!=='delivery'||!['pending_customer','awaiting_acceptance'].includes(order.status)||order.payment_status!=='pending')
    c.fail('Taxa só pode ser definida antes do aceite da entrega.');
+  confirmedOrder(body,order);
   const fee=c.cents(body.feeCents,10000);
   return {order:await db.patchOrder(id,{
     status:'eq.'+order.status,payment_status:'eq.pending',
@@ -98,7 +108,7 @@ async function action(req,actor,body){
   if(!c.METHODS.includes(body.method))c.fail('Selecione a forma de pagamento recebida.');
   if(c.orderTotal(order)===null)c.fail('Defina a taxa de entrega antes de registrar o pagamento.');
   if(body.received!==true)c.fail('Confirme que o pagamento foi realmente recebido.');
-  return {order:await db.patchOrder(id,{status:'eq.'+order.status,payment_status:'eq.pending'},
+  return {order:await db.patchOrder(id,{status:'eq.'+order.status,payment_status:'eq.pending',...confirmedOrder(body,order)},
     {payment_status:'paid',payment_method:body.method,paid_at:new Date().toISOString(),updated_by:actor.id})};
  }
  if(a==='cash_close'){
@@ -225,3 +235,4 @@ async function dispatch(req,res,actor,method,act){
   return respond(res,200,{ok:true,...result});
 }
 module.exports.dispatch=dispatch;
+
