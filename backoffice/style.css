@@ -50,3 +50,9 @@ input,textarea,select{width:100%;background:white;color:var(--ink);border:1px so
 
 /* Keep mobile filter controls within the viewport; wide data scrolls inside its table only. */
 @media(max-width:720px){#appShell,.sidebar,.workspace,.workspace section,.toolbar,.form-card,.table-wrap{min-width:0;max-width:100%;box-sizing:border-box}.toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.toolbar input{grid-column:1/-1;min-width:0;width:100%}.toolbar select,.toolbar button{min-width:0;max-width:100%;width:100%;white-space:normal}.header-actions>*{min-width:0;max-width:100%}.form-card{overflow-wrap:anywhere}.nav{max-width:100%}#notice{max-width:calc(100% - 24px);right:12px;overflow-wrap:anywhere}}
+
+#mobileSection{display:none}
+@media(max-width:720px){
+ #navigation #mobileSection{display:block;width:100%;min-height:48px;background:white;color:#471728;font-size:16px;border-radius:8px;padding:10px}
+ #navigation #mobileSection:not([hidden])~button[data-tab]{display:none}
+}
