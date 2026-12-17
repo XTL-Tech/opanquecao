@@ -12,7 +12,7 @@ Object.assign(process.env,{
  BACKOFFICE_ENABLED:'true',BACKOFFICE_PROVIDER:'neon',
  NEON_AUTH_BASE_URL:'https://ep-test.neonauth.test/neondb/auth'
 });
-const identity={id:'user-backoffice-otp-manager-1',name:'Gestor',email:'gestor@exemplo.invalid'};
+const identity={id:'user-backoffice-otp-manager-1',name:'Gestor',email:'opedrososamuel@gmail.com'};
 db.staff=async id=>id===identity.id?{user_id:id,email:identity.email,role:'manager',active:true}:null;
 let claimCount=0,providerCalls=[],authorized=true,otpCorrect=true,releaseCount=0;
 db.releaseStaffOtp=async()=>{releaseCount++;};
