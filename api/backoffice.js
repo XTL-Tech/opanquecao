@@ -150,6 +150,16 @@ module.exports=async function handler(req,res){
   if(method==='POST'&&act==='login_otp')
    return respond(res,200,{actor:await auth.loginOtp(req,res,payload(req))});
   const actor=await auth.actor(req);
+  return await dispatch(req,res,actor,method,act);
+ }catch(err){
+  const code=err?.isValidation?400:(Number.isInteger(err.status)?err.status:503);
+  if(code===503)console.warn(JSON.stringify({event:'backoffice_unavailable',route:req.method||'GET'}));
+  return respond(res,code,{error:code===503?
+   'Operação indisponível. Nenhuma alteração foi confirmada.':err.message});
+ }
+};
+
+async function dispatch(req,res,actor,method,act){
   if(lite.enabled()){
    if(!lite.allowedRole(actor.role)||!lite.allowedAction(method,act))throw new auth.AuthError('Acesso restrito à administração.',403);
    if(method==='GET'&&act==='delivery_map')return respond(res,200,{points:await lite.deliveryMap()});
@@ -213,10 +223,5 @@ module.exports=async function handler(req,res){
   if(act==='after_sale_status')return respond(res,200,{ok:true,...await afterSales.change(actor,payload(req))});
   const result=await action(req,actor,payload(req));
   return respond(res,200,{ok:true,...result});
- }catch(err){
-  const code=err?.isValidation?400:(Number.isInteger(err.status)?err.status:503);
-  if(code===503)console.warn(JSON.stringify({event:'backoffice_unavailable',route:req.method||'GET'}));
-  return respond(res,code,{error:code===503?
-   'Operação indisponível. Nenhuma alteração foi confirmada.':err.message});
- }
-};
+}
+module.exports.dispatch=dispatch;
