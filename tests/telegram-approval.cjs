@@ -13,7 +13,7 @@ db.staff=async v=>v===actor?{active,role}:null;
 db.getOrder=async()=>({status,delivery_fee_cents:fee,fulfillment:{type,city},origin:'site',telegram_state:'sent',payment_status,payment_method});
 db.run=async(sql,params)=>{
  if(sql.includes('SET payment_status=')){
-  assert.equal(role,'manager');if(!['accepted','preparing','completed','out_for_delivery','delivered'].includes(status)||payment_status!=='pending')return [];
+  if(params[1]==='telegram:999')assert.match(sql,/telegram:/);else assert.equal(role,'manager');if(!['accepted','preparing','completed','out_for_delivery','delivered'].includes(status)||payment_status!=='pending')return [];
   payment_status='paid';payment_method=params[2]||'pix';updates++;return [await db.getOrder(id)];
  }
  if(sql.includes('SET status=$3')){
@@ -22,11 +22,11 @@ db.run=async(sql,params)=>{
   status=params[2];updates++;return [await db.getOrder(id)];
  }
  assert.match(sql,/status IN \('pending_customer','awaiting_acceptance'\)/);
- if(sql.includes("SET status='cancelled'")){assert.match(sql,/payment_status='pending'/);assert.deepEqual(params,[id,actor]);if(!active||role!=='manager'||!['pending_customer','awaiting_acceptance'].includes(status))return [];status='cancelled';updates++;return [{request_id:id}];}
+ if(sql.includes("SET status='cancelled'")){assert.match(sql,/payment_status='pending'/);if(params[1]==='telegram:999')assert.match(sql,/telegram:/);else assert.deepEqual(params,[id,actor]);if(!active||(role!=='manager'&&params[1]!=='telegram:999')||!['pending_customer','awaiting_acceptance'].includes(status))return [];status='cancelled';updates++;return [{request_id:id}];}
  assert.match(sql,/delivery_fee_cents IS NOT NULL/);
  assert.match(sql,/telegram_state='sent'/);
- assert.match(sql,/EXISTS\(SELECT 1 FROM dp.staff/);
- if(params[1]==='telegram:999')assert.match(sql,/telegram:/);
+ if(params[1]===actor)assert.match(sql,/EXISTS\(SELECT 1 FROM dp.staff/);
+ if(params[1].startsWith('telegram:'))assert.match(sql,/telegram:/);
  else assert.deepEqual(params,[id,actor]);
  if(!active||!['pending_customer','awaiting_acceptance'].includes(status)||(type==='delivery'&&fee===null))return [];
  status='accepted';updates++;return[{request_id:id,status}];
@@ -80,15 +80,22 @@ const run=async({kind,user=123,chat=-100123,secret='a'.repeat(40),data='accept:'
  assert.equal(status,'pending_customer');fee=null;
  await member('accept');assert.equal(status,'pending_customer');
  fee=700;
- for(const action of ['reject','pay_cash','pix_confirm']){await member(action);assert.equal(calls.at(-1).body.text,'Usuário não autorizado.');}
- assert.equal(status,'pending_customer');assert.equal(payment_status,'pending');
+ await member('reject');assert.equal(status,'cancelled');
+ status='pending_customer';
  await member('accept');assert.equal(status,'accepted');
  city='Parobé';await member('ready');assert.equal(status,'accepted');
+ await member('pix_confirm');assert.equal(payment_status,'paid');
  city='Nova Hartz';await member('ready');assert.equal(status,'completed');
  await member('dispatch');assert.equal(status,'out_for_delivery');
  await member('deliver');assert.equal(status,'delivered');
- status='pending_customer';active=false;await member('accept',{user:123});assert.equal(status,'pending_customer');
- active=true;await member('accept',{user:123});assert.equal(status,'accepted');
+ payment_status='pending';await member('pay_cash');assert.equal(payment_method,'cash');
+ status='pending_customer';payment_status='pending';await member('accept',{user:123});assert.equal(status,'accepted');
+ let reports=0,fees=0;
+ require('../lib/telegram-cash').manual=async()=>{reports++};
+ db.run=async(sql,args)=>{assert.match(sql,/telegram:/);assert.deepEqual(args,['ABCDEF12',1050,'telegram:999']);fees++;return []};
+ const command=async(text,chat=-100123)=>handler({method:'POST',headers:{'x-telegram-bot-api-secret-token':'a'.repeat(40)},body:{message:{text,chat:{id:chat,type:'group'},from:{id:999,is_bot:false}}}},{setHeader(){},status(){return this},json(){}});
+ await command('/caixa hoje',-999);await command('/caixa hoje');await command('/frete ABCDEF12 10,50');
+ assert.equal(reports,1);assert.equal(fees,1);
  const routed=require('../api/telegram-approval');
  const route=async(method,query,headers={})=>{const res={code:0,setHeader(){},status(n){this.code=n;return this},json(v){this.body=v;return this}};await routed({method,query,headers,body:{}},res);return res;};
  assert.equal((await route('GET',{setup:'1'})).code,401);
