@@ -44,7 +44,14 @@ const invoke=async(text,{chat=-100999,user=33,cb,secret='z'.repeat(40),botUser=f
  await assert.rejects(auth.login(null,null,{email:'other@test.invalid',password:'12345678'}),e=>e.status===403);
  assert.equal((await invoke('/painel',{secret:'x'})),403);
  await invoke('/painel',{chat:-1});await invoke('/painel',{botUser:true});assert.equal(calls.length,0);
- await invoke('/painel');assert.ok(calls.at(-1).body.reply_markup.inline_keyboard.length>=4);
+ await invoke('/painel');assert.equal(calls.at(-1).body.reply_markup.inline_keyboard.length,5);
+ const routes=()=>calls.at(-1).body.reply_markup.inline_keyboard.flat().map(b=>b.callback_data);
+ assert.ok(routes().includes('bo:mais'));
+ await invoke('menu',{cb:'bo:mais'});
+ for(const key of ['menu','clientes','pedidos','custos','compras','caixa','home'])assert.ok(routes().includes('bo:'+key));
+ const {convert}=require('../lib/telegram-guide');
+ assert.deepEqual(convert('weeklySchedule','Seg 18:00-23:00\nSab fechado',{weeklySchedule:{2:[]}}),{1:[{start:'18:00',end:'23:00'}],2:[],6:[]});
+ assert.throws(()=>convert('weeklySchedule','XYZ fechado',{}));
  await invoke('menu',{cb:'bo:op:customer_save'});assert.match(calls.at(-1).body.text,/Qual é o nome/);
  await invoke('menu',{cb:'bo:pedidos'});assert.match(calls.at(-1).body.text,/Pedidos/);
  await invoke('/painel customers {"term":"teste"}');assert.match(calls.at(-1).body.text,/Cliente fictício/);assert.doesNotMatch(calls.at(-1).body.text,/hidden/);
