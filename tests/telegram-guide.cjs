@@ -5,8 +5,8 @@ const panel=require('../lib/telegram-panel');
 const {convert,format}=require('../lib/telegram-guide');
 Object.assign(process.env,{DIGITAL_ORDERS_ENABLED:'true',PANQUECOINS_PRESENTIAL_ENABLED:'true'});
 let draft,body,updates=0,deleted=[],mid=10,uid=22;
-const config={chat:'-1001',token:'42:mock'};
-db.staff=async()=>({email:'telegram-group@service.invalid',role:'manager',active:true});
+const config={chat:'-1001',token:'42:mock',actor:{id:'staff',role:'manager'}};
+db.staff=async()=>({role:'manager',active:true});
 db.upsertCustomer=async data=>{assert.equal(data.name,'Ana Teste');updates++;return data};
 db.run=async(sql,p)=>{
  if(sql.startsWith('INSERT INTO dp.telegram_guide'))draft=p;

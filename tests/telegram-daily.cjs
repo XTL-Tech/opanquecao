@@ -17,6 +17,8 @@ let role='manager',active=true;
 db.staff=async()=>({active,role});
 db.configured=()=>true;
 db.run=async(sql,p)=>{
+ if(sql.startsWith('INSERT INTO dp.telegram_updates'))return [{}];
+ if(sql.startsWith('DELETE FROM dp.telegram_updates'))return [];
  if(sql.includes('AS open_count'))return [{open_count:3,delayed:1}];
  if(sql.startsWith('SELECT task'))return [];
  if(sql.startsWith('INSERT INTO dp.telegram_daily')){tasks.add(p.join());return [];}
@@ -28,10 +30,12 @@ db.run=async(sql,p)=>{
 };
 global.fetch=async(url,opt)=>{calls.push(JSON.parse(opt.body));return {ok:true,json:async()=>({ok:true})}};
 const res={setHeader(){},status(s){this.code=s;return this},json(){return this.code}};
+let sequence=0;
 async function request(area,data,opts={}){
  const c=daily.config(area),from={id:opts.uid||11,is_bot:false};
  const msg={message_id:1,chat:{id:Number(c.chat),type:'supergroup'},from};
  const body=data?{callback_query:{id:'q',from,data,message:{...msg,from:{id:Number(c.bot),is_bot:true}}}}:{message:{...msg,text:'/rotina'}};
+ body.update_id=opts.updateId??++sequence;
  return api({method:'POST',query:{bot:opts.bot||c.route},headers:{'x-telegram-bot-api-secret-token':opts.secret||c.secret},body},res);
 }
 const last=()=>calls.filter(x=>x.chat_id).at(-1);

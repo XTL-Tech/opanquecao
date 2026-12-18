@@ -14,6 +14,10 @@ const calls=[];
 db.configured=()=>true;
 db.staff=async()=>{reads++;return {active,role}};
 db.run=async(sql,args)=>{
+ if(sql.startsWith('INSERT INTO dp.telegram_updates'))return [{}];
+ if(sql.startsWith("SELECT fulfillment->>'street'")){
+  assert.deepEqual(args,[id,'staff']);assert.match(sql,/courier_id=\$2/);return [{street:'Rua de teste',number:'12'}];
+ }
  if(sql.startsWith('SELECT')){
   assert.doesNotMatch(sql,/customer_phone|JOIN dp.customers|street/);
   return [{request_id:id,ref_code:'ABC12345',items:[{product:'Frango',quantity:qty,note:'Sem sal'}],status,
@@ -34,11 +38,13 @@ global.fetch=async(url,opt)=>{
  calls.push(body);
  return {ok:true,json:async()=>({ok:true})};
 };
+let sequence=0;
 async function request(n,data,opts={}){
  const from={id:opts.uid||11,is_bot:!!opts.bot};
  const msg={message_id:3,chat:{id:opts.chat||-1000-n,type:opts.type||'supergroup'},from};
  const body=data?{callback_query:{id:'test',from,data,message:{...msg,from:{id:opts.author||1,is_bot:true}}}}:{message:{...msg,text:opts.text||'/fila'}};
  const res={setHeader(){},status(v){this.code=v;return this},json(){return this.code}};
+ body.update_id=opts.updateId??++sequence;
  return route({method:opts.method||'POST',query:{},headers:{'x-telegram-bot-api-secret-token':opts.secret||'1'.repeat(40)},body},res);
 }
 function button(){
@@ -81,7 +87,13 @@ async function show(n){
  await request(1,await show(1));assert.equal(status,'completed');
  role='courier';
  await request(2,await show(2));assert.equal(status,'out_for_delivery');
- await request(2,await show(2));assert.equal(status,'delivered');
+ const deliver=await show(2);
+ const address=calls.at(-1).reply_markup.inline_keyboard[1][0].callback_data;
+ await request(2,address,{uid:12});assert.doesNotMatch(calls.at(-1).text,/Rua de teste/);
+ await request(2,address);assert.match(calls.at(-1).text,/Rua de teste/);
+ assert.equal(calls.at(-1).show_alert,true);assert.equal(calls.at(-1).chat_id,undefined);
+ await request(2,deliver);assert.equal(status,'delivered');
+ await request(2,address);assert.doesNotMatch(calls.at(-1).text,/Rua de teste/);
  assert.equal(writes,4);
  console.log('PASS grupos, ambiente, permissões, resumo, Pix, concorrência, cozinha e entregas');
 })().catch(e=>{console.error(e);process.exitCode=1});
