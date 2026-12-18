@@ -14,15 +14,15 @@ CREATE TABLE IF NOT EXISTS dp.telegram_reminders (
  state text NOT NULL DEFAULT 'claimed', PRIMARY KEY(business_day,area,slot)
 );
 CREATE TABLE IF NOT EXISTS dp.daily_stock_base (
- ingredient_id text PRIMARY KEY, since_day date NOT NULL, opening numeric NOT NULL,
+ ingredient_id uuid PRIMARY KEY REFERENCES dp.ingredients(id), since_day date NOT NULL, opening numeric NOT NULL,
  minimum numeric NOT NULL CHECK(minimum>=0),expires_on date
 );
 CREATE TABLE IF NOT EXISTS dp.daily_recipe (
- product text NOT NULL,variant text NOT NULL,ingredient_id text REFERENCES dp.daily_stock_base,
+ product text NOT NULL,variant text NOT NULL,ingredient_id uuid REFERENCES dp.daily_stock_base,
  quantity_base numeric NOT NULL CHECK(quantity_base>0),PRIMARY KEY(product,variant,ingredient_id)
 );
 CREATE TABLE IF NOT EXISTS dp.daily_stock_adjustment (
- id uuid PRIMARY KEY,ingredient_id text NOT NULL REFERENCES dp.daily_stock_base,
+ id uuid PRIMARY KEY,ingredient_id uuid NOT NULL REFERENCES dp.daily_stock_base,
  occurred_on date NOT NULL,delta numeric NOT NULL,reason text NOT NULL,actor text NOT NULL
 );
 CREATE OR REPLACE VIEW dp.daily_stock_balance AS
@@ -41,7 +41,13 @@ CREATE OR REPLACE VIEW dp.daily_stock_balance AS
   WHERE r.ingredient_id=b.ingredient_id AND o.status IN ('preparing','completed','out_for_delivery','delivered')
   AND o.created_at >= (b.since_day::timestamp AT TIME ZONE 'America/Sao_Paulo')
  ),0) AS balance
- FROM dp.daily_stock_base b JOIN dp.ingredients i ON i.id::text=b.ingredient_id;
+ FROM dp.daily_stock_base b JOIN dp.ingredients i ON i.id=b.ingredient_id;
 REVOKE ALL ON dp.telegram_attendance,dp.telegram_reminders,dp.daily_stock_base,dp.daily_recipe,
  dp.daily_stock_adjustment,dp.daily_stock_balance FROM PUBLIC;
+ALTER TABLE dp.telegram_daily ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dp.telegram_attendance ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dp.telegram_reminders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dp.daily_stock_base ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dp.daily_recipe ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dp.daily_stock_adjustment ENABLE ROW LEVEL SECURITY;
 COMMIT;

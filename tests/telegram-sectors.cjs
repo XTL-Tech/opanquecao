@@ -4,14 +4,11 @@ const db=require('../lib/backoffice-neon');
 const route=require('../api/telegram-approval');
 const id='11111111-1111-4111-8111-111111111111';
 const env=process.env;
-Object.assign(env,{VERCEL_ENV:'preview',TELEGRAM_SECTORS_ENV:'preview',TELEGRAM_CHAT_ID:'-999'});
-for(const [sector,n] of [['COZINHA',1],['ENTREGAS',2]]){
- const p='TELEGRAM_'+sector+'_';
- env[p+'CHAT_ID']='-100'+n;
- env[p+'BOT_TOKEN']=n+':'+'x'.repeat(32);
- env[p+'WEBHOOK_SECRET']=String(n).repeat(40);
- env[p+'USERS']=JSON.stringify({11:'staff',12:'other'});
-}
+const users={11:'staff',12:'other'};
+Object.assign(env,{VERCEL_ENV:'preview',TELEGRAM_DAILY_ENV:'preview',TELEGRAM_CHAT_ID:'-999',
+ TELEGRAM_BOT_TOKEN:'1:'+'x'.repeat(32),TELEGRAM_APPROVAL_WEBHOOK_SECRET:'1'.repeat(40),
+ TELEGRAM_PRODUCAO_CHAT_ID:'-1001',TELEGRAM_LOGISTICA_CHAT_ID:'-1002',
+ TELEGRAM_DAILY_USERS:JSON.stringify({producao:users,logistica:users})});
 let reads=0,writes=0,role='kitchen',status='accepted',paid=false,active=true,qty=1;
 const calls=[];
 db.configured=()=>true;
@@ -40,9 +37,9 @@ global.fetch=async(url,opt)=>{
 async function request(n,data,opts={}){
  const from={id:opts.uid||11,is_bot:!!opts.bot};
  const msg={message_id:3,chat:{id:opts.chat||-1000-n,type:opts.type||'supergroup'},from};
- const body=data?{callback_query:{id:'test',from,data,message:{...msg,from:{id:opts.author||n,is_bot:true}}}}:{message:{...msg,text:opts.text||'/fila'}};
+ const body=data?{callback_query:{id:'test',from,data,message:{...msg,from:{id:opts.author||1,is_bot:true}}}}:{message:{...msg,text:opts.text||'/fila'}};
  const res={setHeader(){},status(v){this.code=v;return this},json(){return this.code}};
- return route({method:opts.method||'POST',query:{sector:n===1?'cozinha':'entregas'},headers:{'x-telegram-bot-api-secret-token':opts.secret||String(n).repeat(40)},body},res);
+ return route({method:opts.method||'POST',query:{},headers:{'x-telegram-bot-api-secret-token':opts.secret||'1'.repeat(40)},body},res);
 }
 function button(){
  const last=calls.at(-1);
@@ -57,11 +54,11 @@ async function show(n){
  return button();
 }
 (async()=>{
- assert.equal(await request(1,null,{method:'GET'}),405);
+ assert.equal(await request(1,null,{method:'PUT'}),400);
  assert.equal(await request(1,null,{secret:'2'.repeat(40)}),403);
- env.TELEGRAM_SECTORS_ENV='production';assert.equal(await request(1),503);env.TELEGRAM_SECTORS_ENV='preview';
- env.TELEGRAM_COZINHA_CHAT_ID='-1002';assert.equal(await request(1),503);env.TELEGRAM_COZINHA_CHAT_ID='-1001';
- for(const opts of [{uid:20},{chat:-1002},{type:'private'},{bot:true},{text:'/caixa'}])await request(1,null,opts);
+ env.TELEGRAM_DAILY_ENV='production';assert.equal(await request(1),503);env.TELEGRAM_DAILY_ENV='preview';
+ env.TELEGRAM_PRODUCAO_CHAT_ID='-1002';assert.equal(await request(2),503);env.TELEGRAM_PRODUCAO_CHAT_ID='-1001';
+ for(const opts of [{uid:20},{chat:-3456},{type:'private'},{bot:true},{text:'/caixa'}])await request(1,null,opts);
  await request(1,'fila:0',{author:2});
  assert.equal(reads,0);
  active=false;await request(1);active=true;await request(2);
