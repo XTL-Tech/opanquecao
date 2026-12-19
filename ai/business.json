@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "data_type": "public_restaurant_information",
-  "updated_at": "2026-11-22",
+  "updated_at": "2026-12-19",
   "business_name": "Disk Panquecão",
   "also_known_as": [
     "O Panquecão",
@@ -11,7 +11,7 @@
   "country": "BR",
   "language": "pt-BR",
   "timezone": "America/Sao_Paulo",
-  "website": "https://opanquecao.vercel.app",
+  "website": "https://opanquecao.com.br",
   "description": "Disk Panquecão em Nova Hartz: panquecas, açaí, massas e refeições com fotos. Entrega em Nova Hartz e Araricá, retirada e consumo no local.",
   "location": {
     "city": "Nova Hartz",
@@ -76,9 +76,9 @@
     "note": "Horários encontrados em diretório externo, ainda não confirmados diretamente pela administração. Podem variar por feriados, eventos e operação. Não usar para aceitar ou recusar pedidos automaticamente."
   },
   "menu": {
-    "page_url": "https://opanquecao.vercel.app/",
-    "public_api_url": "https://opanquecao.vercel.app/api/catalog",
-    "static_catalog_url": "https://opanquecao.vercel.app/cardapio.json",
+    "page_url": "https://opanquecao.com.br/",
+    "public_api_url": "https://opanquecao.com.br/api/catalog",
+    "static_catalog_url": "https://opanquecao.com.br/cardapio.json",
     "category_count": 12,
     "product_count": 82,
     "prices": "O preço válido é o calculado pelo servidor no momento do pré-pedido; não congelar valores em respostas de IA.",
@@ -99,51 +99,51 @@
     "category_pages": [
       {
         "category": "acai",
-        "url": "https://opanquecao.vercel.app/categorias/acai.html"
+        "url": "https://opanquecao.com.br/categorias/acai.html"
       },
       {
         "category": "panquecas-salgadas",
-        "url": "https://opanquecao.vercel.app/categorias/panquecas-salgadas.html"
+        "url": "https://opanquecao.com.br/categorias/panquecas-salgadas.html"
       },
       {
         "category": "panquecas-doces",
-        "url": "https://opanquecao.vercel.app/categorias/panquecas-doces.html"
+        "url": "https://opanquecao.com.br/categorias/panquecas-doces.html"
       },
       {
         "category": "panquecas-2-sabores",
-        "url": "https://opanquecao.vercel.app/categorias/panquecas-2-sabores.html"
+        "url": "https://opanquecao.com.br/categorias/panquecas-2-sabores.html"
       },
       {
         "category": "lasanhas-de-massa-de-panqueca",
-        "url": "https://opanquecao.vercel.app/categorias/lasanhas-de-massa-de-panqueca.html"
+        "url": "https://opanquecao.com.br/categorias/lasanhas-de-massa-de-panqueca.html"
       },
       {
         "category": "frango-frito-crocrante-no-pote",
-        "url": "https://opanquecao.vercel.app/categorias/frango-frito-crocrante-no-pote.html"
+        "url": "https://opanquecao.com.br/categorias/frango-frito-crocrante-no-pote.html"
       },
       {
         "category": "batatas-fritas",
-        "url": "https://opanquecao.vercel.app/categorias/batatas-fritas.html"
+        "url": "https://opanquecao.com.br/categorias/batatas-fritas.html"
       },
       {
         "category": "massas",
-        "url": "https://opanquecao.vercel.app/categorias/massas.html"
+        "url": "https://opanquecao.com.br/categorias/massas.html"
       },
       {
         "category": "paokecao",
-        "url": "https://opanquecao.vercel.app/categorias/paokecao.html"
+        "url": "https://opanquecao.com.br/categorias/paokecao.html"
       },
       {
         "category": "bebidas",
-        "url": "https://opanquecao.vercel.app/categorias/bebidas.html"
+        "url": "https://opanquecao.com.br/categorias/bebidas.html"
       },
       {
         "category": "cocktails-com-alcool",
-        "url": "https://opanquecao.vercel.app/categorias/cocktails-com-alcool.html"
+        "url": "https://opanquecao.com.br/categorias/cocktails-com-alcool.html"
       },
       {
         "category": "cocktails-sem-alcool",
-        "url": "https://opanquecao.vercel.app/categorias/cocktails-sem-alcool.html"
+        "url": "https://opanquecao.com.br/categorias/cocktails-sem-alcool.html"
       }
     ]
   },
@@ -167,7 +167,7 @@
   },
   "orders": {
     "mode": "pre_order",
-    "customer_orders_via": "https://opanquecao.vercel.app",
+    "customer_orders_via": "https://opanquecao.com.br",
     "order_delivery_to_store": "Pré-registro de intenção ao bot Telegram do estabelecimento, sem confirmação automática de que a mensagem foi enviada no WhatsApp",
     "store_confirms_via": "WhatsApp fornecido no pedido",
     "automatic_acceptance": false,
@@ -189,12 +189,13 @@
   "franchise_project": {
     "status": "in_planning",
     "interest_registration": "open",
-    "public_information_url": "https://opanquecao.vercel.app/franquias.html",
+    "public_information_url": "https://opanquecao.com.br/franquias.html",
     "contact_whatsapp": "https://wa.me/5551997383849",
     "commercial_offer_active": false,
     "approved_investment": null,
     "approved_royalties": null,
     "confirmed_territories": [],
     "note": "Manifestação de interesse sem compromisso. Projeto em estudo; não afirmar que franquias estão disponíveis para contratação, nem divulgar estimativas internas como condições oficiais."
-  }
+  },
+  "alternate_website": "https://diskpanquecao.com.br"
 }
