@@ -1,11 +1,18 @@
 # Disk Panquecão
 
+## Estado da arquitetura — 19/12/2026
+
+O projeto está em processo de migração para Rust. A branch `main` ainda contém `package.json` com dependências e testes Node.js; não foi localizado `Cargo.toml` na raiz. Existem branches `migration/rust-core`, `migration/rust-native-parity` e `qa/xtl-rust-release-hardening`, entre outras. A integração completa e o runtime de produção ainda não foram comprovados. Não interpretar as seções históricas abaixo como inventário atualizado da produção.
+
+Consulte [status da migração e Quality Gate](docs/rust-migration-status.md). Prioridade XTL: SECURE > STABLE > SIMPLE > SCALABLE.
+
+
 ## Backoffice MVP (22/11/2026)
 
 Implementado painel responsivo em `/backoffice/`: pedidos, clientes, caixa e preços. Demonstração fictícia: `/backoffice/?demo=1`. Infraestrutura escolhida: **Vercel + Neon PostgreSQL + Neon Managed Auth**, com driver HTTP sem pool TCP, consultas limitadas e catálogo carregado sob demanda. Módulo de homologação **Asaas Sandbox** exclusivo para gestor no Caixa: checkout fictício de R$ 5,00, webhooks autenticados e deduplicados, sem afetar caixa real. O código e testes estão preparados, mas **Neon e credenciais do Asaas ainda precisam ser conectados; BACKOFFICE_ENABLED desativado por padrão**. Ativação detalhada em [`docs/backoffice-mvp.md`](docs/backoffice-mvp.md). Não cria cozinha, copa nem motoboy.
 
 
-Cardápio e pré-pedido do Disk Panquecão, Nova Hartz/RS. HTML, CSS e JavaScript, sem framework. Tecnologia XTL TECH.
+Cardápio e pré-pedido do Disk Panquecão, Nova Hartz/RS. A implementação histórica utiliza HTML, CSS e JavaScript sem framework; a migração para Rust está sujeita ao Quality Gate acima. Tecnologia XTL TECH.
 
 ## SEO local e compartilhamento das categorias (22/11/2026)
 
