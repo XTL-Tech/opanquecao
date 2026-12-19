@@ -42,7 +42,7 @@ assert.equal((siteMap.match(/<loc>/g)||[]).length,15,'Homepage + 12 categorias +
 for(const name of ['turismo-nova-hartz.html','franquias.html']){assert.ok(siteMap.includes('<loc>https://opanquecao.com.br/'+name+'</loc>'));assert.ok(read(name).includes('O Panquecão')||read(name).includes('Panquecão'));}
 assert.equal(new Set([...siteMap.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1])).size,15);
 assert.match(read('robots.txt'),/Disallow: \/api\/whatsapp-intent/);
-assert.match(read('robots.txt'),/Sitemap: https:\/\/opanquecao\.vercel\.app\/sitemap\.xml/);
+assert.match(read('robots.txt'),/Sitemap: https:\/\/opanquecao\.com\.br\/sitemap\.xml/);
 assert.equal(profile.delivery.cities.length,2);
 for(const city of profile.delivery.cities)assert.equal(city.standard_fee_brl,undefined,'Não anunciar taxa de entrega antiga');
 assert.match(profile.delivery.fee_policy,/NÃO é calculada/i);
