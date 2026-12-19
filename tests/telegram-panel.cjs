@@ -4,7 +4,7 @@ const db=require('../lib/backoffice-neon'),auth=require('../lib/backoffice-neon-
 const bot=require('../lib/telegram-approval'),panel=require('../lib/telegram-panel');
 Object.assign(process.env,{VERCEL_ENV:'production',DIGITAL_ORDERS_ENABLED:'true',PANQUECOINS_PRESENTIAL_ENABLED:'true',
  TELEGRAM_CHAT_ID:'-100999',TELEGRAM_BOT_TOKEN:'123:test',TELEGRAM_APPROVAL_ENABLED:'true',
- TELEGRAM_APPROVAL_USERS:'{"1":"someone"}',TELEGRAM_APPROVAL_WEBHOOK_SECRET:'z'.repeat(40)});
+ TELEGRAM_APPROVAL_USERS:'{"33":"staff","55":"other"}',TELEGRAM_APPROVAL_WEBHOOK_SECRET:'z'.repeat(40)});
 const owner='opedrososamuel@gmail.com';
 db.configured=()=>true;
 db.staff=async id=>({active:true,role:'manager',email:id==='service:telegram-group'?'telegram-group@service.invalid':owner});
@@ -23,7 +23,7 @@ db.run=async(sql,p)=>{
 db.upsertCustomer=async data=>{writes++;return {id:'test',...data}};
 db.searchCustomers=async()=>[{name:'Cliente fictício',cpf:'hidden'}];
 const invoke=async(text,{chat=-100999,user=33,cb,secret='z'.repeat(40),botUser=false}={})=>{
- const from={id:user,is_bot:botUser},message={message_id:seq++,chat:{id:chat,type:'supergroup'},text};
+ const from={id:user,is_bot:botUser},message={from:{id:123,is_bot:true},message_id:seq++,chat:{id:chat,type:'supergroup'},text};
  const body=cb?{callback_query:{id:'callback',from,data:cb,message}}:{message:{...message,from}};
  const res={setHeader(){},status(n){this.code=n;return this},json(){}};
  await bot.handler({method:'POST',body,headers:{'x-telegram-bot-api-secret-token':secret}},res);
@@ -43,7 +43,7 @@ const invoke=async(text,{chat=-100999,user=33,cb,secret='z'.repeat(40),botUser=f
  await assert.rejects(auth.staffFor({...identity,id:'service:telegram-group'}),e=>e.status===403);
  await assert.rejects(auth.login(null,null,{email:'other@test.invalid',password:'12345678'}),e=>e.status===403);
  assert.equal((await invoke('/painel',{secret:'x'})),403);
- await invoke('/painel',{chat:-1});await invoke('/painel',{botUser:true});assert.equal(calls.length,0);
+ await invoke('/painel',{user:777});await invoke('/painel',{chat:-1});await invoke('/painel',{botUser:true});assert.equal(calls.length,0);
  await invoke('/painel');assert.ok(calls.at(-1).body.reply_markup.inline_keyboard.length>=4);
  await invoke('menu',{cb:'bo:op:customer_save'});assert.match(calls.at(-1).body.text,/Qual é o nome/);
  await invoke('menu',{cb:'bo:pedidos'});assert.match(calls.at(-1).body.text,/Pedidos/);

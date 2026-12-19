@@ -61,7 +61,7 @@ async function action(req,actor,body){
   const {priceOrder}=await import('../order-catalog.mjs');
   const items=priceOrder(catalog,body.lines);
   const result=await db.createOrder({
-   requestId:randomUUID(),customer,items,fulfillment,
+   requestId:randomUUID(),operatorId:actor.id,customer,items,fulfillment,
    note:c.note(body.note,400),origin:'manual',status:'awaiting_acceptance',
    telegramState:'not_applicable',comandaId:tab?.id,deliveryFeeCents,accountSubject:tab?.account_subject||null
   });
@@ -70,20 +70,28 @@ async function action(req,actor,body){
  if(a==='order_status'){
   const id=requireId(body.id),order=await db.getOrder(id);
   if(!order)throw new db.StoreError('Pedido não encontrado.',404);
+  if(actor.telegramArea==='pedidos'){
+   if(process.env.TELEGRAM_PRODUCAO_CHAT_ID&&['preparing','completed'].includes(body.next))c.fail('Use a fila da Produção.');
+   if(process.env.TELEGRAM_LOGISTICA_CHAT_ID&&order.fulfillment?.type==='delivery'&&['out_for_delivery','delivered'].includes(body.next))c.fail('Use a fila da Logística.');
+  }
   if(order.fulfillment?.type==='delivery'&&body.next==='delivered'&&order.status!=='out_for_delivery')c.fail('Registre a saída com o motoboy antes de entregar.');
   if(body.next==='out_for_delivery'&&!lite.enabled())c.fail('A saída deve ser registrada pela conta do motoboy.');
-  if(lite.enabled()&&digital.prepaid(order.fulfillment)&&['preparing','completed','out_for_delivery','delivered'].includes(body.next)&&(order.payment_status!=='paid'||order.payment_method!=='pix'))c.fail('Confirme o Pix recebido antes de iniciar o preparo.');
+  if(digital.prepaid(order.fulfillment)&&['preparing','completed','out_for_delivery','delivered'].includes(body.next)&&(order.payment_status!=='paid'||order.payment_method!=='pix'))c.fail('Confirme o Pix recebido antes de iniciar o preparo.');
   if(!c.statusAllowed(order.status,body.next))c.fail('Transição de pedido inválida. Atualize a tela.');
   if(body.next==='accepted'&&order.fulfillment?.type==='delivery'&&order.delivery_fee_cents===null)
    c.fail('Confirme o valor da entrega antes de aceitar o pedido.');
   if(body.next==='cancelled'&&order.payment_status==='paid')
    c.fail('Pedido já pago. Não é permitido cancelar sem procedimento de estorno.');
+  const releasing=['preparing','completed','out_for_delivery','delivered'].includes(body.next);
+  if(releasing&&order.fulfillment?.type==='delivery'&&order.delivery_fee_cents==null)c.fail('Confirme o frete antes de prosseguir.');
   const change={status:body.next,updated_by:actor.id};
   if(body.next==='accepted')change.accepted_at=new Date().toISOString();
   if(body.next==='delivered')change.delivered_at=new Date().toISOString();
   return {order:await db.patchOrder(id,{
    status:'eq.'+order.status,
    ...confirmedOrder(body,order),
+   ...((releasing||body.next==='accepted')&&order.fulfillment?.type==='delivery'?{delivery_fee_cents:'eq.'+order.delivery_fee_cents}:{}),
+   ...(releasing&&digital.prepaid(order.fulfillment)?{payment_status:'eq.paid',payment_method:'eq.pix'}:{}),
    ...(body.next==='cancelled'?{payment_status:'eq.pending'}:{})
   },change)};
  }
@@ -104,7 +112,7 @@ async function action(req,actor,body){
   if(!order)throw new db.StoreError('Pedido não encontrado.',404);
   if(!['accepted','preparing','completed','out_for_delivery','delivered'].includes(order.status)||order.payment_status!=='pending')
    c.fail('Pagamento só pode ser confirmado em pedido aceito e ainda não pago.');
-  if(lite.enabled()&&digital.prepaid(order.fulfillment)&&body.method!=='pix')c.fail('Esta localidade exige pagamento antecipado via Pix.');
+  if(digital.prepaid(order.fulfillment)&&body.method!=='pix')c.fail('Esta localidade exige pagamento antecipado via Pix.');
   if(!c.METHODS.includes(body.method))c.fail('Selecione a forma de pagamento recebida.');
   if(c.orderTotal(order)===null)c.fail('Defina a taxa de entrega antes de registrar o pagamento.');
   if(body.received!==true)c.fail('Confirme que o pagamento foi realmente recebido.');
@@ -235,4 +243,3 @@ async function dispatch(req,res,actor,method,act){
   return respond(res,200,{ok:true,...result});
 }
 module.exports.dispatch=dispatch;
-
