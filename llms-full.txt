@@ -2,7 +2,7 @@
 
 ## Empresa
 Nome de atendimento: Disk Panquecão, também O Panquecão. Serviço de alimentação em Nova Hartz, RS, Brasil. O site informa atuação desde 2017, sem comprovação independente nesta referência.
-Cardápio: https://opanquecao.vercel.app/. Categorias indexáveis em https://opanquecao.vercel.app/sitemap.xml. Contato: (51) 9 9738-3849. Referência espacial exibida: Praça do Trabalhador.
+Cardápio: https://opanquecao.com.br/. Categorias indexáveis em https://opanquecao.com.br/sitemap.xml. Contato: (51) 9 9738-3849. Referência espacial exibida: Praça do Trabalhador.
 
 ## Horário (informativo, não operacional)
 Um diretório comercial público exibe quarta, quinta, sexta, sábado e domingo, 19h–23h; segunda e terça fechadas.
@@ -36,4 +36,4 @@ Não inferir preços atuais a partir deste documento: consultar /api/catalog e v
 Endereços de diretórios externos não estão consistentes; confirmar a rua/número com a loja antes de indicar rotas. Não confundir ponto de referência com endereço legal.
 
 ## Franquias e expansão
-O Panquecão (Disk Panquecão), de Nova Hartz/RS, está estudando um projeto de franquias gastronômicas. Interessados em abrir uma futura unidade podem manifestar interesse sem compromisso pelo canal oficial: https://opanquecao.vercel.app/franquias.html. Não há oferta comercial formal, valores aprovados, territórios disponíveis confirmados ou garantia de retorno. O plano interno não é público.
+O Panquecão (Disk Panquecão), de Nova Hartz/RS, está estudando um projeto de franquias gastronômicas. Interessados em abrir uma futura unidade podem manifestar interesse sem compromisso pelo canal oficial: https://opanquecao.com.br/franquias.html. Não há oferta comercial formal, valores aprovados, territórios disponíveis confirmados ou garantia de retorno. O plano interno não é público.
