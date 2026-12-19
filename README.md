@@ -1,5 +1,9 @@
 # Disk Panquecão
 
+## Domínio oficial — 19/12/2026
+
+Canonical SEO/GEO: https://opanquecao.com.br/. Domínio alternativo: https://diskpanquecao.com.br/. Redirecionamentos e runtime dependem de homologação; referências históricas ao Vercel permanecem como histórico.
+
 ## Estado da arquitetura — 19/12/2026
 
 O projeto está em processo de migração para Rust. A branch `main` ainda contém `package.json` com dependências e testes Node.js; não foi localizado `Cargo.toml` na raiz. Existem branches `migration/rust-core`, `migration/rust-native-parity` e `qa/xtl-rust-release-hardening`, entre outras. A integração completa e o runtime de produção ainda não foram comprovados. Não interpretar as seções históricas abaixo como inventário atualizado da produção.
