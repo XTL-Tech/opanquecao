@@ -7,7 +7,7 @@ const path=require('node:path');
 const {JSDOM}=require('jsdom');
 const read=p=>fs.readFileSync(path.resolve(p),'utf8');
 const catalog=JSON.parse(read('cardapio.json'));
-const site='https://opanquecao.vercel.app';
+const site='https://opanquecao.com.br';
 const home=read('index.html');
 const homeDoc=new JSDOM(home).window.document;
 const profile=JSON.parse(read('ai/business.json'));
@@ -39,7 +39,7 @@ assert.match(home,/infoSections = new Set\(\[[^\]]*'nossa-historia'/);
 assert.equal(homeDoc.querySelector('#shareCategory')?.hidden,true);
 const siteMap=read('sitemap.xml');
 assert.equal((siteMap.match(/<loc>/g)||[]).length,15,'Homepage + 12 categorias + turismo e franquias');
-for(const name of ['turismo-nova-hartz.html','franquias.html']){assert.ok(siteMap.includes('<loc>https://opanquecao.vercel.app/'+name+'</loc>'));assert.ok(read(name).includes('O Panquecão')||read(name).includes('Panquecão'));}
+for(const name of ['turismo-nova-hartz.html','franquias.html']){assert.ok(siteMap.includes('<loc>https://opanquecao.com.br/'+name+'</loc>'));assert.ok(read(name).includes('O Panquecão')||read(name).includes('Panquecão'));}
 assert.equal(new Set([...siteMap.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1])).size,15);
 assert.match(read('robots.txt'),/Disallow: \/api\/whatsapp-intent/);
 assert.match(read('robots.txt'),/Sitemap: https:\/\/opanquecao\.vercel\.app\/sitemap\.xml/);
