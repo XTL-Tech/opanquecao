@@ -10,3 +10,6 @@ node_modules/
 /core-benchmark-fixture.json
 /core-benchmark-report.json
 /core-benchmark-resources-report.json
+
+/rust/worker/target/
+/rust/worker/build/

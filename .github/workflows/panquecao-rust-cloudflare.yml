@@ -1,0 +1,25 @@
+name: Validar Rust e WASM do Panquecão
+on:
+  push:
+    branches: [migration/rust-cloudflare]
+    paths: ['rust/**', '.github/workflows/panquecao-rust-cloudflare.yml']
+permissions:
+  contents: read
+concurrency:
+  group: panquecao-rust-cloudflare-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/migration/rust-cloudflare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Preparar o alvo WebAssembly
+        run: rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+      - name: Testar o núcleo Rust
+        run: cargo +1.100.1 test --locked --manifest-path rust/Cargo.toml
+      - name: Compilar o Worker para WebAssembly
+        run: cargo +1.100.1 build --locked --manifest-path rust/worker/Cargo.toml --target wasm32-unknown-unknown --release

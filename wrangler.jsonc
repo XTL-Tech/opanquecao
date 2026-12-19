@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "opanquecao-hml",
+  "main": "rust/worker/build/worker/shim.mjs",
+  "compatibility_date": "2026-12-19",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "CATALOG_SOURCE": "disabled",
+    "BACKOFFICE_ENABLED": "false",
+    "BACKOFFICE_PROVIDER": "neon"
+  }
+}

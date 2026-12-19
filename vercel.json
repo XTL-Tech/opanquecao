@@ -1,4 +1,7 @@
 {
+  "git": {
+    "deploymentEnabled": { "migration/rust-cloudflare": false }
+  },
   "functions": {
     "api/order.js": {
       "includeFiles": "cardapio.json"
