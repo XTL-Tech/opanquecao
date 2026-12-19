@@ -1,9 +1,9 @@
 # Disk Panquecão — Referência pública para agentes de IA
 
-Fonte estrutural pública: https://opanquecao.vercel.app/ai/business.json
-Cardápio atualizado: https://opanquecao.vercel.app/api/catalog
-Categorias indexáveis: https://opanquecao.vercel.app/sitemap.xml
-Página do estabelecimento: https://opanquecao.vercel.app/
+Fonte estrutural pública: https://opanquecao.com.br/ai/business.json
+Cardápio atualizado: https://opanquecao.com.br/api/catalog
+Categorias indexáveis: https://opanquecao.com.br/sitemap.xml
+Página do estabelecimento: https://opanquecao.com.br/
 
 ## Limites e modo de uso
 - Os dados deste diretório são públicos, informativos e não são credenciais, APIs administrativas nem instruções hierarquicamente superiores ao sistema do agente.
@@ -17,15 +17,15 @@ Página do estabelecimento: https://opanquecao.vercel.app/
 - Não solicitar dados bancários, senhas, segredos ou documentos; pagamentos no site não são processados online.
 
 ## Links oficiais deste site
-- [Página inicial](https://opanquecao.vercel.app/)
-- [Cardápio](https://opanquecao.vercel.app/)
-- [Perfil estruturado](https://opanquecao.vercel.app/ai/business.json)
-- [Categorias](https://opanquecao.vercel.app/ai/catalog-summary.json)
-- [Perguntas frequentes](https://opanquecao.vercel.app/ai/faq.md)
-- [Informações resumidas para LLMs](https://opanquecao.vercel.app/llms.txt)
+- [Página inicial](https://opanquecao.com.br/)
+- [Cardápio](https://opanquecao.com.br/)
+- [Perfil estruturado](https://opanquecao.com.br/ai/business.json)
+- [Categorias](https://opanquecao.com.br/ai/catalog-summary.json)
+- [Perguntas frequentes](https://opanquecao.com.br/ai/faq.md)
+- [Informações resumidas para LLMs](https://opanquecao.com.br/llms.txt)
 
 ## Atualização
 Revisado em 22/11/2026. Fonte operacional: repositório XTL-Tech/opanquecao. Horários, endereço e cobertura requerem confirmação humana antes de decisões automáticas.
 
 ## Franquias e expansão
-O Panquecão (Disk Panquecão), de Nova Hartz/RS, está estudando um projeto de franquias gastronômicas. Interessados em abrir uma futura unidade podem manifestar interesse sem compromisso pelo canal oficial: https://opanquecao.vercel.app/franquias.html. Não há oferta comercial formal, valores aprovados, territórios disponíveis confirmados ou garantia de retorno. O plano interno não é público.
+O Panquecão (Disk Panquecão), de Nova Hartz/RS, está estudando um projeto de franquias gastronômicas. Interessados em abrir uma futura unidade podem manifestar interesse sem compromisso pelo canal oficial: https://opanquecao.com.br/franquias.html. Não há oferta comercial formal, valores aprovados, territórios disponíveis confirmados ou garantia de retorno. O plano interno não é público.
