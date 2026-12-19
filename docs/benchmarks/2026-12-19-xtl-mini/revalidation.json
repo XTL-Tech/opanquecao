@@ -1,0 +1,14 @@
+{
+  "recorded_at": "2026-12-19T12:25:54.916040+00:00",
+  "stage": "post-formatting revalidation",
+  "parity": true,
+  "executions": 27,
+  "sha256": {
+    "rust/examples/core_benchmark.rs": "913767b48db66f08775008fe96c86e0c5628de9b7c24efb8f355fd3612fd3621",
+    "rust/Cargo.lock": "50917b3bf44e457fd3bbb1f84dc4f0dfbd6aaa568cc77b70ee1f86443318485b",
+    "rust/target/release/examples/core_benchmark": "63bcffdd9e59a2f438194733a41efdcc170a07bfc7ace8a67bab13735924c5a6",
+    "rust/target/wasm32-wasip1/release/examples/core_benchmark.wasm": "6d9a564e768ad2f78e9f32f4cf0561a12077219b114a4f83f6a927a7b50e66da",
+    "core-benchmark-fixture.json": "1e89bb72ae1cc010a5adce69cbcfad12fc2de252929dad218a4674f2ceb0104a",
+    "docs/benchmarks/2026-12-19-xtl-mini/core-benchmark-revalidation.json": "dcf1607c2af89d115a9240d4e9126cfc1760886534b6a01258b8b19f6b340fbf"
+  }
+}

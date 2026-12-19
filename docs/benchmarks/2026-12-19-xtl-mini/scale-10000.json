@@ -1,0 +1,126 @@
+{
+  "scope": "Sequential computational scale benchmark",
+  "iterations_per_operation": 10000,
+  "rounds_per_implementation": 3,
+  "timed_operations": 180000,
+  "warmup_operations": 27000,
+  "parity": true,
+  "samples": {
+    "javascript": [
+      {
+        "catalog": {
+          "ns_per_op": 212437.9577,
+          "iterations": 10000
+        },
+        "price": {
+          "ns_per_op": 38724.2349,
+          "iterations": 10000
+        }
+      },
+      {
+        "catalog": {
+          "ns_per_op": 207964.8844,
+          "iterations": 10000
+        },
+        "price": {
+          "ns_per_op": 35818.1929,
+          "iterations": 10000
+        }
+      },
+      {
+        "catalog": {
+          "ns_per_op": 208337.4256,
+          "iterations": 10000
+        },
+        "price": {
+          "ns_per_op": 33854.238,
+          "iterations": 10000
+        }
+      }
+    ],
+    "rust": [
+      {
+        "catalog": {
+          "iterations": 10000,
+          "ns_per_op": 73526.5433
+        },
+        "price": {
+          "iterations": 10000,
+          "ns_per_op": 6384.1403
+        }
+      },
+      {
+        "catalog": {
+          "iterations": 10000,
+          "ns_per_op": 73112.5692
+        },
+        "price": {
+          "iterations": 10000,
+          "ns_per_op": 6111.4916
+        }
+      },
+      {
+        "catalog": {
+          "iterations": 10000,
+          "ns_per_op": 72871.8203
+        },
+        "price": {
+          "iterations": 10000,
+          "ns_per_op": 6157.6626
+        }
+      }
+    ],
+    "wasm": [
+      {
+        "catalog": {
+          "iterations": 10000,
+          "ns_per_op": 49070.2478
+        },
+        "price": {
+          "iterations": 10000,
+          "ns_per_op": 7003.6362
+        }
+      },
+      {
+        "catalog": {
+          "iterations": 10000,
+          "ns_per_op": 50337.3616
+        },
+        "price": {
+          "iterations": 10000,
+          "ns_per_op": 7243.4859
+        }
+      },
+      {
+        "catalog": {
+          "iterations": 10000,
+          "ns_per_op": 48979.9198
+        },
+        "price": {
+          "iterations": 10000,
+          "ns_per_op": 7234.2969
+        }
+      }
+    ]
+  },
+  "summary": {
+    "catalog": {
+      "median_ns_per_op": {
+        "javascript": 208337.4256,
+        "rust": 73112.5692,
+        "wasm": 49070.2478
+      },
+      "rust_speedup": 2.849543216435075,
+      "wasm_speedup": 4.245697442758787
+    },
+    "price": {
+      "median_ns_per_op": {
+        "javascript": 35818.1929,
+        "rust": 6157.6626,
+        "wasm": 7234.2969
+      },
+      "rust_speedup": 5.816848896527719,
+      "wasm_speedup": 4.951164348811838
+    }
+  }
+}

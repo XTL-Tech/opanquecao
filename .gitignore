@@ -5,3 +5,8 @@ node_modules/
 /rust/target/
 
 /rust/target/
+
+# XTL benchmark generated artifacts
+/core-benchmark-fixture.json
+/core-benchmark-report.json
+/core-benchmark-resources-report.json
