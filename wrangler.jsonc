@@ -1,0 +1,7 @@
+{
+  "name": "opanquecao-hml",
+  "main": "cloudflare/worker.mjs",
+  "compatibility_date": "2026-12-19",
+  "workers_dev": true,
+  "preview_urls": false
+}
