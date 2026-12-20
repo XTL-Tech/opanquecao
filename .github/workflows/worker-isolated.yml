@@ -1,0 +1,52 @@
+name: Worker isolated QA
+on:
+  push:
+    branches: [migration/rust-cloudflare]
+permissions:
+  contents: read
+concurrency:
+  group: worker-isolated-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test locked Rust projects
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo test --locked --manifest-path rust/Cargo.toml
+          cargo test --locked --manifest-path rust/worker/Cargo.toml
+          cargo build --locked --release --target wasm32-unknown-unknown --manifest-path rust/worker/Cargo.toml
+      - name: Build Worker
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm install --ignore-scripts --no-save --package-lock=false pg@8.23.1 playwright-core@1.66.1 @sparticuz/chromium@158.0.1
+          cargo install worker-build --version 0.9.0 --locked
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          export WASM_BINDGEN_BIN=$(command -v wasm-bindgen)
+          echo "WASM_BINDGEN_BIN=$WASM_BINDGEN_BIN" >> "$GITHUB_ENV"
+          export ESBUILD_BIN="$PWD/node_modules/.bin/esbuild"
+          (cd rust/worker && worker-build --release --no-opt)
+      - name: Disposable PostgreSQL
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          bash rust/worker/tests/local-checkout.sh
+      - name: Storefront
+        if: success() || failure()
+        run: |
+          bash rust/worker/tests/visual-preview.sh &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:8795/api/catalog >/dev/null
+          node rust/worker/tests/customer-journey.mjs
+          node rust/worker/tests/visual-compare.mjs
