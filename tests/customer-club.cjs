@@ -24,6 +24,6 @@ const {JSDOM}=require('jsdom'),db=require('../lib/backoffice-neon'),club=require
  const paths=fs.readdirSync('img/avatares').filter(x=>/^chef-\d\d\.svg$/.test(x));assert.equal(paths.length,34);
  const variants=new Set();
  for(const path of paths){const svg=fs.readFileSync('img/avatares/'+path,'utf8');assert.match(svg,/viewBox="0 0 128 128"/);assert.doesNotMatch(svg,/<script|\bon\w+=|<foreignObject|\bhref=/i);variants.add(svg.replace(/<title>.*?<\/title>/,''));}assert.equal(variants.size,34);
- const dom=new JSDOM(fs.readFileSync('minha-conta.html','utf8')).window.document;assert.ok(dom.querySelector('#clubPanel[hidden]'));assert.equal(dom.querySelector('#clubVisibility').checked,false);
+ const dom=new JSDOM(fs.readFileSync('minha-conta.html','utf8')).window.document;assert.equal(dom.querySelector('#clubPanel'),null);assert.equal(dom.querySelector('#clubVisibility'),null);
  console.log('PASS club: 34 distinct local avatars, private by default, authenticated owner parameters, annual bounds and no prize');
 })().catch(e=>{console.error(e);process.exitCode=1});

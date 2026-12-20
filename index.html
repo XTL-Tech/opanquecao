@@ -1031,7 +1031,7 @@ if(location.hostname==='opanquecao.vercel.app'){
         <a class="header-cta" href="#cardapio">Escolher meu sabor <span aria-hidden="true">→</span></a>
     </div>
 </header>
-<section class="premium-hero" aria-labelledby="premiumTitle" aria-roledescription="carrossel"><div class="premium-hero-media"><img src="/img/cardapio/c02-p15.webp" alt="Imagem ilustrativa da especialidade Panquetudo" width="560" height="420" fetchpriority="high"><span>Imagem ilustrativa do cardápio</span></div><div class="premium-hero-copy"><span class="premium-eyebrow">O SABOR QUE NOS UNE · NOVA HARTZ</span><h2 id="premiumTitle">MAIS QUE UMA PANQUECA, É O PANQUECÃO</h2><p id="premiumHeroText">Você merece o melhor. E sua família também.</p><a class="premium-cta" id="premiumCta" href="#cardapio">Explorar cardápio <span aria-hidden="true">↓</span></a><span class="premium-hours" data-store-weekly>Consulte o horário de atendimento</span><button type="button" class="hero-toggle" id="heroPause" aria-label="Pausar rotação"><span aria-hidden="true">Ⅱ</span></button></div></section>
+<section class="premium-hero" aria-labelledby="premiumTitle" aria-roledescription="carrossel"><div class="premium-hero-media"><img src="/img/cardapio/c02-p15.webp" alt="Imagem ilustrativa da especialidade Panquetudo" width="560" height="420" fetchpriority="high"><span>Imagem ilustrativa do cardápio</span><button type="button" class="hero-toggle" id="heroPause" aria-label="Pausar rotação"><span aria-hidden="true">Ⅱ</span></button></div><div class="premium-hero-copy"><span class="premium-eyebrow">O SABOR QUE NOS UNE · NOVA HARTZ</span><h2 id="premiumTitle">MAIS QUE UMA PANQUECA, É O PANQUECÃO</h2><p id="premiumHeroText">Você merece o melhor. E sua família também.</p><a class="premium-cta" id="premiumCta" href="#cardapio">Explorar cardápio <span aria-hidden="true">↓</span></a><span class="premium-hours" data-store-weekly>Consulte o horário de atendimento</span><small id="storeOpenStatus" role="status" aria-live="polite" hidden></small></div></section>
 <section id="localOrderBanner" hidden class="container" aria-label="Consumo presencial">Consumo presencial · escolha seus itens e informe a mesa.</section><section id="digitalOrderReceipt" hidden class="container" aria-labelledby="digitalOrderTitle"><h2 id="digitalOrderTitle">🥞 Acompanhe seu pedido</h2><p id="digitalOrderMessage" role="status" aria-live="polite"></p><ol id="digitalOrderSteps" aria-label="Etapas do pedido"></ol><p id="digitalOrderHint"></p><div class="tracking-actions"><button id="digitalOrderCheck" type="button">Atualizar situação</button><button id="digitalOrderClear" type="button">Ocultar acompanhamento</button></div></section>
 
 
@@ -1044,7 +1044,7 @@ if(location.hostname==='opanquecao.vercel.app'){
 </div>
 
 <main class="main-content" id="cardapio" style="scroll-margin-top: 84px">
-    <p class="container" id="storeOpenStatus" role="status" aria-live="polite" hidden></p>
+    <div class="container category-jump" id="categoryJump" hidden><details id="categoryDisclosure"><summary>Navegar pelas categorias</summary><nav class="category-switcher" id="categorySwitcher" aria-label="Categorias do cardápio"></nav></details></div>
     <section class="category-home container" id="categoryHome" aria-labelledby="categoriesTitle">
         <p class="category-kicker">ESCOLHA SEU MOMENTO</p>
         <h2 id="categoriesTitle" tabindex="-1">Tá com fome de quê?</h2>
@@ -1057,13 +1057,11 @@ if(location.hostname==='opanquecao.vercel.app'){
         <span id="categoryCurrent" role="heading" aria-level="2"></span>
         <button type="button" id="shareCategory" hidden>Compartilhar categoria ↗</button>
         <span id="shareCategoryStatus" role="status" aria-live="polite" class="share-category-status"></span>
-        <details id="categoryDisclosure"><summary>Trocar de categoria</summary><nav class="category-switcher" id="categorySwitcher" aria-label="Categorias do cardápio"></nav></details>
     </div>
     <div class="container" id="menuContent">
         <p id="menuLoading" role="status">Carregando cardápio…</p>
     </div>
 </main>
-<section class="premium-loyalty"><div><span class="premium-eyebrow" id="loyaltyEyebrow">PROGRAMA DE FIDELIDADE</span><h2>PanqueCoins</h2><p>Peça. Acumule. Saboreie.</p><p class="loyalty-sub" id="loyaltyMainBenefit">Seu consumo poderá virar recompensas: 5% de retorno em PanqueCoins sobre produtos pagos e concluídos.</p><small id="loyaltyMainDetail">Crie sua conta e vincule seu CPF para participar automaticamente. Consulte as condições do programa em Minha conta.</small><a class="loyalty-join" href="/minha-conta.html" id="loyaltyAccountLink">Quero fazer parte →</a></div><div class="premium-medal" aria-hidden="true">P</div></section>
 <dialog class="product-dialog" id="productDialog" aria-labelledby="productDialogTitle">
     <form method="dialog"><button autofocus>Voltar ao cardápio</button></form>
     <h2 id="productDialogTitle"></h2>
@@ -1074,10 +1072,10 @@ if(location.hostname==='opanquecao.vercel.app'){
     <div class="family-story-intro">
         <p class="category-kicker">NOSSA HISTÓRIA · FAMÍLIA DOS SANTOS</p>
         <h2 id="familyStoryTitle">Uma chapa, R$ 500 e um sonho em família.</h2>
-        <p class="story-chapter">01 · O começo</p>
+        <section class="story-scene"><h3>01 · O começo</h3>
         <p>Antes de se tornar um ponto de encontro em Nova Hartz, O Panquecão, também conhecido como Disk Panquecão, nasceu em um momento de dificuldade financeira da família dos Santos. Um amigo acreditou na família, apadrinhou a ideia de preparar panquecas e doou uma chapa. Com R$ 500 investidos em ingredientes, a família deu o primeiro passo.</p>
-        <p class="story-chapter">02 · O primeiro cardápio</p>
-        <p>O filho da família criou a página no Facebook, o atendimento pelo WhatsApp e o primeiro cardápio. Divulgou as panquecas em grupos da cidade e começou a receber pedidos para tele-entrega. A ideia foi um sucesso: a cada novo pedido, mais pessoas conheciam o sabor do Panquecão.</p>
+        </section><section class="story-scene"><h3>02 · O primeiro cardápio</h3>
+        <p>O filho da família criou a página no Facebook, o atendimento pelo WhatsApp e o primeiro cardápio. Divulgou as panquecas em grupos da cidade e começou a receber pedidos para tele-entrega. A ideia foi um sucesso: a cada novo pedido, mais pessoas conheciam o sabor do Panquecão.</p></section>
     </div>
     <div class="family-story-today">
         <p class="story-chapter">03 · À mesa</p>
@@ -1088,15 +1086,15 @@ if(location.hostname==='opanquecao.vercel.app'){
         <div class="family-story-actions"><a href="#cardapio">Conheça nosso cardápio <span aria-hidden="true">→</span></a><a href="#como-chegar">Venha nos visitar <span aria-hidden="true">→</span></a></div>
     </div>
 </section>
-<section class="local-story" aria-labelledby="localStoryTitle"><div class="local-story-copy"><p class="category-kicker">NOVA HARTZ · VALE GERMÂNICO</p><h2 id="localStoryTitle">Nossa terra.<br>Nossa gente.<br>Nosso sabor.</h2><p>Tem momentos que pedem Panquecão. Seja para quem vive aqui ou para quem está conhecendo Nova Hartz, nossa mesa é um convite para compartilhar bons momentos.</p><a href="/turismo-nova-hartz.html" class="local-link">Conheça Nova Hartz: turismo e gastronomia <span aria-hidden="true">→</span></a></div><div class="local-photo-stack"><figure class="local-photo local-photo-city"><a href="https://commons.wikimedia.org/wiki/File:Nova_Hartz.jpg" target="_blank" rel="noopener noreferrer"><img src="https://upload.wikimedia.org/wikipedia/commons/5/5f/Nova_Hartz.jpg" alt="Vista panorâmica de Nova Hartz com morros ao fundo" loading="lazy" decoding="async" referrerpolicy="no-referrer"></a><figcaption><a href="https://commons.wikimedia.org/wiki/File:Nova_Hartz.jpg" target="_blank" rel="noopener noreferrer">Sandro de Souza Fagundes · Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></figcaption></figure><figure class="local-photo local-photo-waterfall"><a href="https://commons.wikimedia.org/wiki/File:Cascata_de_Arroio_da_Bica.jpg" target="_blank" rel="noopener noreferrer"><img src="https://upload.wikimedia.org/wikipedia/commons/1/1c/Cascata_de_Arroio_da_Bica.jpg" alt="Cascata do Arroio da Bica, em Nova Hartz" loading="lazy" decoding="async" referrerpolicy="no-referrer"></a><figcaption><a href="https://commons.wikimedia.org/wiki/File:Cascata_de_Arroio_da_Bica.jpg" target="_blank" rel="noopener noreferrer">L.grawer · Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a></figcaption></figure></div></section>
+<section class="local-story" aria-labelledby="localStoryTitle"><div class="local-story-copy"><p class="category-kicker">NOVA HARTZ · VALE GERMÂNICO</p><h2 id="localStoryTitle">Nova Hartz, entre cascatas e tradições.</h2><p>Na Nascente do Vale, a paisagem de morros e arroios encontra a memória da imigração alemã. Escolha o tipo de passeio e termine o dia à mesa.</p><ul class="roots-links" id="localCulture"><li><a href="/turismo-nova-hartz.html#heranca">Herança germânica</a><span>Museu, moinhos e memória da cidade</span></li><li><a href="/turismo-nova-hartz.html#natureza">Turismo ecológico</a><span>Arroio da Bica e paisagens do Vale</span></li></ul><a href="/turismo-nova-hartz.html" class="local-link">Conheça Nova Hartz: turismo e gastronomia <span aria-hidden="true">→</span></a></div><div class="local-photo-stack"><figure class="local-photo local-photo-city"><a href="https://commons.wikimedia.org/wiki/File:Nova_Hartz.jpg" target="_blank" rel="noopener noreferrer"><img src="/img/nova-hartz/cidade.webp" width="880" height="495" alt="Vista panorâmica de Nova Hartz com morros ao fundo" loading="lazy" decoding="async" referrerpolicy="no-referrer"></a><figcaption><a href="https://commons.wikimedia.org/wiki/File:Nova_Hartz.jpg" target="_blank" rel="noopener noreferrer">Sandro de Souza Fagundes · Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> · Versão redimensionada em WebP</figcaption></figure><figure class="local-photo local-photo-waterfall"><a href="https://commons.wikimedia.org/wiki/File:Cascata_de_Arroio_da_Bica.jpg" target="_blank" rel="noopener noreferrer"><img src="/img/nova-hartz/cascata.webp" width="880" height="660" alt="Cascata do Arroio da Bica, em Nova Hartz" loading="lazy" decoding="async" referrerpolicy="no-referrer"></a><figcaption><a href="https://commons.wikimedia.org/wiki/File:Cascata_de_Arroio_da_Bica.jpg" target="_blank" rel="noopener noreferrer">L.grawer · Wikimedia Commons</a> · <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a> · Versão redimensionada em WebP</figcaption></figure></div></section>
 <section class="gourmet-partners" aria-labelledby="gourmetPartnersTitle">
-    <div class="gourmet-partners-heading"><div><p class="category-kicker">PARCERIAS E PUBLICIDADE</p><h2 id="gourmetPartnersTitle">Cresça junto com o Panquecão.</h2></div></div>
+    <div class="gourmet-partners-heading"><div><p class="category-kicker">PUBLICIDADE</p><h2 id="gourmetPartnersTitle">Quer anunciar neste site?</h2></div></div>
     <div class="gourmet-partners-grid">
         <a class="gourmet-partner permanent-partner xtl-partner-link" data-partner-slot="1" href="https://xtltech.com.br/" target="_blank" rel="noopener noreferrer" aria-label="Fale com a XTL Tech sobre publicidade no Panquecão">
-            <div class="partner-status"><span>PARCEIRA DE TECNOLOGIA</span></div>
+            <div class="partner-status"><span>PARCEIRA DE TECNOLOGIA E PUBLICIDADE</span></div>
             <div class="xtl-wordmark"><img src="/img/parceiros/xtl-wordmark-white.svg" alt="XTL" width="177" height="43" loading="lazy" decoding="async"></div>
             <h3>XTL — Feito para durar.</h3>
-            <span class="xtl-visit">Fale com a XTL sobre publicidade <span aria-hidden="true">↗</span></span>
+            <span class="xtl-visit">Entre em contato com a XTL para anunciar <span aria-hidden="true">↗</span></span>
         </a>
     </div>
 </section>
@@ -1553,6 +1551,7 @@ if(location.hostname==='opanquecao.vercel.app'){
         });
         window.addEventListener('hashchange', () => showRoute(true));
         window.addEventListener('popstate', () => showRoute(true));
+        document.getElementById('categoryJump').hidden = false;
         document.body.classList.add('category-navigation');
         showRoute();
 
@@ -1622,7 +1621,7 @@ if(location.hostname==='opanquecao.vercel.app'){
     <form id="checkout" class="order-form" hidden>
         <p class="checkout-assurance">Escolha como receber e informe seus dados.</p>
         <section class="checkout-account" aria-label="Minha conta">
-    <div><strong id="savedAccountHeading">Seja de casa!</strong><p id="savedAccountPitch">Crie sua conta grátis para participar do PanqueCoins e preparar seus próximos pedidos.</p><p id="checkoutLoyaltyBenefit" hidden>🪙 Benefícios previstos: 5% de retorno em PanqueCoins sobre produtos elegíveis, após a ativação do acúmulo.</p><p id="checkoutAccountRequirement"></p></div>
+    <div><strong id="savedAccountHeading">Seja de casa!</strong><p id="savedAccountPitch">Entre ou crie sua conta para facilitar seus pedidos.</p><p id="checkoutAccountRequirement"></p></div>
     <div class="checkout-account-actions"><a class="account-join" id="accountJoinLink" href="/minha-conta.html?origem=checkout" target="_blank" rel="noopener">Criar conta grátis →</a><button type="button" id="loadSavedAccount" hidden>Atualizar dados</button><button type="button" id="checkoutAccountLogout" hidden>Sair da conta</button></div>
     <p id="savedAccountStatus" role="status" aria-live="polite"></p>
     <div id="savedAddresses" hidden><label>Endereço cadastrado<select id="savedAddressSelect"><option value="">Escolha um endereço</option></select></label><button type="button" id="moreSavedAddresses" hidden>Carregar mais</button></div>

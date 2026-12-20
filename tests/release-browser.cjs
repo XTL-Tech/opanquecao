@@ -76,7 +76,7 @@ const base='http://127.0.0.1:8765';
     if(action==='config')return route.fulfill({json:{enabled:true,cpfRequired:true,enrollmentEnabled:true,siteKey:'test'}});
     if(action==='state')return route.fulfill({json:{email:'cliente@example.invalid',profile}});
     if(action==='addresses')return route.fulfill({json:{addresses:[],next:null}});
-    if(action==='profile_save'){const b=req.postDataJSON();assert.equal(b.birthDate,'1990-02-28');assert.equal(b.termsAccepted,undefined);assert.equal(b.cpf,'52998224725');profile={name:b.name,phone:b.phone,hasCpf:true,cpfLast2:'25',birthDate:b.birthDate,panqueCoinsMember:true};return route.fulfill({json:{profile}});}
+    if(action==='profile_save'){const b=req.postDataJSON();assert.equal(b.birthDate,undefined);assert.equal(b.termsAccepted,undefined);assert.equal(b.cpf,'52998224725');profile={name:b.name,phone:b.phone,hasCpf:true,cpfLast2:'25',birthDate:b.birthDate,panqueCoinsMember:true};return route.fulfill({json:{profile}});}
     if(action==='phone_challenge')throw Error('Não exigir verificação WhatsApp');
     return route.fulfill({status:400,json:{error:'Unexpected action'}});
   });
@@ -85,10 +85,11 @@ const base='http://127.0.0.1:8765';
   await page.locator('input[name=name]').fill('Cliente Fictício');
   await page.locator('input[name=cpf]').fill('52998224725');
   await page.locator('input[name=phone]').fill('51999999999');
-  await page.locator('input[name=birthDate]').fill('1990-02-28');
+  assert.equal(await page.locator('input[name=birthDate]').count(),0);
   assert.equal(await page.locator('input[name=termsAccepted]').count(),0);
   await page.locator('#profileForm button[type=submit]').click();
-  await page.waitForFunction(()=>document.getElementById('panqueCoinsMembershipStatus').textContent.includes('Você já participa'));
+  await page.waitForFunction(()=>document.getElementById('accountStatus').textContent.includes('dados foram salvos'));
+  assert.equal(await page.locator('#panqueCoinsMembershipStatus').count(),0);
   assert.equal(await page.locator('#phoneSendCode').count(),0);
   assert.equal(await page.locator('#phoneCodeRequest').count(),0);
   assert.deepEqual(errors,[]);

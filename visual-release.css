@@ -21,3 +21,38 @@
   #categoryDisclosure,#shareCategoryStatus { grid-column:1/-1; }
 }
 @media (max-width:759px) { .hero-toggle { margin-inline-start:auto; justify-self:end; } }
+
+/* Navegação persistente com lista expansível, também na entrada do cardápio. */
+.category-jump { position:sticky; top:0; z-index:12; padding-block:6px; background:#faf6f1; }
+.category-jump[hidden] { display:none!important; }
+.category-jump details[open] nav { max-height:min(45vh,290px); overflow-y:auto!important; overscroll-behavior:contain; }
+#categoryToolbar,#categoriesTitle { scroll-margin-top:72px; }
+.premium-hero .hero-toggle { position:absolute; top:12px; right:12px; z-index:2; margin:0; background:#2a191ddd; }
+.premium-hero .hero-toggle span { position:static; background:none; color:inherit; padding:0; font:inherit; }
+.premium-hero #storeOpenStatus:not([hidden]) { display:block; padding:0; color:inherit; opacity:.92; }
+.roots-links { list-style:none; display:grid; gap:10px; margin:16px 0; padding:0; }
+.roots-links li { padding:9px 12px; border-left:3px solid #4f684d; }
+.roots-links li span { display:block; font-size:.86rem; margin-top:4px; }
+.roots-links a { display:inline-flex; min-height:36px; align-items:center; font-weight:800; color:#365336; }
+.family-story { background:#281d20; color:#fff3e7; }
+.family-story h2,.family-story h3,.family-story p:not(.category-kicker) { color:inherit; }
+.family-story .category-kicker,.family-story .story-chapter { color:#e8c18d; }
+.story-scene { border-top:1px solid #ffffff40; padding-top:10px; }
+.family-story-actions a+a { background:#fff3e7; color:#612035; }
+@media (min-width:1100px) {
+  .gourmet-header-inner.container, .main-content .container { max-width:1380px; }
+  .gourmet-header .site-tabs { gap:14px; }
+  .premium-hero { grid-template-columns:minmax(0, .92fr) minmax(0, 1.08fr); min-height:clamp(420px,42vw,560px); }
+  .premium-hero-copy { grid-row:1; grid-column:1; align-self:center; padding-inline:clamp(35px,6vw,144px) clamp(22px,4vw,72px); }
+  .premium-hero-media { grid-row:1; grid-column:2; min-height:100%; }
+  .premium-hero-media::after { background:linear-gradient(90deg,var(--g-wine),transparent 25%); }
+  .family-story { max-width:1320px; display:grid; grid-template-columns:1.1fr .9fr; align-items:start; gap:clamp(30px,5vw,70px); }
+  .family-story-today { border-left:1px solid #ffffff40; padding-inline-start:clamp(20px,3vw,40px); }
+  .category-jump details { max-width:48rem; }
+}
+@media (max-width:759px) {
+  .gourmet-header .site-tabs a { flex:1 1 26%; }
+  .premium-hero-media { height:clamp(160px,47vw,260px); touch-action:pan-y; }
+  .premium-hero-copy { padding-block:14px 22px; }
+  .family-story { margin-inline:12px; }
+}

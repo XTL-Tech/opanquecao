@@ -6,6 +6,6 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),db=require('../
  db.run=async()=>[{wallet:null}];await assert.rejects(()=>w.snapshot('other'),e=>e.status===403);
  const {JSDOM}=require('jsdom');const dom=new JSDOM(fs.readFileSync('minha-conta.html','utf8'));global.document=dom.window.document;
  const ui=await import('../customer-wallet.mjs');assert.equal(ui.formatCoins('49'),'4,9');assert.equal(ui.formatCoins('500'),'50,0');assert.equal(ui.formatCents('500'),'R$ 5,00');
- assert.ok(document.querySelector('#walletPanel[hidden]'));document.querySelector('#walletCoins').textContent='50,0';ui.hideWallet();assert.equal(document.querySelector('#walletCoins').textContent,'—');delete global.document;dom.window.close();
+ assert.equal(document.querySelector('#walletPanel'),null);ui.hideWallet();await ui.showWallet(true);assert.equal(document.querySelector('#walletPanel'),null);delete global.document;dom.window.close();
  console.log('PASS wallet API foundation: feature guard, session-scoped read, no issuance or redemption');
 })().catch(e=>{console.error(e);process.exitCode=1});

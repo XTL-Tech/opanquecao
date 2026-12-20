@@ -253,6 +253,8 @@ function within(rect,width){
             });
             await sleep(180);
             const home=await cdp.eval(expression(viewportMetrics));
+            assert.equal(await cdp.eval("!document.getElementById('categoryJump').hidden"),true);
+            if(width>=1100)assert.equal(await cdp.eval("document.querySelector('.premium-hero-copy').getBoundingClientRect().left < document.querySelector('.premium-hero-media').getBoundingClientRect().left"),true);
             assert.equal(home.cards,12);
             assert.equal(home.home,true);
             assert.equal(home.visibleSections,0,'Home deve mostrar apenas categorias');

@@ -39,12 +39,12 @@ async function refreshStatus() {
     } else if (open) {
       label.textContent = data.simulated ? 'DEMONSTRAÇÃO: loja aberta (simulada) • envio de pedidos desativado' : 'Loja aberta • pré-pedidos sujeitos à confirmação';
     } else {
-      label.textContent = data.simulated ? 'DEMONSTRAÇÃO: loja fechada (simulada) • envio de pedidos desativado' : 'Loja fechada no momento • você pode consultar o cardápio';
+      label.textContent = data.simulated ? 'DEMONSTRAÇÃO: loja fechada (simulada) • envio de pedidos desativado' : 'Loja fechada no momento';
     }
   } catch {
     publishStatus({enabled:true,open:false,unknown:true});
     label.hidden = false;
-    label.textContent = 'Não foi possível verificar o funcionamento. Você pode consultar o cardápio.';
+    label.textContent = 'Funcionamento temporariamente indisponível para consulta.';
   } finally { refreshing=false; }
 }
 publishStatus({enabled:true,open:false,unknown:true});

@@ -19,4 +19,14 @@ assert.doesNotMatch(store, /showModal|closed-intro/);
 assert.doesNotMatch(read('minha-conta.html'), /clubAvatars|clubAvatar|escolha seu avatar/i);
 assert.doesNotMatch(read('customer-club.mjs'), /\/img\/avatares|createElement\('img'\)/);
 assert.match(read('customer-club.mjs'), /avatarId:currentAvatar/);
+const account = read('minha-conta.html');
+assert.doesNotMatch(html + account, /PanqueCoins|loyaltyAccountLink|checkoutLoyaltyBenefit|walletPanel|clubPanel/i);
+assert.doesNotMatch(read('customer-account.mjs'), /showClub|showWallet|birthDate|panquecoins/i);
+assert.doesNotMatch(read('cart.mjs'), /panquecoins|checkoutLoyaltyBenefit/i);
+assert.match(account, /id="accountOrdersPanel"/);
+assert.match(html, /<div class="container category-jump"/);
+assert.match(read('visual-release.css'), /\.category-jump[^}]*position:sticky/);
+assert.match(html, /id="localCulture"/);
+assert.match(slider, /touchstart/);
+
 console.log('visual-release: critérios do site público ok');

@@ -10,7 +10,7 @@ function preparePartners(){const gen=++partnersGeneration;checkoutPartners=undef
 const byId = id => document.getElementById(id);
 const cart = [];
 const localMode=window.location.pathname.replace(/\/$/,'')==='/local';
-let digitalOrders=false,deliveryAccountRequired=false,cpfComanda=false,panqueCoinsEnrollment=false,panqueCoinsIssuance=false,orderModeKnown=false,attempt=null;
+let digitalOrders=false,deliveryAccountRequired=false,cpfComanda=false,orderModeKnown=false,attempt=null;
 let deliveryAreasData=null;
 let catalog;
 let sending = false;
@@ -544,16 +544,11 @@ function renderAccountOffer(){
  if(!orderModeKnown)return;
  const connected=!!activeAccount,member=activeAccount?.profile?.hasCpf===true,mode=checkoutForm.elements.fulfillmentType.value;
  const mandatory=(cpfComanda&&mode==='table')||((deliveryAccountRequired||digitalOrders)&&mode==='delivery');
- const heading=byId('savedAccountHeading'),pitch=byId('savedAccountPitch'),benefit=byId('checkoutLoyaltyBenefit'),requirement=byId('checkoutAccountRequirement');
- if(heading)heading.textContent=member?'Você já é de casa!':panqueCoinsEnrollment?'Entre para o PanqueCoins!':connected?'Complete seu cadastro':'Seja de casa!';
- if(pitch)pitch.textContent=member?'Seu CPF está vinculado. Use os dados da sua conta neste pedido.':panqueCoinsEnrollment?'Crie sua conta grátis e vincule seu CPF para participar automaticamente do PanqueCoins.': 'Entre ou crie sua conta para facilitar seus pedidos.';
+ const heading=byId('savedAccountHeading'),pitch=byId('savedAccountPitch'),requirement=byId('checkoutAccountRequirement');
+ if(heading)heading.textContent=member?'Você já é de casa!':connected?'Complete seu cadastro':'Seja de casa!';
+ if(pitch)pitch.textContent=member?'Seu CPF está vinculado. Use os dados da sua conta neste pedido.':'Entre ou crie sua conta para facilitar seus pedidos.';
  if(accountJoin)accountJoin.textContent=member?'Gerenciar minha conta ↗':connected?'Completar cadastro com CPF ↗':'Criar conta grátis ↗';
- if(benefit){benefit.hidden=!panqueCoinsEnrollment;benefit.textContent=panqueCoinsIssuance?'🪙 Ganhe 5% em PanqueCoins sobre produtos elegíveis pagos e concluídos. Resgate em breve.':'🪙 Benefício previsto: 5% em PanqueCoins após a ativação do acúmulo.';}
- if(requirement)requirement.textContent=mandatory&&!member?'Nesta modalidade, o cadastro com CPF é necessário.':!mandatory&&!member?'Você também pode continuar sem cadastro, sem acumular PanqueCoins.':'';
- const main=byId('loyaltyMainBenefit'),detail=byId('loyaltyMainDetail'),eyebrow=byId('loyaltyEyebrow');
- if(eyebrow)eyebrow.textContent=panqueCoinsIssuance?'PANQUECOINS · ACÚMULO ATIVO':'PROGRAMA DE FIDELIDADE';
- if(main)main.textContent=panqueCoinsIssuance?'Ganhe 5% de retorno em PanqueCoins sobre produtos elegíveis pagos e concluídos.':'Seu consumo poderá virar recompensas: 5% de retorno em PanqueCoins sobre produtos elegíveis.';
- if(detail)detail.textContent=panqueCoinsIssuance?'Vincule seu CPF antes de pedir. No consumo local, os créditos entram ao fechar a comanda paga. Resgate em breve.':'Crie sua conta e vincule seu CPF para participar automaticamente. Consulte as condições em Minha conta.';
+ if(requirement)requirement.textContent=mandatory&&!member?'Nesta modalidade, o cadastro com CPF é necessário.':!mandatory&&!member?'Você também pode continuar sem cadastro.':'';
 }
 function showAccountState(){
  const connected=!!activeAccount;
@@ -562,7 +557,6 @@ function showAccountState(){
  if(accountLogout)accountLogout.hidden=!connected;
  if(accountReload)accountReload.hidden=!connected;
  renderAccountOffer();
- const loyalty=byId('loyaltyAccountLink');if(loyalty)loyalty.textContent=connected?'Minha conta →':'Quero fazer parte →';
 }
 function displaySavedAddresses(){
  if(!savedSelect)return;
@@ -795,7 +789,7 @@ async function ensureTurnstile() {
     const response = await fetch('/api/order-config', {cache: 'no-store'});
     if (!response.ok) throw new Error('Não conseguimos iniciar o registro seguro de pedidos.');
     const config = await response.json();
-    deliveryAccountRequired=config.deliveryAccountRequired===true;cpfComanda=config.cpfComanda===true;panqueCoinsEnrollment=config.panqueCoinsEnrollment===true;panqueCoinsIssuance=config.panqueCoinsIssuance===true;
+    deliveryAccountRequired=config.deliveryAccountRequired===true;cpfComanda=config.cpfComanda===true;
     digitalOrders=config.digitalOrders===true;orderModeKnown=true;renderAccountOffer();
     if(localMode&&!digitalOrders)throw new Error('Pedidos presenciais ainda indisponíveis.');
     if (!config.siteKey) throw new Error('O registro pelo bot está indisponível neste momento.');
@@ -1000,7 +994,7 @@ if(localMode){
 }
 if(accountNav)void detectAccount();
 void fetch('/api/order-config',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(c=>{
- orderModeKnown=true;digitalOrders=c.digitalOrders===true;deliveryAccountRequired=c.deliveryAccountRequired===true;cpfComanda=c.cpfComanda===true;panqueCoinsEnrollment=c.panqueCoinsEnrollment===true;panqueCoinsIssuance=c.panqueCoinsIssuance===true;
+ orderModeKnown=true;digitalOrders=c.digitalOrders===true;deliveryAccountRequired=c.deliveryAccountRequired===true;cpfComanda=c.cpfComanda===true;
  if(cpfComanda&&localMode){window.location.replace('/#cardapio');return;}
  if(cpfComanda)setDeliveryMode();
  if(digitalOrders){document.body.classList.add('digital-order-mode');byId('sendOrder').textContent='Enviar pedido à loja';byId('startCheckout').textContent='Continuar pedido';const privacy=document.querySelector('.order-privacy');if(privacy){privacy.replaceChildren(document.createTextNode(localMode?'O pedido inclui mesa, itens e observações. Não informe dados pessoais nas observações. ':'O pedido inclui seus dados de contato, itens e endereço, se necessário. Aguarde o aceite da loja. '));const link=document.createElement('a');link.href='/privacidade.html';link.textContent='Privacidade';privacy.append(link);}}
