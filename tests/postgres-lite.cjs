@@ -47,9 +47,15 @@ const query=(s,p=[])=>pool.query(s,p);
  const guestId=randomUUID(),guest=await digital.guestCustomer(guestId,'Cliente presencial');
  assert.equal(guest.phone,null);await db.createOrder({...order,requestId:guestId,customer:guest,fulfillment:{type:'table',table:'4'},deliveryFeeCents:null,accountSubject:null,contact:{name:'Cliente presencial',phone:null}});
  assert.equal((await db.searchOrders({channel:'table'})).length,1);
- Object.assign(process.env,{VERCEL_ENV:'production',TELEGRAM_APPROVAL_ENABLED:'true',TELEGRAM_APPROVAL_WEBHOOK_SECRET:'a'.repeat(40),TELEGRAM_CHAT_ID:'-100123',TELEGRAM_BOT_TOKEN:'fake',TELEGRAM_APPROVAL_USERS:JSON.stringify({'123':staff.id})});
+ const botId=42,chatId=-100123,token=botId+':fake',secret='a'.repeat(40);
+ const botApi='https://api.telegram.org/bot'+token+'/';
+ const callback=(id,data,user,messageId,text)=>({
+  id,data,from:{id:user,is_bot:false},
+  message:{from:{id:botId,is_bot:true},chat:{id:chatId,type:'supergroup'},message_id:messageId,text}
+ });
+ Object.assign(process.env,{VERCEL_ENV:'production',TELEGRAM_APPROVAL_ENABLED:'true',TELEGRAM_APPROVAL_WEBHOOK_SECRET:secret,TELEGRAM_CHAT_ID:String(chatId),TELEGRAM_BOT_TOKEN:token,TELEGRAM_APPROVAL_USERS:JSON.stringify({'123':staff.id})});
  const telegram=require('../lib/telegram-approval'),calls=[];
- global.fetch=async(url,options)=>{assert.match(url,/^https:\/\/api\.telegram\.org\/botfake\//);calls.push({url,body:JSON.parse(options.body)});return{ok:true,json:async()=>({ok:true})};};
+ global.fetch=async(url,options)=>{assert.ok(String(url).startsWith(botApi));calls.push({url,body:JSON.parse(options.body)});return{ok:true,json:async()=>({ok:true})};};
  const tracking=require('../api/delivery-status');
  const readStatus=async()=>{const res={code:0,setHeader(){},status(n){this.code=n;return this;},json(v){this.body=v;return this;}};await tracking({method:'POST',body:{id}},res);assert.equal(res.code,200);return res.body.status;};
  assert.equal(await readStatus(),'accepted');
@@ -60,8 +66,13 @@ const query=(s,p=[])=>pool.query(s,p);
  assert.equal((await telegram.moveStage(id,staff.id,'deliver',await db.getOrder(id))).status,'delivered');
  assert.equal(await readStatus(),'delivered');
  assert.equal((await accounts.orders(a))[0].status,'delivered');
- const click=async(action,secret='a'.repeat(40),user=123)=>{const r={code:0,setHeader(){},status(n){this.code=n;return this;},json(v){this.body=v;return this;}};await telegram.handler({method:'POST',headers:{'x-telegram-bot-api-secret-token':secret},body:{callback_query:{id:'test',data:action+':'+guestId,from:{id:user},message:{chat:{id:-100123},message_id:1,text:'Pedido fictício'}}}},r);return r;};
- assert.equal((await click('reject','wrong')).code,403);await click('reject','a'.repeat(40),999);assert.equal((await db.getOrder(guestId)).status,'awaiting_acceptance');
+ const click=async(action,webhookSecret=secret,user=123)=>{
+  const r={code:0,setHeader(){},status(n){this.code=n;return this;},json(v){this.body=v;return this;}};
+  await telegram.handler({method:'POST',headers:{'x-telegram-bot-api-secret-token':webhookSecret},
+   body:{callback_query:callback('test',action+':'+guestId,user,1,'Pedido fictício')}},r);
+  return r;
+ };
+ assert.equal((await click('reject','wrong')).code,403);await click('reject',secret,999);assert.equal((await db.getOrder(guestId)).status,'awaiting_acceptance');
  await Promise.all([click('accept'),click('reject')]);const final=(await db.getOrder(guestId)).status;assert.ok(['accepted','cancelled'].includes(final));
  await click(final==='accepted'?'reject':'accept');assert.equal((await db.getOrder(guestId)).status,final);
  assert.equal(calls.filter(c=>c.url.endsWith('/editMessageText')).length,1);
@@ -69,9 +80,10 @@ const query=(s,p=[])=>pool.query(s,p);
  const pairing=require('../lib/telegram-pairing');
  let registered=false;
  global.fetch=async(url,options)=>{
+  assert.ok(String(url).startsWith(botApi));
   if(url.endsWith('/getWebhookInfo'))return {ok:true,json:async()=>({ok:true,result:{url:registered?'https://opanquecao.vercel.app/api/telegram-approval':''}})};
   if(url.endsWith('/setWebhook')){registered=true;return {ok:true,json:async()=>({ok:true,result:true})};}
-  if(url.endsWith('/getMe'))return {ok:true,json:async()=>({ok:true,result:{username:'PanquecaoTestBot'}})};
+  if(url.endsWith('/getMe'))return {ok:true,json:async()=>({ok:true,result:{id:botId,is_bot:true,username:'PanquecaoTestBot'}})};
   if(url.endsWith('/sendMessage'))return {ok:true,json:async()=>({ok:true,result:{message_id:1}})};
   if(url.endsWith('/sendPhoto')){assert.equal(options.body.get('photo').type,'image/png');assert.equal(JSON.parse(options.body.get('reply_parameters')).message_id,1);return {ok:true,json:async()=>({ok:true,result:{message_id:2}})};}
   if(url.endsWith('/editMessageText')||url.endsWith('/answerCallbackQuery'))return {ok:true,json:async()=>({ok:true})};
@@ -96,7 +108,8 @@ const query=(s,p=[])=>pool.query(s,p);
  await assert.rejects(qa.launch(staff),e=>e.status===409);
  const qaClick=async(action,user=321,message=1)=>{
   const res={code:0,setHeader(){},status(n){this.code=n;return this;},json(v){this.body=v;return this;}};
-  await telegram.handler({method:'POST',headers:{'x-telegram-bot-api-secret-token':'a'.repeat(40)},body:{callback_query:{id:'qa-test',data:'qa:'+action+':'+demo.id,from:{id:user},message:{chat:{id:-100123},message_id:message,text:'TESTE'}}}},res);
+  await telegram.handler({method:'POST',headers:{'x-telegram-bot-api-secret-token':secret},
+   body:{callback_query:callback('qa-test','qa:'+action+':'+demo.id,user,message,'TESTE')}},res);
   assert.equal(res.code,200);return (await query('SELECT status FROM dp.telegram_qa_orders WHERE id=$1',[demo.id])).rows[0].status;
  };
  assert.equal(await qaClick('accept',999),'awaiting_acceptance');
@@ -132,7 +145,7 @@ const query=(s,p=[])=>pool.query(s,p);
  assert.ok(output.includes('conferência offline'));
  assert.ok(!output.includes('Caixa contado'));
  assert.ok(!output.includes('PEDIDOS DO DIA'));
- const config={chat:'-100123',token:'fake'};
+ const config={chat:String(chatId),token};
  assert.equal((await cash.nightly(config,today)).sent,true);
  assert.equal((await cash.nightly(config,today)).skipped,true);
  assert.equal((await query('SELECT state FROM dp.telegram_nightly_reports WHERE business_date=$1',[today])).rows[0].state,'sent');
