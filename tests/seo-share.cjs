@@ -65,6 +65,18 @@ for(const category of catalog.categorias){
  assert.ok(doc.querySelector('meta[property="og:image"]')?.content.includes('/img/cardapio/'),'Imagem da categoria: '+slug);
  assert.ok(doc.querySelector('meta[name="twitter:card"]'),'Twitter card ausente: '+slug);
  assert.equal(doc.querySelectorAll('h1').length,1,'H1 exclusivo: '+slug);
+ assert.deepEqual([...doc.querySelectorAll('header.gourmet-header .site-tabs a')].map(a=>a.textContent),
+    [...homeDoc.querySelectorAll('header.gourmet-header .site-tabs a')].map(a=>a.textContent),
+    'Abas do cardápio devem seguir a home: '+slug);
+ for(const style of ['/gourmet.css','/visual-release.css','/accessibility.css']){
+    assert.ok(doc.querySelector('link[rel="stylesheet"][href="'+style+'"]'),'Estilo compartilhado ausente: '+slug);
+ }
+ assert.equal(doc.querySelectorAll('#categoryDisclosure .category-nav a').length,12);
+ assert.equal(doc.querySelector('#categoryDisclosure [aria-current="page"]').getAttribute('href'),'/'+file);
+ assert.equal(doc.querySelectorAll('.menu-grid > .menu-item').length,category.itens.length);
+ assert.equal(doc.querySelector('main #analyticsNotice'),null,'Consentimento não deve interromper o cardápio');
+ assert.ok(doc.querySelector('footer.gourmet-footer #analyticsManage'),'Preferências de privacidade ausentes');
+
  assert.equal(doc.querySelectorAll('.category-nav a').length,12,'Links internos das categorias: '+slug);
  assert.equal(doc.querySelectorAll('li.product').length,category.itens.length,
     'Quantidade e produtos reais no HTML inicial: '+slug);

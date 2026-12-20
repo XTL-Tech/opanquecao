@@ -411,6 +411,17 @@ function within(rect,width){
                 assert.equal(metrics.products,cat.itens.length,'Itens faltando na página SEO: '+cat.id);
                 assert.equal(metrics.first,cat.itens[0].nome,'Produto incorreto na landing: '+cat.id);
                 assert.equal(metrics.headings,1,'Cabeçalho H1 inadequado na landing: '+cat.id);
+                await waitFor(()=>cdp.eval(`Array.from(document.styleSheets).some(s=>s.href?.endsWith('/accessibility.css')) && document.readyState !== 'loading'`),5000);
+                const shared=await cdp.eval(`(() => {
+                    const menu=document.querySelector('.menu-grid');
+                    const count=getComputedStyle(menu).gridTemplateColumns.split(' ').length;
+                    const photo=document.querySelector('.menu-item .item-photo img');
+                    return {count,photo:getComputedStyle(photo).aspectRatio,
+                        tabs:document.querySelectorAll('.site-tabs a').length,
+                        categories:document.querySelectorAll('#categoryDisclosure a').length};
+                })()`);
+                assert.deepEqual(shared,{count:width===390?1:4,photo:width===390?'4 / 3':'16 / 10',tabs:5,categories:12});
+
                 if(width===390&&cat.id==='panquecas-salgadas')await shot('categoria-panquecas-390');
                 if(width===1440&&cat.id==='panquecas-doces')await shot('categoria-doces-1440');
             }
