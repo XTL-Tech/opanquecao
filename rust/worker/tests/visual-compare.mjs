@@ -14,7 +14,7 @@ const files = execFileSync(
   "git",
   [
     "archive",
-    "1db18837d4486638b5b92c18cbe3be161857010b",
+    "d1a4c756e31a02a3de106cdca0d9fa38a71d741b",
     "api/catalog.js",
     "lib",
     "cardapio.json",

@@ -11,6 +11,22 @@ use worker::*;
 #[event(fetch)]
 pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let method = req.method();
+    // Account provider remains disabled. Never accept OTP or profile writes.
+    if req.path() == "/api/customer-account" {
+        let (status, error) = match method {
+            Method::Get | Method::Post => (503, "Serviço temporariamente indisponível."),
+            _ => (405, "Método inválido."),
+        };
+        let mut res = Response::from_json(&serde_json::json!({"error": error}))?.with_status(status);
+        let h = res.headers_mut();
+        h.set("Cache-Control", "private, no-store, max-age=0")?;
+        h.set("X-Content-Type-Options", "nosniff")?;
+        h.set("X-Robots-Tag", "noindex, nofollow, noarchive")?;
+        if status == 405 {
+            h.set("Allow", "GET, POST")?;
+        }
+        return Ok(res);
+    }
     if req.path() == "/api/whatsapp-intent" {
         return checkout::response(req, &env).await;
     }

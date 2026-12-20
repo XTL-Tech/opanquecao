@@ -1,0 +1,101 @@
+import chrome from "@sparticuz/chromium";
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+const origin = "http://127.0.0.1:8795";
+const b = await chromium.launch({
+  args: chrome.args.filter((x) => x !== "--single-process"),
+  executablePath: await chrome.executablePath(),
+});
+try {
+  for (const width of [360, 1366]) {
+    const p = await b.newPage({
+      viewport: { width, height: 800 },
+      isMobile: width === 360,
+      hasTouch: width === 360,
+      serviceWorkers: "block",
+      reducedMotion: "reduce",
+    });
+    p.setDefaultTimeout(6000);
+    await p.route("**/*", (r) =>
+      new URL(r.request().url()).origin === origin &&
+      r.request().method() === "GET"
+        ? r.continue()
+        : r.abort(),
+    );
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(origin);
+    await p.waitForFunction(
+      () => document.querySelectorAll(".menu-item").length >= 80,
+    );
+    const check = async () =>
+      assert.equal(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+        0,
+      );
+    await check();
+    console.log(
+      width,
+      await p.locator(".menu-item").count(),
+      await p.locator("#categoryCards > *").count(),
+    );
+    assert.equal(await p.locator(".menu-item").count(), 83);
+    assert.equal(await p.locator("#categoryCards > *").count(), 12);
+    const slogan = p.locator(".brand-caption small").first();
+    assert.ok(await slogan.isVisible());
+    assert.match(
+      await slogan.innerText(),
+      /MAIS QUE UMA PANQUECA,\s*É O PANQUECÃO/i,
+    );
+    assert.equal(await p.locator("details.delivery-reference").count(), 1);
+    assert.equal(await p.locator("#deliveryStandardFee").count(), 1);
+    assert.equal(await p.locator("#checkoutLoyaltyBenefit").count(), 0);
+    await p.screenshot({ path: "/tmp/panquecao-" + width + ".png" });
+    for (const action of ["state", "config"]) {
+      const r = await p.request.get(
+        origin + "/api/customer-account?action=" + action,
+      );
+      assert.equal(r.status(), 503);
+      assert.match(r.headers()["cache-control"], /no-store/);
+      assert.deepEqual(await r.json(), {
+        error: "Serviço temporariamente indisponível.",
+      });
+    }
+    const links = await p
+      .locator('a[href^="/"]')
+      .evaluateAll((as) => [...new Set(as.map((a) => a.href))]);
+    assert.equal(links.filter((u) => u.includes("/categorias/")).length, 12);
+    for (const href of links) {
+      assert.equal(new URL(href).origin, origin);
+      assert.equal((await p.request.get(href)).status(), 200, href);
+    }
+    console.log("links", links.length);
+    await p.locator("#premiumSearch").fill("panquetudo");
+    await p
+      .locator("#premiumResults")
+      .getByText(/panquetudo/i)
+      .first()
+      .click();
+    await p.locator("#productDialogContent").waitFor();
+    await check();
+    await p.goto(origin + "/categorias/acai.html");
+    await check();
+    await p.locator("#sharePage").waitFor();
+    await p.goto(origin + "/minha-conta.html?origem=checkout");
+    await p.locator("#checkoutReturnNotice").waitFor();
+    await p.waitForFunction(() =>
+      document
+        .querySelector("#accountStatus")
+        .textContent.includes("indisponível"),
+    );
+    assert.equal(await p.locator("#accountDashboard").isVisible(), false);
+    await check();
+    assert.deepEqual(errors, []);
+    console.log("PASS", width);
+    await p.close();
+  }
+} finally {
+  await b.close();
+}
