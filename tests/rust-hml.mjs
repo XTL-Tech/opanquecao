@@ -10,7 +10,8 @@ assert.equal(cfg.vars.XTL_CHECKOUT_ENABLED,'false');
     ['HEAD','/health',200,null],
     ['POST','/health',405,{}],
     ['GET','/api/store-status',503,{open:false,unknown:true}],
-    ['GET','/api/catalog',503,{}],
+    ['GET','/api/catalog',503,{error:'Cardápio temporariamente indisponível. Tente novamente.'}],
+    ['POST','/api/catalog',405,{error:'Método inválido.'}],
     ['GET','/api/order-config',200,{digitalOrders:false,testMode:true}],
     ['GET','/api/delivery-status',405,{error:'Método inválido'}],
     ['POST','/api/delivery-status',503,{error:'Acompanhamento indisponível'}],
@@ -31,4 +32,17 @@ assert.equal(cfg.vars.XTL_CHECKOUT_ENABLED,'false');
     }
     console.log('PASS',method,path,status);
   }
+}
+
+// Optional second local Worker started with --port 8794 --var CATALOG_SOURCE:file
+if (process.env.XTL_TEST_FILE_CATALOG === '1') {
+  const menu = JSON.parse(readFileSync('cardapio.json', 'utf8'));
+  for (const category of menu.categorias) {
+    category.itens = category.itens.filter(item => item.available !== false);
+  }
+  const response = await fetch('http://127.0.0.1:8794/api/catalog');
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await response.json(), menu);
+  console.log('PASS GET /api/catalog file', menu.categorias.length, 'categories');
 }
