@@ -41,7 +41,7 @@ pub async fn delivery(mut req: Request, env: &Env) -> Result<Response> {
         || !env
             .var("BACKOFFICE_PROVIDER")
             .is_ok_and(|v| v.to_string() == "neon")
-        || !env.secret("DATABASE_URL").is_ok_and(|s| {
+        || !env.secret("XTL_DELIVERY_DATABASE_URL").is_ok_and(|s| {
             Url::parse(&s.to_string()).is_ok_and(|u| {
                 matches!(u.scheme(), "postgres" | "postgresql")
                     && u.host_str().is_some_and(|h| h.ends_with(".neon.tech"))
@@ -59,7 +59,7 @@ pub async fn delivery(mut req: Request, env: &Env) -> Result<Response> {
     let Some(id) = body.as_ref().and_then(tracking_id) else {
         return reply(400, json!({"error":"Pedido inválido"}));
     };
-    let Ok(data) = super::neon::query_read(env, TRACKING_SQL, json!([id])).await else {
+    let Ok(data) = super::neon::tracking(env, id).await else {
         return unavailable();
     };
     let (code, payload) = tracking_result(&data);

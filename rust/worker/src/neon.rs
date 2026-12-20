@@ -1,12 +1,27 @@
 use serde_json::{json, Value};
 use worker::*;
 
-pub(crate) async fn query_read(
+pub(crate) async fn query_read(env: &Env, statement: &str, params: Value) -> Result<Value> {
+    query_with_secret(env, statement, params, "DATABASE_URL").await
+}
+
+pub(crate) async fn tracking(env: &Env, id: &str) -> Result<Value> {
+    query_with_secret(
+        env,
+        opanquecao_core::tracking::TRACKING_SQL,
+        json!([id]),
+        "XTL_DELIVERY_DATABASE_URL",
+    )
+    .await
+}
+
+async fn query_with_secret(
     env: &Env,
     statement: &str,
     params: Value,
+    secret: &str,
 ) -> Result<Value> {
-    let unavailable = || Error::RustError("Catalog unavailable".into());
+    let unavailable = || Error::RustError("Database unavailable".into());
 
     if env.var("BACKOFFICE_ENABLED")?.to_string() != "true"
         || env.var("BACKOFFICE_PROVIDER")?.to_string() != "neon"
@@ -14,7 +29,7 @@ pub(crate) async fn query_read(
         return Err(unavailable());
     }
 
-    let connection = env.secret("DATABASE_URL")?.to_string();
+    let connection = env.secret(secret)?.to_string();
     let parsed = Url::parse(&connection).map_err(|_| unavailable())?;
 
     if !matches!(parsed.scheme(), "postgres" | "postgresql")
@@ -50,8 +65,7 @@ pub(crate) async fn query_read(
         .with_redirect(RequestRedirect::Manual)
         .with_body(Some(body.to_string().into()));
 
-    let request = Request::new_with_init(&endpoint, &init)
-        .map_err(|_| unavailable())?;
+    let request = Request::new_with_init(&endpoint, &init).map_err(|_| unavailable())?;
 
     let mut response = Fetch::Request(request)
         .send()
@@ -74,7 +88,8 @@ pub async fn load_catalog(env: &Env) -> Result<Value> {
         env,
         "SELECT data::text FROM dp.catalog WHERE id=$1 LIMIT 1",
         json!(["opanquecao"]),
-    ).await?;
+    )
+    .await?;
 
     let raw = result
         .get("rows")
@@ -86,8 +101,7 @@ pub async fn load_catalog(env: &Env) -> Result<Value> {
         .and_then(Value::as_str)
         .ok_or_else(unavailable)?;
 
-    let catalog: Value = serde_json::from_str(raw)
-        .map_err(|_| unavailable())?;
+    let catalog: Value = serde_json::from_str(raw).map_err(|_| unavailable())?;
 
     if !catalog
         .get("categorias")

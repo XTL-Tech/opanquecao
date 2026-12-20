@@ -1,4 +1,4 @@
-// Run after worker-build --release --no-opt from rust/worker.
+// From root, start wrangler dev --local --ip 127.0.0.1 --port 8793 after building the Worker.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const cfg=JSON.parse(readFileSync('wrangler.jsonc','utf8'));

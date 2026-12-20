@@ -17,7 +17,8 @@ pub fn tracking_id(value: &Value) -> Option<&str> {
     .then_some(id)
 }
 
-pub const TRACKING_SQL:&str="SELECT status FROM dp.orders WHERE request_id=$1 AND origin='site' AND fulfillment->>'type' IN ('delivery','pickup','table') AND created_at>now()-interval '24 hours' LIMIT 1";
+pub const TRACKING_SQL: &str =
+    "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 
 pub fn tracking_result(data: &Value) -> (u16, Value) {
     let unavailable = json!({"error":"Acompanhamento indisponível"});
