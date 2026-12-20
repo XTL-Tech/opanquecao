@@ -260,8 +260,7 @@ function within(rect,width){
                     const h=document.querySelector('header.gourmet-header');
                     const brand=h.querySelector('.restaurant-logo').getBoundingClientRect();
                     const nav=h.querySelector('.site-tabs').getBoundingClientRect();
-                    const cta=h.querySelector('.header-cta').getBoundingClientRect();
-                    return {height:h.getBoundingClientRect().height, ordered:brand.right<=nav.left+1&&nav.right<=cta.left+1};
+                    return {height:h.getBoundingClientRect().height, ordered:brand.right<=nav.left+1};
                 })()`);
                 assert.ok(header.height<=150&&header.ordered,'Cabeçalho desktop deve ter uma linha: '+JSON.stringify(header));
             }

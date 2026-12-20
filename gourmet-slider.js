@@ -8,6 +8,7 @@ const slides=[
 const hero=document.querySelector('.premium-hero');
 const media=hero.querySelector('.premium-hero-media img');
 const pause=document.getElementById('heroPause');
+const liteSource=document.getElementById('heroLiteSource');
 const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
 let index=0,timer=null,paused=motion.matches,hover=false,focus=false;
 function stop(){if(timer!==null)clearTimeout(timer);timer=null;}
@@ -23,6 +24,7 @@ function reflectPause(){
 function render(next){
  index=(next+slides.length)%slides.length;
  const slide=slides[index];
+ if(liteSource)liteSource.srcset=slide.image.replace('/cardapio/','/cardapio-lite/');
  media.src=slide.image;media.alt=slide.alt;
  document.getElementById('premiumHeroText').textContent=slide.description;
  const cta=document.getElementById('premiumCta');

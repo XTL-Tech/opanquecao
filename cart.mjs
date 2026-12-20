@@ -191,6 +191,7 @@ function refresh() {
     byId('cartCount').textContent = quantity ? quantity + (quantity === 1 ? ' item no pedido' : ' itens no pedido') : 'Vamos escolher algo gostoso?';
     byId('cartEmpty').hidden = !!cart.length;
     byId('cartSummary').hidden = !cart.length;
+    byId('cartWhatsAppHint').hidden = !checkoutStep || digitalOrders;
     byId('cartTotal').textContent = money(total);
     byId('sendOrder').disabled = !cart.length || sending || !storeOpenForOrders || (localMode&&!digitalOrders);
     byId('sendOrder').hidden=!storeOpenForOrders||(localMode&&!digitalOrders);
@@ -514,7 +515,7 @@ function updateOtherNeighborhood() {
     otherNeighborhood.disabled = !show || checkoutForm.elements.fulfillmentType.value !== 'delivery';
     otherNeighborhood.required = show && !otherNeighborhood.disabled;
     const fee=standardDeliveryFee(checkoutForm.elements.deliveryCity.value,neighborhoodSelect.value,deliveryAreasData);
-    const out=byId('deliveryStandardFee');if(out){const subtotal=cart.reduce((n,l)=>n+l.cents*l.quantity,0);out.textContent=fee===null?'Taxa para esta localidade: a confirmar pela loja.':'Tele-entrega: '+money(fee)+' · Total: '+money(subtotal+fee)+(deliveryAreasData?.prepaidPixCities?.includes(checkoutForm.elements.deliveryCity.value)?' · Pix antes do preparo. Cobertura a confirmar.':'');}
+    const out=byId('deliveryStandardFee');if(out){const subtotal=cart.reduce((n,l)=>n+l.cents*l.quantity,0);out.textContent=!checkoutForm.elements.deliveryCity.value||!neighborhoodSelect.value?'Selecione sua cidade e bairro para ver a taxa.':fee===null?'Taxa para esta localidade: a confirmar pela loja.':'Tele-entrega: '+money(fee)+' · Total: '+money(subtotal+fee)+(deliveryAreasData?.prepaidPixCities?.includes(checkoutForm.elements.deliveryCity.value)?' · Pix antes do preparo. Cobertura a confirmar.':'');}
 }
 checkoutForm.elements.deliveryNeighborhood.addEventListener('change', updateOtherNeighborhood);
 async function populateDeliveryNeighborhoods() {
@@ -551,9 +552,10 @@ function renderAccountOffer(){
  const mandatory=(cpfComanda&&mode==='table')||((deliveryAccountRequired||digitalOrders)&&mode==='delivery');
  const heading=byId('savedAccountHeading'),pitch=byId('savedAccountPitch'),requirement=byId('checkoutAccountRequirement');
  byId('checkoutAccount').dataset.required=String(mandatory&&!member);
+ byId('checkoutAccount').dataset.compact=String(!connected&&!mandatory);
  if(heading)heading.textContent=member?'Conta conectada':mandatory?'CPF necessário':'Minha conta · opcional';
  if(pitch)pitch.textContent=member?'Use os dados salvos para agilizar o pedido.':'';
- if(accountJoin)accountJoin.textContent=member?'Gerenciar minha conta ↗':connected?'Completar cadastro com CPF ↗':'Entrar ou criar conta ↗';
+ if(accountJoin)accountJoin.textContent=member?'Gerenciar minha conta ↗':connected?'Completar cadastro com CPF ↗':mandatory?'Entrar ou criar conta ↗':'Entrar ou criar conta (opcional) ↗';
  if(requirement)requirement.textContent=mandatory&&!member&&mode!=='table'?'Entre ou crie uma conta com CPF para pedir por entrega.':'';
 }
 function showAccountState(){

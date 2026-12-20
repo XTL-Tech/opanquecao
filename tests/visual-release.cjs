@@ -33,7 +33,7 @@ const storySection=html.match(/<section id="nossa-historia"[\s\S]+?(?=<section c
 assert.ok(storySection);
 assert.equal((storySection.match(/<article class="story-frame"/g)||[]).length,3);
 assert.match(storySection, /<img src="\/img\/nova-hartz\/cidade.webp"[^>]*loading="lazy"/);
-assert.match(storySection, /Vista de Nova Hartz, onde nasceu o Panquecão/);
+assert.match(storySection, /Vista de Nova Hartz, com a cidade aos pés dos morros/);
 assert.match(storySection, /CC BY-SA 4\.0/);
 assert.doesNotMatch(storySection, /\+5 mil|10 anos/);
 assert.match(html, /<small>MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO<\/small>/);
@@ -51,7 +51,7 @@ assert.match(html, /placeholder="Prato ou ingrediente"/);
 
 const tourism=read('turismo-nova-hartz.html');
 assert.match(tourism, /class="local-photo gallery-waterfall"/);
-assert.match(tourism, /Cor e enquadramento ajustados/);
+assert.match(tourism, /Foto editada/);
 assert.match(read('turismo-nova-hartz.css'), /gallery-waterfall img\{[^}]*filter:/);
 
 assert.match(storySection, /<img src="\/img\/nova-hartz\/panquecao-fachada.webp"/);
@@ -65,6 +65,8 @@ assert.deepEqual(chapters.map(chapter=>{
 }),expectedStoryPhotos);
 assert.equal((storySection.match(/<img /g)||[]).length,3,'Sem repetir fotos fora dos capítulos');
 assert.match(chapters[1],/Imagem ilustrativa/);
+assert.match(chapters[0],/Sandro de Souza Fagundes/);
+assert.doesNotMatch(storySection,/Foto do acervo do Panquecão/);
 
 assert.doesNotMatch(storySection, /story-photo-links|google\.com\/maps\/search/);
 assert.match(read('visual-release.css'), /\.local-story \.local-photo img[^{]*\{[^}]*height:auto/);
@@ -78,4 +80,10 @@ assert.ok(html.indexOf('id="premiumCta"') < html.indexOf('id="analyticsNotice"')
 assert.ok(html.indexOf('class="fulfillment-choice"') < html.indexOf('id="customerName"'));
 assert.ok(html.indexOf('id="customerName"') < html.indexOf('id="checkoutAccount"'));
 
+assert.doesNotMatch(html, /class="header-cta"/,'Não duplicar a entrada do cardápio no cabeçalho');
+assert.match(html, /<details class="footer-categories">/);
+assert.match(html, /<picture><source id="heroLiteSource"[^>]*cardapio-lite/);
+assert.match(html, /id="deliveryStandardFee" role="status"/);
+assert.match(html, /<details class="delivery-reference">/);
+assert.match(html, /<p class="order-terms">Pré-pedidos sujeitos à confirmação do estabelecimento/);
 console.log('visual-release: critérios do site público ok');
