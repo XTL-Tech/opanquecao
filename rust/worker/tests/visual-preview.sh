@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Local visual baseline only. No secrets, deploy, or commercial backend.
 set -euo pipefail
-ref=1db18837d4486638b5b92c18cbe3be161857010b
+ref=d1a4c756e31a02a3de106cdca0d9fa38a71d741b
 git cat-file -e "$ref^{commit}"
 test -s rust/worker/build/index_bg.wasm
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/public"
-git archive "$ref" ai categorias favicons img accessibility.css cardapio.json cart.mjs customer-account-client.mjs customer-account.css customer-account.mjs customer-club.mjs customer-wallet.mjs delivery-areas.json franquias.html fulfillment.mjs gourmet-slider.js gourmet.css index.html llms-full.txt llms.txt local-icon.svg local-order.css local-worker.js local.webmanifest meta-pixel.js minha-conta.html order-catalog.mjs partners-config.mjs partners.mjs payment.mjs privacidade.html robots.txt sitemap.xml store-hours-client.mjs turismo-nova-hartz.css turismo-nova-hartz.html visual-release.css whatsapp-order.mjs | tar -x -C "$tmp/public"
+git archive "$ref" ai categorias favicons img accessibility.css cardapio.json cart.mjs category-page.css category-page.js customer-account-client.mjs customer-account.css customer-account.mjs customer-club.mjs customer-wallet.mjs delivery-areas.json franquias.html fulfillment.mjs gourmet-slider.js gourmet.css index.html llms-full.txt llms.txt local-icon.svg local-order.css local-worker.js local.webmanifest meta-pixel.js minha-conta.html order-catalog.mjs partners-config.mjs partners.mjs payment.mjs privacidade.html robots.txt sitemap.xml store-hours-client.mjs turismo-nova-hartz.css turismo-nova-hartz.html visual-release.css whatsapp-order.mjs | tar -x -C "$tmp/public"
 git archive "$ref" tests/visual-release.cjs tests/store-hours-display.cjs | tar -x -C "$tmp"
 export NODE_PATH="$PWD/node_modules"
 (cd "$tmp/public" && node ../tests/visual-release.cjs && node ../tests/store-hours-display.cjs)
