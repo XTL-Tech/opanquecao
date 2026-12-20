@@ -8,7 +8,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL) {
+async function test(c, url, reader, accountURL, notifyURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -69,6 +69,22 @@ async function test(c, url, reader, accountURL) {
 import worker from './worker/shim.mjs'
 const localFetch=globalThis.fetch.bind(globalThis)
 globalThis.fetch=async req=>{
+ if(req.url==='https://telegram.invalid/botfixture/sendMessage'){
+   const body=await req.json()
+   const reject=()=>Response.json({ok:false})
+   if(req.method!=='POST'||body.chat_id!==-1001234567890) return reject()
+   const buttons=body.reply_markup.inline_keyboard[0]
+   const id=buttons[0].callback_data.slice(7)
+   if(buttons[0].callback_data!=='accept:'+id||buttons[1].callback_data!=='reject:'+id) return reject()
+   if(!body.text.includes('#'+id.slice(0,8).toUpperCase())) return reject()
+   if(/Teste|51900000000|Sintética|example.test|latitude/.test(JSON.stringify(body))) return reject()
+   if(id.startsWith('edcba321')) {
+     if(!body.text.includes('Entrega')||!body.text.includes('R$ 20,50')) return reject()
+     return Response.json({ok:true,result:{message_id:17,chat:{id:body.chat_id}}})
+   }
+   if(id.startsWith('abcde123')) return Response.json({ok:true,result:{message_id:18,chat:{id:-1}}})
+   return new Response('invalid JSON',{status:200})
+ }
  if(req.url==='https://api.local.neon.tech/sql')return localFetch('${localSQL}',{method:req.method,headers:req.headers,body:await req.text(),redirect:'manual'})
  if(req.url==='https://customer.example/auth/get-session'){
    const cookie=req.headers.get('cookie')
@@ -113,6 +129,7 @@ export default worker`,
             Object.entries({
               XTL_ORDER_DATABASE_URL: url,
               XTL_ACCOUNT_DATABASE_URL: accountURL,
+              XTL_NOTIFY_DATABASE_URL: notifyURL,
               XTL_ACCOUNT_SANDBOX: "true",
               CUSTOMER_OTP_HMAC_KEY: "a".repeat(64),
               CUSTOMER_CPF_HMAC_KEY: "b".repeat(64),
@@ -300,6 +317,29 @@ export default worker`,
     await c.query("UPDATE dp.customer_otp_limits SET requested_at=now()-interval '2 minutes'");
     const { accountJourney } = await import("./account-browser.mjs");
     await accountJourney(mf,origin);
+    const notify = async () => {
+      const response = await mf.dispatchFetch(origin+"/__qa/notify",{method:"POST"});
+      assert.equal(response.status,200);
+      return response.text();
+    };
+    assert.deepEqual((await Promise.all([notify(),notify()])).sort(),["sent","uncertain"]);
+    assert.equal(await notify(),"empty");
+    await c.query("GRANT INSERT(request_id,event_type) ON dp.xtl_order_outbox TO xtl_checkout_access");
+    assert.equal(await post({requestId:"ccccc123-1111-4111-8111-111111111111"}),201);
+    assert.equal(await notify(),"uncertain");
+    assert.equal(await notify(),"empty");
+    const outcome = await c.query(`
+      SELECT ref_code,state,telegram_state,attempts,sent_at IS NOT NULL AS confirmed
+      FROM dp.xtl_order_outbox JOIN dp.orders USING(request_id) ORDER BY ref_code`);
+    assert.deepEqual(outcome.rows.map(r=>[r.ref_code,r.state,r.telegram_state,r.attempts,r.confirmed]),[
+      ["ABCDE123","uncertain","uncertain",1,false],
+      ["CCCCC123","uncertain","uncertain",1,false],
+      ["EDCBA321","sent","sent",1,true],
+    ]);
+    console.log("PASS Telegram isolated sender, matching chat, malformed response and no retry");
+    // Fresh orders for the independent SQL concurrency/expiry contract.
+    for (const prefix of ["dddd1122","eeee1122"])
+      assert.equal(await post({requestId:prefix+"-1111-4111-8111-111111111111"}),201);
   } finally {
     bridge.close();
     await mf.dispose();
@@ -400,19 +440,20 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     const restricted = await db(database,"account_login",accountPass);
     await assert.rejects(restricted.query("SELECT * FROM dp.customer_accounts"), denied);
     await restricted.end();
-    await test(
-      c,
-      "postgres://checkout_login:" + pass + "@127.0.0.1:55433/" + database,
-      reader,
-      "postgres://account_login:" + accountPass + "@127.0.0.1:55433/" + database,
-    );
-    // Claim concurrently in independent transactions without contacting any provider.
     const notifyPass = randomBytes(16).toString("hex");
     await c.query(
       "CREATE ROLE notifier LOGIN PASSWORD '" +
         notifyPass +
         "' IN ROLE xtl_notify_access",
     );
+    await test(
+      c,
+      "postgres://checkout_login:" + pass + "@127.0.0.1:55433/" + database,
+      reader,
+      "postgres://account_login:" + accountPass + "@127.0.0.1:55433/" + database,
+      "postgres://notifier:" + notifyPass + "@127.0.0.1:55433/" + database,
+    );
+    // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);
     const b = await db(database, "notifier", notifyPass);
     await assert.rejects(
@@ -447,7 +488,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     assert.equal(
       (
         await c.query(
-          "SELECT 1 FROM dp.xtl_order_outbox q JOIN dp.orders o USING(request_id) WHERE q.state='uncertain' AND q.attempts=1 AND o.telegram_state='uncertain'",
+          "SELECT 1 FROM dp.xtl_order_outbox q JOIN dp.orders o USING(request_id) WHERE o.ref_code IN ('DDDD1122','EEEE1122') AND q.state='uncertain' AND q.attempts=1 AND o.telegram_state='uncertain'",
         )
       ).rowCount,
       2,
