@@ -8,15 +8,18 @@ module.exports = async function panelContract(client, id) {
   assert.equal(Number(client.port), 55433);
   assert.match(client.database, /^migrations[0-9]+$/);
   const config = {
-    BACKOFFICE_ENABLED:'true', BACKOFFICE_PROVIDER:'neon',
+    LITE_ADMIN_ENABLED:'false', BACKOFFICE_ENABLED:'true', BACKOFFICE_PROVIDER:'neon',
     DIGITAL_ORDERS_ENABLED:'true', DATABASE_URL:'postgres://fixture@localhost.invalid/test',
   };
   const previous = Object.keys(config).map(k=>[k,process.env[k]]);
   const path = require.resolve('@neondatabase/serverless');
   const old = require.cache[path];
+  let pending = Promise.resolve();
   const adapter = {
     async query(sql,params=[]) {
-      try { return (await client.query(sql,params)).rows; }
+      const result = pending.then(()=>client.query(sql,params));
+      pending = result.catch(()=>{});
+      try { return (await result).rows; }
       catch (e) { console.error('Local panel SQL',e.code,e.message); throw e; }
     },
   };
@@ -51,7 +54,17 @@ module.exports = async function panelContract(client, id) {
     await assert.rejects(post('order_status',{...accept,expectedFee:0}),e=>e.status===409);
     const {order} = await post('order_status',accept);
     assert.match(telegram.customerMessage(id,order),/EDCBA321.*pedido aceito/i);
-    const kitchen = await get('dashboard',{}, {id:'fixture-kitchen',role:'kitchen'});
+    const kitchenUser = {id:'fixture-kitchen',role:'kitchen'};
+    await assert.rejects(get('dashboard',{},kitchenUser),e=>e.status===403);
+    // Digital orders select the admin-only Lite panel. Test the separate
+    // operational mode explicitly, then restore Lite before financial actions.
+    let kitchen;
+    try {
+      process.env.DIGITAL_ORDERS_ENABLED='false';
+      kitchen = await get('dashboard',{},kitchenUser);
+    } finally {
+      process.env.DIGITAL_ORDERS_ENABLED='true';
+    }
     assert.deepEqual(kitchen.orders.map(x=>x.request_id),[id]);
     assert.equal(kitchen.orders[0].items[0].product,'Suco');
     assert.doesNotMatch(JSON.stringify(kitchen),/51900000000|Rua Sintética|customer_phone|cpf_hash/);
@@ -69,6 +82,7 @@ module.exports = async function panelContract(client, id) {
     for(const [key,value] of previous) {
       if(value===undefined) delete process.env[key]; else process.env[key]=value;
     }
+    await pending;
     await client.query('ROLLBACK');
   }
 };
