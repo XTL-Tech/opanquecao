@@ -256,6 +256,8 @@ export default worker`,
         },
       ],
     );
+    const { default: panelContract } = await import("./panel-contract.cjs");
+    await panelContract(c,delivery.requestId);
     async function track(id, status) {
       const r = await mf.dispatchFetch(origin + "/api/delivery-status", {
         method: "POST",
@@ -332,6 +334,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
   if (name === "migrations") {
     for (const file of [
       "001_backoffice",
+      "004_operational_roles",
       "013_store_hours",
       "014_customer_accounts",
       "100_customer_cpf_delivery",
@@ -339,6 +342,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       "102_account_order_contacts",
       "103_catalog_availability",
       "104_panquecoins_enrollment",
+      "121_reporting_order_scope",
     ]) {
       await c.query(read("neon/migrations/" + file + ".sql"));
     }
