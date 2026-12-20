@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Local visual baseline only. No secrets, deploy, or commercial backend.
+set -euo pipefail
+ref=1db18837d4486638b5b92c18cbe3be161857010b
+git cat-file -e "$ref^{commit}"
+test -s rust/worker/build/index_bg.wasm
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir "$tmp/public"
+git archive "$ref" ai categorias favicons img accessibility.css cardapio.json cart.mjs customer-account-client.mjs customer-account.css customer-account.mjs customer-club.mjs customer-wallet.mjs delivery-areas.json franquias.html fulfillment.mjs gourmet-slider.js gourmet.css index.html llms-full.txt llms.txt local-icon.svg local-order.css local-worker.js local.webmanifest meta-pixel.js minha-conta.html order-catalog.mjs partners-config.mjs partners.mjs payment.mjs privacidade.html robots.txt sitemap.xml store-hours-client.mjs turismo-nova-hartz.css turismo-nova-hartz.html visual-release.css whatsapp-order.mjs | tar -x -C "$tmp/public"
+git archive "$ref" tests/visual-release.cjs tests/store-hours-display.cjs | tar -x -C "$tmp"
+export NODE_PATH="$PWD/node_modules"
+(cd "$tmp/public" && node ../tests/visual-release.cjs && node ../tests/store-hours-display.cjs)
+# Optional experiment limited to low-density, small viewports.
+if [[ ${XTL_SMALL_HERO:-0} == 1 ]]; then
+  sed -i 's|<img src="/img/cardapio/c02-p15.webp"|<img srcset="/img/cardapio-lite/c02-p15.webp 560w, /img/cardapio/c02-p15.webp 1448w" sizes="(max-width: 560px) 100vw, 1448px" src="/img/cardapio/c02-p15.webp"|' "$tmp/public/index.html"
+  sed -i "s/media.src=slide.image;/media.src=slide.image;media.removeAttribute('srcset');/" "$tmp/public/gourmet-slider.js"
+fi
+cat >"$tmp/public/_headers" <<'HEADERS'
+/*
+  X-Robots-Tag: noindex, nofollow
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; frame-src 'none'
+HEADERS
+cp -R rust/worker/build "$tmp/build"
+cat >"$tmp/wrangler.json" <<'CONFIG'
+{
+  "name": "panquecao-local-preview",
+  "main": "build/worker/shim.mjs",
+  "compatibility_date": "2026-12-16",
+  "assets": {"directory": "public"},
+  "vars": {"CATALOG_SOURCE": "file", "XTL_CHECKOUT_ENABLED": "false", "XTL_CHECKOUT_SANDBOX": "false", "BACKOFFICE_ENABLED": "false"}
+}
+CONFIG
+wrangler=$PWD/node_modules/.bin/wrangler
+cd "$tmp"
+WRANGLER_SEND_METRICS=false "$wrangler" dev --local --config wrangler.json --ip 127.0.0.1 --port 8795
