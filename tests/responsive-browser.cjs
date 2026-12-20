@@ -19,7 +19,7 @@ const server=http.createServer((req,res)=>{
     }
     if(url.pathname==='/api/store-status'){
         res.writeHead(200,{'Content-Type':'application/json'});
-        res.end(JSON.stringify(visualStoreClosed?{enabled:true,open:false, reason:'outside_hours'}:{enabled:false,open:true}));return;
+        res.end(JSON.stringify(visualStoreClosed?{enabled:true,open:false,reason:'scheduled_closed',date:'2026-12-20',weeklySchedule:{0:[{start:'19:00',end:'23:00'}],1:[],2:[],3:[{start:'19:00',end:'23:00'}],4:[{start:'19:00',end:'23:00'}],5:[{start:'19:00',end:'23:00'}],6:[{start:'19:00',end:'23:00'}]}}:{enabled:false,open:true}));return;
     }
     const pathname=decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname);
     const filename=path.resolve(root,'.'+pathname);
@@ -480,6 +480,11 @@ function within(rect,width){
         assert.equal(await cdp.eval("getComputedStyle(document.getElementById('openCart')).display"),'none');
         assert.equal(await cdp.eval("document.getElementById('categoryHome').hidden"),false);
         assert.match(await cdp.eval("document.getElementById('storeOpenStatus').textContent"),/Loja fechada/);
+        assert.equal(await cdp.eval("document.getElementById('storeToday').textContent"),'Hoje, domingo: 19h às 23h');
+        assert.equal(await cdp.eval("document.querySelectorAll('#storeWeekList button').length"),7);
+        await cdp.eval("document.querySelector('#storeWeekList [data-day=\"1\"]').click()");
+        assert.equal(await cdp.eval("document.getElementById('storeToday').textContent"),'Segunda-feira: fechado');
+        assert.equal(await cdp.eval("document.querySelector('#storeWeekList [data-day=\"1\"]').getAttribute('aria-pressed')"),'true');
         const contrast=await cdp.eval(`(() => {
             const e=document.getElementById('storeOpenStatus');
             const luminance=color=>color.match(/[\\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4})

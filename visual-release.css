@@ -85,3 +85,21 @@
   body > header.gourmet-header .site-tabs a { flex:none; white-space:nowrap; padding-inline:7px; }
   body > header.gourmet-header .header-cta { display:inline-flex; justify-self:end; }
 }
+
+.store-hours { margin-top:9px; max-width:26rem; }
+.premium-hero .store-hours p#storeOpenStatus:not([hidden]) { display:flex; align-items:center; gap:8px; margin:0; color:#fff4dd; font-size:.86rem; line-height:1.45; }
+#storeOpenStatus::before { content:""; width:.46rem; height:.46rem; flex:0 0 .46rem; border-radius:50%; background:#eecb90; }
+#storeOpenStatus[data-state="open"]::before { background:#c5e5ae; }
+.premium-hero .store-hours #storeToday:not([hidden]) { min-height:0; margin:4px 0 0; color:#fff8eb; font-size:1rem; font-weight:700; line-height:1.45; }
+#storeWeek { margin-top:8px; }
+#storeWeekList { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
+#storeWeekList button { min-width:0; min-height:44px; border:1px solid #fff4dd6b; border-radius:8px; background:transparent; color:#fff4dd; padding:4px 0; font:700 .79rem/1.2 system-ui,sans-serif; cursor:pointer; }
+#storeWeekList button.regular-closed { color:#f4d9ca; font-weight:500; }
+#storeWeekList button[aria-current="date"] { border-color:#f0c98f; }
+#storeWeekList button[aria-pressed="true"] { background:#fff4dd; color:#512130; border-color:#fff4dd; font-weight:800; }
+#storeWeekList button:focus-visible,.store-hours:focus-visible { outline:2px solid #fff4dd; outline-offset:2px; }
+
+body .premium-hero-media > .photo-note { font-size:.72rem; font-weight:500; line-height:1.2; background:#302228c7; color:#fff7ef; padding:3px 7px; border-radius:6px; }
+body .item-photo figcaption { font-size:.73rem; font-weight:400; line-height:1.4; margin-top:4px; color:#665954; }
+body .local-photo figcaption, .story-photo figcaption { font-size:.73rem; font-weight:400; line-height:1.45; }
+body .local-photo figcaption a, .story-photo figcaption a { font-weight:400; text-underline-offset:.14em; text-decoration-thickness:1px; }

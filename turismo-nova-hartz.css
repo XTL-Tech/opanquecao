@@ -3,3 +3,4 @@
 .tourism-choices{display:flex;gap:10px;flex-wrap:wrap}
 .tourism-choices .button{display:inline-flex;align-items:center;min-height:44px}
 #heranca,#natureza{scroll-margin-top:24px}
+.local-photo figcaption,.local-photo figcaption a{font-size:.73rem;font-weight:400;line-height:1.45;text-underline-offset:.14em;text-decoration-thickness:1px}

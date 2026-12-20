@@ -34,6 +34,6 @@ const storySection=html.match(/<section id="nossa-historia"[\s\S]+?(?=<section c
 assert.ok(storySection);
 assert.equal((storySection.match(/<article class="story-frame"/g)||[]).length,3);
 assert.match(storySection, /<img src="\/img\/nova-hartz\/cidade.webp"[^>]*loading="lazy"/);
-assert.match(storySection, /Foto de Nova Hartz, não é acervo da família/);
+assert.match(storySection, /Vista de Nova Hartz, onde nasceu o Panquecão/);
 assert.match(storySection, /CC BY-SA 4\.0/);
 assert.doesNotMatch(storySection, /\+5 mil|10 anos/);

@@ -1,5 +1,13 @@
-// Consulta dinâmica do horário; não adota o relógio local para decidir se aceita pedido.
+// O relógio e as permissões de pedido continuam vindo do servidor.
 const label = document.getElementById('storeOpenStatus');
+const today = document.getElementById('storeToday');
+const week = document.getElementById('storeWeek');
+const weekList = document.getElementById('storeWeekList');
+const days = ['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
+const mondayFirst = [1,2,3,4,5,6,0];
+const shortDays = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+const fullDays = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
+let selectedDay=null,currentDay=null,calendarDate=null,calendarData=null,calendarHours=null;
 let refreshing = false;
 function publishStatus(detail) {
   window.storeOperationStatus = detail;
@@ -7,49 +15,109 @@ function publishStatus(detail) {
   document.documentElement.classList.toggle('store-lights-off', closed);
   document.dispatchEvent(new CustomEvent('store-operation-status',{detail}));
 }
+function displayTime(raw) {
+  if(typeof raw!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(raw))return null;
+  const [h,m]=raw.split(':');
+  return Number(h)+'h'+(m==='00'?'':m);
+}
+function dayShift(windows) {
+  if(!Array.isArray(windows)||windows.length>16)return null;
+  const periods=windows.map(range=>{
+    const a=displayTime(range?.start),b=displayTime(range?.end);
+    return a&&b&&range.start<range.end?a+' às '+b:null;
+  });
+  return periods.includes(null)?null:periods.join(' e ');
+}
+function dayIndex(date) {
+  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;
+  const day=new Date(date+'T00:00:00Z');
+  return Number.isFinite(day.getTime())&&day.toISOString().slice(0,10)===date?day.getUTCDay():null;
+}
+function showStatus(text,state) {
+  label.hidden=false;
+  if(label.textContent!==text)label.textContent=text;
+  label.dataset.state=state;
+}
+function renderSelectedDay() {
+  for(const btn of weekList.querySelectorAll('button')){
+    const day=Number(btn.dataset.day);
+    btn.setAttribute('aria-pressed',String(day===selectedDay));
+    if(day===currentDay)btn.setAttribute('aria-current','date');
+    else btn.removeAttribute('aria-current');
+  }
+  if(selectedDay===null||!calendarHours){today.hidden=true;return;}
+  const shift=calendarHours[selectedDay], isToday=selectedDay===currentDay;
+  const reason=calendarData.reason;
+  let text;
+  if(isToday&&['exception_open','exception_closed'].includes(reason))text='Hoje, '+days[selectedDay]+': horário especial';
+  else if(isToday&&['manual_closed','manual_open','emergency_closed'].includes(reason))text='Hoje, '+days[selectedDay]+': veja a situação da loja acima';
+  else if(isToday&&['scheduled_open','scheduled_closed'].includes(reason))text='Hoje, '+days[selectedDay]+': '+(shift||'não abre');
+  else text=fullDays[selectedDay]+': '+(shift||'fechado');
+  if(today.textContent!==text)today.textContent=text;
+  today.hidden=false;
+}
+function renderHours(data) {
+  calendarHours=days.map((_,i)=>dayShift(data?.weeklySchedule?.[i]));
+  if(calendarHours.includes(null)){
+    calendarHours=null;week.hidden=true;today.hidden=true;return;
+  }
+  currentDay=dayIndex(data.date);
+  if(data.date!==calendarDate){selectedDay=currentDay;calendarDate=data.date;}
+  calendarData=data;
+  if(!weekList.children.length){
+    const cells=mondayFirst.map(day=>{
+      const button=document.createElement('button');
+      button.type='button';button.dataset.day=String(day);
+      button.setAttribute('aria-label',fullDays[day]);
+      button.setAttribute('aria-controls','storeToday');
+      button.textContent=shortDays[day];
+      return button;
+    });
+    weekList.replaceChildren(...cells);
+  }
+  for(const btn of weekList.querySelectorAll('button'))btn.classList.toggle('regular-closed',!calendarHours[Number(btn.dataset.day)]);
+  week.hidden=false;
+  renderSelectedDay();
+}
+weekList.addEventListener('click',event=>{
+  const button=event.target.closest('button[data-day]');
+  if(!button||!calendarHours)return;
+  selectedDay=Number(button.dataset.day);
+  renderSelectedDay();
+});
 async function refreshStatus() {
   if(refreshing)return;
   refreshing=true;
   try {
-    const response = await fetch('/api/store-status',{cache:'no-store',signal:AbortSignal.timeout(8000)});
-    let data = await response.json();
-    const demoMode = new URLSearchParams(window.location.search).get('xtl_demo_loja');
-    if (data.demoAvailable && ['aberta','fechada'].includes(demoMode)) {
-      data = {
-        enabled:true, open:demoMode === 'aberta', reason:'demo_'+demoMode,
-        date:'demonstracao', canSubscribe:false, simulated:true
-      };
+    const response=await fetch('/api/store-status',{cache:'no-store',signal:AbortSignal.timeout(8000)});
+    let data=await response.json();
+    const demoMode=new URLSearchParams(window.location.search).get('xtl_demo_loja');
+    if(data.demoAvailable&&['aberta','fechada'].includes(demoMode)){
+      data={enabled:true,open:demoMode==='aberta',reason:'demo_'+demoMode,date:'demonstracao',canSubscribe:false,simulated:true};
     }
-    if (response.ok && data.enabled === false) {
-      label.hidden = true;
-      publishStatus({enabled:false,open:true});
+    if(response.ok&&data.enabled===false){
+      label.hidden=true;renderHours(null);publishStatus({enabled:false,open:true});return;
+    }
+    const open=(response.ok||data.simulated===true)&&!data.unknown&&data.enabled===true&&data.open===true;
+    publishStatus({enabled:true,open,unknown:!!data.unknown,simulated:!!data.simulated});
+    if(data.unknown||(!response.ok&&!data.simulated)){
+      renderHours(null);showStatus('Não foi possível confirmar o horário da loja.','unknown');return;
+    }
+    renderHours(data);
+    if(data.simulated){
+      showStatus(open?'DEMONSTRAÇÃO: loja aberta (simulada) • envio de pedidos desativado':'DEMONSTRAÇÃO: loja fechada (simulada) • envio de pedidos desativado',open?'open':'closed');
       return;
     }
-    label.hidden = false;
-    if(data.weeklySchedule&&typeof data.weeklySchedule==='object'){
-      const names=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
-      const list=names.map((name,i)=>{const w=data.weeklySchedule[i]||[];return name+' '+(w.length?w.map(r=>r.start+'–'+r.end).join(', '):'fechado');});
-      const text=list.join(' · ');
-      document.querySelectorAll('[data-store-weekly]').forEach(node=>node.textContent=text);
-    }
-    const open = (response.ok || data.simulated) && data.enabled === true && data.open === true;
-    publishStatus({enabled:true,open,unknown:!!data.unknown,simulated:!!data.simulated});
-    if (data.unknown || (!response.ok && !data.simulated)) {
-      label.textContent = 'Não foi possível confirmar o horário da loja. Pedidos temporariamente indisponíveis.';
-    } else if (open) {
-      label.textContent = data.simulated ? 'DEMONSTRAÇÃO: loja aberta (simulada) • envio de pedidos desativado' : 'Loja aberta • pré-pedidos sujeitos à confirmação';
-    } else {
-      label.textContent = data.simulated ? 'DEMONSTRAÇÃO: loja fechada (simulada) • envio de pedidos desativado' : 'Loja fechada no momento';
-    }
+    const special=data.reason==='exception_open'||data.reason==='exception_closed';
+    const text=open?'Loja aberta agora':'Loja fechada agora';
+    showStatus(text+(special?' · horário especial':''),open?'open':'closed');
   } catch {
     publishStatus({enabled:true,open:false,unknown:true});
-    label.hidden = false;
-    label.textContent = 'Funcionamento temporariamente indisponível para consulta.';
+    renderHours(null);
+    showStatus('Não foi possível confirmar o horário da loja.','unknown');
   } finally { refreshing=false; }
 }
 publishStatus({enabled:true,open:false,unknown:true});
 refreshStatus();
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) refreshStatus();
-});
-setInterval(() => { if (!document.hidden) refreshStatus(); }, 60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshStatus();});
+setInterval(()=>{if(!document.hidden)refreshStatus();},60000);
