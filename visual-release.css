@@ -80,7 +80,6 @@
   body > header.gourmet-header .restaurant-logo a { justify-content:flex-start; }
   body > header.gourmet-header .restaurant-logo img { width:56px!important; height:auto!important; }
   body > header.gourmet-header .brand-caption { max-width:155px; gap:2px; }
-  body > header.gourmet-header .brand-caption small { display:none; }
   body > header.gourmet-header .site-tabs { display:flex; width:auto; justify-content:center; flex-wrap:nowrap; gap:clamp(3px,1vw,13px); }
   body > header.gourmet-header .site-tabs a { flex:none; white-space:nowrap; padding-inline:7px; }
   body > header.gourmet-header .header-cta { display:inline-flex; justify-self:end; }
@@ -156,7 +155,6 @@ html.closed-intro:not(.menu-browsing) body .premium-cta { background:#8c2637; bo
   body>header.gourmet-header .gourmet-header-inner.container { display:grid; grid-template-columns:minmax(0,1fr); gap:0; padding:4px 14px 0; }
   body>header.gourmet-header .restaurant-logo { width:auto; justify-self:center; }
   body>header.gourmet-header .restaurant-logo img { width:52px!important; height:auto!important; }
-  body>header.gourmet-header .brand-caption small { display:none; }
   body>header.gourmet-header .site-tabs { display:flex; flex-wrap:wrap; justify-content:center; width:100%; gap:0 5px; }
   body>header.gourmet-header .site-tabs a { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; padding:6px 4px; white-space:normal; line-height:1.25; }
 }

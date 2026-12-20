@@ -38,7 +38,12 @@ assert.match(storySection, /CC BY-SA 4\.0/);
 assert.doesNotMatch(storySection, /\+5 mil|10 anos/);
 assert.match(html, /<small>MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO<\/small>/);
 assert.match(html, /id="premiumTitle">MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO<\/h2>/);
-assert.match(slider, /document.createElement\('br'\)/);
+assert.doesNotMatch(slider, /premiumTitle|slide\.title|slide\.closing/,'O título da marca não varia na rotação');
+assert.doesNotMatch(read('visual-release.css'), /\.brand-caption small\s*\{[^}]*display\s*:\s*none/,'O slogan deve estar visível no cabeçalho');
+assert.match(html, /<h2>MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO<span class="brand-stars"/);
+for (const page of ['minha-conta.html','turismo-nova-hartz.html','franquias.html']) {
+ assert.match(read(page),/MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO/,'Slogan da marca em '+page);
+}
 
 assert.match(html, /<summary>Categorias do cardápio<\/summary>/);
 assert.match(html, /for="premiumSearch">Buscar no cardápio<\/label>/);
