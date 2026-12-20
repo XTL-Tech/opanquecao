@@ -12,6 +12,8 @@ crate-type = ["cdylib"]
 worker = { version = "=0.9.0", features = ["tokio-postgres"] }
 tokio-postgres = { version = "0.7", default-features = false, features = ["js", "with-serde_json-1"] }
 wasm-bindgen-futures = "0.4.80"
+hmac = "0.13"
+sha2_new = { package = "sha2", version = "0.11" }
 sha2 = "0.10"
 futures-util = "0.3"
 opanquecao-core = { path = ".." }

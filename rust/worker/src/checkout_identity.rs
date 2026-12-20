@@ -12,7 +12,7 @@ use worker::{
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub enum Rejection { Forbidden, Unauthenticated, Unavailable }
 #[derive(Debug)]
-pub(super) struct Actor { subject: String }
+pub(super) struct Actor { subject: String, pub(super) email: Option<String> }
 impl Actor { pub(super) fn subject(&self)->&str {&self.subject} }
 pub(super) fn auth_cookie_name(s:&str)->bool{
     let s=s.to_ascii_lowercase();
@@ -51,6 +51,12 @@ async fn fetch_json(
     headers: Headers,
     body: Option<Value>,
 ) -> Result<Value, Rejection> {
+    exchange(endpoint, method, headers, body).await.map(|r| r.0)
+}
+
+pub(super) async fn exchange(
+    endpoint: &str, method: Method, headers: Headers, body: Option<Value>,
+) -> Result<(Value, Vec<String>), Rejection> {
     let mut init = RequestInit::new();
 
     init.with_method(method)
@@ -79,6 +85,8 @@ async fn fetch_json(
             _ => return Err(Rejection::Unavailable),
         }
 
+        let cookies = response.headers().get_all("set-cookie")
+            .map_err(|_| Rejection::Unavailable)?;
         let mut stream = response.stream()
             .map_err(|_| Rejection::Unavailable)?;
 
@@ -94,7 +102,7 @@ async fn fetch_json(
             bytes.extend_from_slice(&chunk);
         }
 
-        serde_json::from_slice(&bytes)
+        serde_json::from_slice(&bytes).map(|value| (value, cookies))
             .map_err(|_| Rejection::Unavailable)
     };
 
@@ -147,6 +155,12 @@ pub(super) async fn verify_challenge(
     origin: &Url,
     env: &Env,
 ) -> Result<(), Rejection> {
+    challenge(token, origin, env, "order_intent").await
+}
+
+pub(super) async fn challenge(
+    token: &str, origin: &Url, env: &Env, action: &str,
+) -> Result<(), Rejection> {
     if token.is_empty() || token.len() > 2048 {
         return Err(Rejection::Forbidden);
     }
@@ -175,7 +189,7 @@ pub(super) async fn verify_challenge(
     ).await?;
 
     if result["success"] != true
-        || result["action"] != "order_intent"
+        || result["action"] != action
         || result["hostname"].as_str() != origin.host_str()
     {
         return Err(Rejection::Forbidden);
@@ -261,6 +275,7 @@ pub(super) async fn actor(
     }
 
     Ok(Some(Actor {
+        email: value["user"]["email"].as_str().map(str::to_owned),
         subject: subject.into()
     }))
 }

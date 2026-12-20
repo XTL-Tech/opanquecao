@@ -8,7 +8,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader) {
+async function test(c, url, reader, accountURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -74,11 +74,24 @@ globalThis.fetch=async req=>{
    const cookie=req.headers.get('cookie')
    if(req.method!=='GET'||req.headers.get('origin')!=='https://checkout.example'||!/^better-auth[.]session_token=(alpha|beta|invalid)$/.test(cookie)) throw Error('unexpected identity headers')
    const id=cookie.split('=')[1]
-   return Response.json({user:{id,emailVerified:true},session:{userId:id==='invalid'?'alpha':id}})
+   return Response.json({user:{id,email:id+'@example.test',emailVerified:true},session:{userId:id==='invalid'?'alpha':id}})
  }
 
+ if(req.url.startsWith('https://customer.example/auth/') && req.method==='POST'){
+   if(req.headers.get('origin')!=='https://checkout.example') throw Error('bad origin')
+   const data=await req.json()
+   if(req.url.endsWith('/sign-out')) return Response.json({success:true})
+   if(data.email!=='alpha@example.test') throw Error('bad address')
+   if(req.url.endsWith('/send-verification-otp') && data.type==='sign-in') return Response.json({success:true})
+   if(req.url.endsWith('/sign-in/email-otp') && data.otp==='123456'){
+     return Response.json({user:{id:'alpha',email:data.email,emailVerified:true}},
+       {headers:{'Set-Cookie':'better-auth.session_token=alpha; Secure; HttpOnly; Max-Age=600'}})
+   }
+   return Response.json({}, {status:401})
+ }
  if(req.url!=='https://challenges.cloudflare.com/turnstile/v0/siteverify') throw Error('unexpected fetch')
  const body=await req.json()
+ if(body.response==='account' && body.secret==='test') return Response.json({success:true,hostname:'checkout.example',action:'customer_otp'})
  return Response.json({success:body.response==='good'&&body.secret==='test',hostname:'checkout.example',action:'order_intent'})
 }
 export default worker`,
@@ -99,6 +112,11 @@ export default worker`,
           env: Object.fromEntries(
             Object.entries({
               XTL_ORDER_DATABASE_URL: url,
+              XTL_ACCOUNT_DATABASE_URL: accountURL,
+              XTL_ACCOUNT_SANDBOX: "true",
+              CUSTOMER_OTP_HMAC_KEY: "a".repeat(64),
+              CUSTOMER_CPF_HMAC_KEY: "b".repeat(64),
+              TURNSTILE_SITE_KEY: "fixture",
               XTL_CHECKOUT_ENABLED: "true",
               XTL_CHECKOUT_SANDBOX: "true",
               CUSTOMER_ACCOUNT_ORIGIN: origin,
@@ -175,16 +193,44 @@ export default worker`,
       Buffer.from("better-auth.session_token").toString("hex") +
       "=" +
       id;
-    await c.query(
-      "INSERT INTO dp.customer_accounts(subject,name,phone) VALUES ('alpha','Teste','51900000000')",
-    );
+    async function call(action, body, cookie = "", expected = 200, from = origin) {
+      const res = await mf.dispatchFetch(origin + "/api/customer-account?action=" + action, {
+        method: body ? "POST" : "GET",
+        headers: {origin: from, cookie, "content-type":"application/json"},
+        body: body ? JSON.stringify({action,...body}) : undefined,
+      });
+      assert.equal(res.status, expected, action);
+      assert.match(res.headers.get("cache-control"), /no-store/);
+      return {json: await res.json(), session: res.headers.get("set-cookie")};
+    }
+    assert.equal((await call("config")).json.enabled, true);
+    await call("state", null, staff, 401);
+    const email = "alpha@example.test";
+    await call("otp_request", {email,challenge:"good"}, "", 403);
+    await call("otp_request", {email,challenge:"account"}, "", 403, "https://invalid.example");
+    await call("otp_request", {email,challenge:"account"});
+    await call("otp_request", {email,challenge:"account"}, "", 429);
+    await call("otp_verify", {email,otp:"000000"}, "", 401);
+    const login = await call("otp_verify", {email,otp:"123456"});
+    assert.match(login.session, /Secure; HttpOnly; SameSite=Strict/);
+    const account = login.session.split(";")[0];
+    assert.equal((await call("state", null, account)).json.email, email);
+    const saved = {label:"Casa",address:delivery.fulfillment};
+    const {id,revision} = (await call("address_save", saved, account)).json.address;
+    assert.equal((await call("addresses",null,account)).json.addresses.length, 1);
+    assert.equal((await call("addresses",null,customer("beta"))).json.addresses.length, 0);
+    await call("address_delete",{id,revision},customer("beta"),409);
+    await call("address_save",{...saved,id,revision},account);
+    await call("address_delete",{id,revision},account,409);
+    await call("address_delete",{id,revision:revision+1},account);
+    assert.equal((await call("addresses",null,account)).json.addresses.length, 0);
     assert.equal(await post(delivery, origin, staff), 401);
     assert.equal(await post(delivery, origin, customer("invalid")), 401);
-    const account = customer("alpha");
+
     assert.equal(await post(delivery, origin, account), 403);
-    await c.query(
-      "UPDATE dp.customer_accounts SET cpf_hash=repeat('a',64),cpf_last2='00' WHERE subject='alpha'",
-    );
+    const profile = await call("profile_save", {name:"Teste",phone:delivery.phone,cpf:"52998224725"}, account);
+    assert.equal(profile.json.profile.hasCpf, true);
+    assert.equal(profile.json.profile.cpf_hash, undefined);
     assert.equal(
       await post({ ...delivery, name: "Outro" }, origin, account),
       403,
@@ -192,6 +238,9 @@ export default worker`,
     assert.equal(await post(delivery, origin, account), 201);
     assert.equal(await post(delivery, origin, customer("beta")), 409);
     assert.equal(await post(delivery, origin, account), 200);
+    assert.equal((await call("orders", null, account)).json.orders.length, 1);
+    assert.equal((await call("orders", null, customer("beta"))).json.orders.length, 0);
+    assert.match((await call("logout", {}, account)).session, /Max-Age=0/);
     assert.deepEqual(
       (
         await c.query(
@@ -335,10 +384,19 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     );
     await writer.end();
     console.log("Separate roles passed");
+    for (const file of ["110_xtl_customer_read.sql","111_xtl_account_auth.sql","112_account_address.sql"])
+      await c.query(sql(file));
+    const accountPass = randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE account_login LOGIN PASSWORD '" + accountPass +
+      "' IN ROLE xtl_account_access, xtl_customer_read_access");
+    const restricted = await db(database,"account_login",accountPass);
+    await assert.rejects(restricted.query("SELECT * FROM dp.customer_accounts"), denied);
+    await restricted.end();
     await test(
       c,
       "postgres://checkout_login:" + pass + "@127.0.0.1:55433/" + database,
       reader,
+      "postgres://account_login:" + accountPass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const notifyPass = randomBytes(16).toString("hex");

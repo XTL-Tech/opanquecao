@@ -1,3 +1,4 @@
+mod account;
 mod checkout;
 mod checkout_identity;
 mod neon;
@@ -10,6 +11,9 @@ use worker::*;
 
 #[event(fetch)]
 pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    if req.path() == "/api/customer-account" {
+        return account::response(req, &env).await;
+    }
     let method = req.method();
     if req.path() == "/api/whatsapp-intent" {
         return checkout::response(req, &env).await;

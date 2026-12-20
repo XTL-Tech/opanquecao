@@ -14,8 +14,20 @@ pub async fn connect_checkout(env: &Env) -> Result<Client> {
         return Err(unavailable());
     }
 
+    connect(env, "XTL_ORDER_DATABASE_URL").await
+}
+
+pub(super) async fn account(env: &Env) -> Result<Client> {
+    if env.var("XTL_ACCOUNT_SANDBOX")?.to_string() != "true" {
+        return Err(Error::RustError("Account disabled".into()));
+    }
+    connect(env, "XTL_ACCOUNT_DATABASE_URL").await
+}
+
+async fn connect(env: &Env, secret: &str) -> Result<Client> {
+    let unavailable = || Error::RustError("Database unavailable".into());
     let connection = env
-        .secret("XTL_ORDER_DATABASE_URL")
+        .secret(secret)
         .map_err(|_| unavailable())?
         .to_string();
 

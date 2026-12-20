@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use worker::*;
 
-fn reply(status: u16, body: Value) -> Result<Response> {
+pub(super) fn reply(status: u16, body: Value) -> Result<Response> {
     let h = Headers::new();
     h.set("Content-Type", "application/json; charset=utf-8")?;
     h.set("Cache-Control", "private, no-store, max-age=0")?;
