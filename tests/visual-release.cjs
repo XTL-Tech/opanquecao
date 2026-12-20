@@ -30,3 +30,10 @@ assert.match(html, /id="localCulture"/);
 assert.match(slider, /touchstart/);
 
 console.log('visual-release: critérios do site público ok');
+const storySection=html.match(/<section id="nossa-historia"[\s\S]+?(?=<section class="local-story")/)?.[0];
+assert.ok(storySection);
+assert.equal((storySection.match(/<article class="story-frame"/g)||[]).length,3);
+assert.match(storySection, /<img src="\/img\/nova-hartz\/cidade.webp"[^>]*loading="lazy"/);
+assert.match(storySection, /Foto de Nova Hartz, não é acervo da família/);
+assert.match(storySection, /CC BY-SA 4\.0/);
+assert.doesNotMatch(storySection, /\+5 mil|10 anos/);

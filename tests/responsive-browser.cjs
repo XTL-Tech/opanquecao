@@ -255,6 +255,16 @@ function within(rect,width){
             const home=await cdp.eval(expression(viewportMetrics));
             assert.equal(await cdp.eval("!document.getElementById('categoryJump').hidden"),true);
             if(width>=1100)assert.equal(await cdp.eval("document.querySelector('.premium-hero-copy').getBoundingClientRect().left < document.querySelector('.premium-hero-media').getBoundingClientRect().left"),true);
+            if(width>=1100){
+                const header=await cdp.eval(`(() => {
+                    const h=document.querySelector('header.gourmet-header');
+                    const brand=h.querySelector('.restaurant-logo').getBoundingClientRect();
+                    const nav=h.querySelector('.site-tabs').getBoundingClientRect();
+                    const cta=h.querySelector('.header-cta').getBoundingClientRect();
+                    return {height:h.getBoundingClientRect().height, ordered:brand.right<=nav.left+1&&nav.right<=cta.left+1};
+                })()`);
+                assert.ok(header.height<=150&&header.ordered,'Cabeçalho desktop deve ter uma linha: '+JSON.stringify(header));
+            }
             assert.equal(home.cards,12);
             assert.equal(home.home,true);
             assert.equal(home.visibleSections,0,'Home deve mostrar apenas categorias');
@@ -470,6 +480,17 @@ function within(rect,width){
         assert.equal(await cdp.eval("getComputedStyle(document.getElementById('openCart')).display"),'none');
         assert.equal(await cdp.eval("document.getElementById('categoryHome').hidden"),false);
         assert.match(await cdp.eval("document.getElementById('storeOpenStatus').textContent"),/Loja fechada/);
+        const contrast=await cdp.eval(`(() => {
+            const e=document.getElementById('storeOpenStatus');
+            const luminance=color=>color.match(/[\\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4})
+                .reduce((s,v,i)=>s+[.2126,.7152,.0722][i]*v,0);
+            const css=getComputedStyle(e);
+            const bg=getComputedStyle(document.querySelector('.premium-hero')).backgroundColor;
+            const a=luminance(css.color),b=luminance(bg);
+            return {ratio:(Math.max(a,b)+.05)/(Math.min(a,b)+.05),text:e.textContent,background:css.backgroundColor};
+        })()`);
+        assert.ok(contrast.ratio>=4.5&&contrast.background==='rgba(0, 0, 0, 0)',JSON.stringify(contrast));
+        assert.equal(await cdp.eval("document.querySelectorAll('#nossa-historia .story-frame').length"),3);
         await cdp.eval("document.getElementById('analyticsManage').click()");
         assert.equal(await cdp.eval("document.getElementById('analyticsNotice').hidden"),false);
         await cdp.eval("document.getElementById('analyticsReject').click()");
