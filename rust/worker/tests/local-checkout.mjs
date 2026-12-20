@@ -8,7 +8,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL, notifyURL) {
+async function test(c, url, reader, accountURL, notifyURL, paymentURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -69,6 +69,17 @@ async function test(c, url, reader, accountURL, notifyURL) {
 import worker from './worker/shim.mjs'
 const localFetch=globalThis.fetch.bind(globalThis)
 globalThis.fetch=async req=>{
+ if(req.url==='https://asaas.invalid/v3/checkouts'){
+   const b=await req.json()
+   if(req.method!=='POST'||req.headers.get('access_token')!=='fixture-only'||b.items.length!==1||
+     b.items[0].value!==5||b.items[0].quantity!==1||b.minutesToExpire!==30||
+     b.chargeTypes.join()!=='DETACHED'||!b.externalReference.startsWith('dp-sandbox-')||
+     !Object.values(b.callback).every(x=>x.startsWith('https://checkout.example/'))) return Response.json({}, {status:400})
+   const mode=b.billingTypes.join()
+   if(mode==='CREDIT_CARD')return Response.json({id:'bad/id'})
+   if(mode==='PIX,CREDIT_CARD')return Response.json({errors:[]},{status:429})
+   return Response.json({id:'checkout_'+b.externalReference})
+ }
  if(req.url==='https://telegram.invalid/botfixture/sendMessage'){
    const body=await req.json()
    const reject=()=>Response.json({ok:false})
@@ -129,6 +140,7 @@ export default worker`,
             Object.entries({
               XTL_ORDER_DATABASE_URL: url,
               XTL_ACCOUNT_DATABASE_URL: accountURL,
+              XTL_ASAAS_TEST_DATABASE_URL: paymentURL,
               XTL_NOTIFY_DATABASE_URL: notifyURL,
               XTL_ACCOUNT_SANDBOX: "true",
               CUSTOMER_OTP_HMAC_KEY: "a".repeat(64),
@@ -317,6 +329,25 @@ export default worker`,
     await c.query("UPDATE dp.customer_otp_limits SET requested_at=now()-interval '2 minutes'");
     const { accountJourney } = await import("./account-browser.mjs");
     await accountJourney(mf,origin);
+    const pay = scenario=>mf.dispatchFetch(origin+"/__qa/asaas",{method:"POST",headers:{"x-fixture":scenario}});
+    assert.equal((await pay("unknown")).status,400);
+    const attempts = await Promise.all([pay("pix"),pay("pix")]);
+    assert.equal(attempts.filter(r=>r.status===201).length,1);
+    assert.ok(attempts.every(r=>[200,201,409].includes(r.status)));
+    const created = await attempts.find(r=>r.status===201).json();
+    assert.equal(created.amountCents,500);
+    const again = await pay("pix");
+    assert.equal(again.status,200);
+    assert.deepEqual(await again.json(),{sandbox:true,reused:true,id:created.id});
+    for (const mode of ["credit_card","both"]) {
+      assert.equal((await pay(mode)).status,503);
+      assert.equal((await pay(mode)).status,409);
+    }
+    const ledger = await c.query("SELECT scenario,status,amount_cents,provider_checkout_id FROM dp.asaas_sandbox ORDER BY scenario");
+    assert.deepEqual(ledger.rows.map(r=>Object.values(r)),[
+      ["both","uncertain",500,null],["credit_card","uncertain",500,null],["pix","active",500,created.id]]);
+    assert.equal((await c.query("SELECT 1 FROM dp.orders WHERE payment_status='paid'")).rowCount,0);
+    console.log("PASS Asaas isolated checkout, concurrent Pix, reuse, invalid ID, rejection and no settlement");
     const notify = async () => {
       const response = await mf.dispatchFetch(origin+"/__qa/notify",{method:"POST"});
       assert.equal(response.status,200);
@@ -434,6 +465,11 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     console.log("Separate roles passed");
     for (const file of ["110_xtl_customer_read.sql","111_xtl_account_auth.sql","112_account_address.sql"])
       await c.query(sql(file));
+    for (const migration of ["002_staff_otp_throttle","003_asaas_uncertain_reconciliation"])
+      await c.query(read("neon/migrations/"+migration+".sql"));
+    const payPass = randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE pay_fixture LOGIN PASSWORD '"+payPass+"'");
+    await c.query("GRANT USAGE ON SCHEMA dp TO pay_fixture; GRANT SELECT,INSERT(external_ref,amount_cents,created_by,scenario),UPDATE(status,provider_checkout_id,changed_at) ON dp.asaas_sandbox TO pay_fixture");
     const accountPass = randomBytes(16).toString("hex");
     await c.query("CREATE ROLE account_login LOGIN PASSWORD '" + accountPass +
       "' IN ROLE xtl_account_access, xtl_customer_read_access");
@@ -452,6 +488,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       reader,
       "postgres://account_login:" + accountPass + "@127.0.0.1:55433/" + database,
       "postgres://notifier:" + notifyPass + "@127.0.0.1:55433/" + database,
+      "postgres://pay_fixture:" + payPass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);
