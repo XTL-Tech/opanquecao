@@ -132,7 +132,7 @@ d.querySelector('.category-card[href="#panquecas-salgadas"]').click();
 const card=d.querySelector('#panquecas-salgadas .menu-item');
 card.querySelector('.product-details').click();
 const f=d.querySelector('#productDialogContent form');
-assert.equal(d.querySelectorAll('#productDialogContent .size-grid').length,0,'Não duplicar tabela de preços da ficha');
+assert.equal(d.querySelectorAll('#productDialogContent .order-form .size-grid').length,0,'Não duplicar tabela de preços da ficha');
 f.querySelector('[data-adjust="1"]').click();
 assert.equal(f.elements.quantity.value,'2');
 f.querySelector('[data-adjust="-1"]').click();

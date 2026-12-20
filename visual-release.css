@@ -138,3 +138,43 @@ body .local-photo figcaption a, .story-photo figcaption a { font-weight:400; tex
 }
 
 .story-store-photo { max-width:920px; margin:clamp(16px,3vw,30px) auto 0; }
+
+/* Signals of availability must not compete with the menu or hide its prices. */
+#productDialogContent > .browse-prices { display:none; }
+html.store-lights-off #productDialogContent > .browse-prices { display:block; }
+html.store-lights-off #productDialog .closed-browse-note { background:#fff6e8; color:#59413c; }
+html.closed-intro:not(.menu-browsing) body .premium-hero { filter:none; background:var(--g-wine); }
+html.closed-intro:not(.menu-browsing) body .premium-hero-media img { filter:saturate(.86) brightness(.88); }
+html.closed-intro:not(.menu-browsing) body .premium-hero-media::after { background:linear-gradient(90deg,var(--g-wine),transparent 24%); }
+html.closed-intro:not(.menu-browsing) body .premium-cta { background:#8c2637; border-color:#c15e63; }
+@media(max-width:700px) {
+  html.closed-intro:not(.menu-browsing) body .premium-hero-media::after { background:linear-gradient(0deg,var(--g-wine),transparent 26%); }
+}
+@media(max-width:1049px) {
+  body>header.gourmet-header .gourmet-header-inner.container { display:grid; grid-template-columns:minmax(0,1fr); gap:0; padding:4px 14px 0; }
+  body>header.gourmet-header .restaurant-logo { width:auto; justify-self:center; }
+  body>header.gourmet-header .restaurant-logo img { width:52px!important; height:auto!important; }
+  body>header.gourmet-header .brand-caption small { display:none; }
+  body>header.gourmet-header .site-tabs { display:flex; flex-wrap:wrap; justify-content:center; width:100%; gap:0 5px; }
+  body>header.gourmet-header .site-tabs a { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; padding:6px 4px; white-space:normal; line-height:1.25; }
+}
+@media(max-width:700px) {
+  body .premium-hero-media { height:clamp(125px,36vw,190px); }
+  body .premium-hero-copy { padding:12px 18px 14px; }
+  body .premium-hero h2 { margin:6px 0 8px; }
+  body .premium-hero #premiumHeroText { margin-bottom:10px; }
+  body .premium-hero .premium-cta { padding-block:9px; }
+}
+@media(min-width:1100px) {
+  body .premium-hero { min-height:clamp(390px,34vw,510px); }
+}
+.premium-hero .hero-toggle span { display:none; }
+.premium-hero .hero-toggle::before {
+  content:""; display:block; width:4px; height:13px; margin:auto;
+  box-sizing:content-box; border-inline:3px solid currentColor;
+}
+.premium-hero .hero-toggle[data-paused="true"]::before {
+  width:0; height:0; border:0;
+  border-top:6px solid transparent; border-bottom:6px solid transparent;
+  border-left:10px solid currentColor;
+}

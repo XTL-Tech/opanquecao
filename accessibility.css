@@ -42,3 +42,36 @@ body .analytics-actions button:focus-visible{outline:3px solid #741c2d;outline-o
  body>footer.gourmet-footer .footer-bottom{display:flex;flex-direction:column;align-items:flex-start}
  body>footer.gourmet-footer .privacy-controls{flex-direction:column;align-items:flex-start}
 }
+
+/* First-visit consent is in the page, not on top of the menu controls. */
+body #analyticsNotice.analytics-notice {
+ position:static; max-height:none; overflow:visible; max-width:66rem;
+ margin:10px auto; width:calc(100% - 24px); padding:9px 12px;
+ border:1px solid #ddc8be; border-radius:10px; box-shadow:none;
+}
+body #analyticsNotice:focus-visible { outline:3px solid #741c2d; outline-offset:2px; }
+body #analyticsNotice p { font-size:.9rem; line-height:1.4; margin:0 0 6px; }
+body #analyticsNotice .analytics-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+body #analyticsNotice .analytics-actions button { font-size:.875rem; min-height:46px; padding:4px 6px; }
+@media(min-width:701px) {
+ body #analyticsNotice.analytics-notice:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px; align-items:center; }
+ body #analyticsNotice p { margin:0; }
+ body #analyticsNotice .analytics-actions button { padding-inline:12px; }
+}
+@media(max-width:700px) {
+ body>footer.gourmet-footer .footer-category-links { grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 12px; }
+ body>footer.gourmet-footer .footer-category-links a { font-size:.9rem; line-height:1.35; }
+}
+#cartDialog .checkout-account { background:#faf6f1; border:1px solid #e5d7cd; padding:10px 12px; }
+#cartDialog .checkout-account[data-required="true"] { background:#fff4e5; border-color:#c2a07a; }
+#cartDialog .checkout-account p:empty { margin:0; }
+#cartDialog .checkout-account-actions { margin-top:0; }
+#cartDialog .checkout-account .account-join { min-height:44px; padding:4px 2px; background:transparent; color:#741c2d!important; text-decoration:underline; text-underline-offset:2px; }
+#cartDialog .fulfillment-choice label:has(input:focus-visible), #cartDialog .checkout-account .account-join:focus-visible { outline:2px solid #741c2d; outline-offset:2px; }
+@media(max-width:700px) {
+ body .local-strip { font-size:.82rem; letter-spacing:.01em; }
+ body .local-strip>a { display:block; padding-block:3px; }
+ body .local-strip>a>span { display:none; }
+ body>header.gourmet-header .site-tabs a { font-size:.875rem!important; min-height:44px; }
+}
+#checkout:not([data-fulfillment="delivery"]) #savedAddresses { display:none; }

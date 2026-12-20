@@ -309,7 +309,7 @@ function within(rect,width){
             assert.ok(modal.top>=-2&&modal.bottom<=height+2,'Janela de produto sai da altura: '+width);
             assert.ok(modal.imageHeight<=212,'Foto alta demais na janela: '+width);
             if(width===390){
-                assert.equal(await cdp.eval("document.querySelectorAll('#productDialogContent .size-grid').length"),0,
+                assert.equal(await cdp.eval("[...document.querySelectorAll('#productDialogContent .size-grid')].filter(el=>el.getClientRects().length).length"),0,
                     'Ficha não deve mostrar preços duplicados');
                 await shot('produto-390');
                 await cdp.eval("document.querySelector('#productDialogContent [data-adjust=\"1\"]').click()");
@@ -510,6 +510,12 @@ function within(rect,width){
             assert.ok(footer.bg==='rgba(0, 0, 0, 0)'&&footer.border==='0px'&&footer.height>=48&&footer.sameColor,JSON.stringify(footer));
             if(width<700)assert.ok(footer.aligned,JSON.stringify(footer));
         }
+        await cdp.eval(`document.querySelector('.category-card[href="#panquecas-salgadas"]').click()`);
+        await waitFor(()=>cdp.eval("!document.getElementById('panquecas-salgadas').hidden"),5000);
+        await cdp.eval("document.querySelector('#panquecas-salgadas .product-details').click()");
+        await waitFor(()=>cdp.eval("document.querySelector('#productDialog[open] .browse-prices .size-value')?.getClientRects().length>0"),5000);
+        assert.equal(await cdp.eval("document.querySelector('#productDialogContent .order-form')?.getClientRects().length"),0);
+        await cdp.eval("document.getElementById('productDialog').close()");
         await cdp.eval("document.getElementById('analyticsManage').click()");
         assert.equal(await cdp.eval("document.getElementById('analyticsNotice').hidden"),false);
         await cdp.eval("document.getElementById('analyticsReject').click()");

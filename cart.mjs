@@ -88,12 +88,16 @@ function openSharedProduct() {
     navigation.click();
     action.click();
 }
-document.addEventListener('menu-ready', event => initializeCatalog(event.detail));
-if (window.menuCatalog) initializeCatalog(window.menuCatalog);
+function syncCheckoutDelivery() {
+    const mode = checkoutForm.elements.fulfillmentType.value;
+    checkoutForm.dataset.fulfillment = mode;
+    byId('cartDeliveryDisclaimer').hidden = checkoutStep && mode !== 'delivery';
+}
 
 function refresh() {
     try { if(!localMode)window.localStorage.setItem(storageKey, JSON.stringify({version: 1, updatedAt: Date.now(), lines: cart})); } catch {}
     if (!cart.length) checkoutStep = false;
+    syncCheckoutDelivery();
     if(deliveryAreasData&&typeof updateOtherNeighborhood==='function')updateOtherNeighborhood();
     if (!checkoutStep) hideCheckoutPartners();
     byId('checkout').hidden = !cart.length || !checkoutStep;
@@ -425,6 +429,7 @@ function setDeliveryMode() {
     byId('tableIdentityNote').textContent=cpfComanda?'Comer no local: entre em Minha conta com CPF vinculado. Sua comanda será identificada automaticamente.':'Informe a identificação da mesa ou comanda.';
     otherNeighborhood.required = mode === 'delivery' && neighborhoodSelect.value === '__other__';
     if (mode !== 'delivery') clearLocation();
+    syncCheckoutDelivery();
     renderAccountOffer();
 }
 checkoutForm.querySelectorAll('input[name="fulfillmentType"]').forEach(radio => {
@@ -545,10 +550,11 @@ function renderAccountOffer(){
  const connected=!!activeAccount,member=activeAccount?.profile?.hasCpf===true,mode=checkoutForm.elements.fulfillmentType.value;
  const mandatory=(cpfComanda&&mode==='table')||((deliveryAccountRequired||digitalOrders)&&mode==='delivery');
  const heading=byId('savedAccountHeading'),pitch=byId('savedAccountPitch'),requirement=byId('checkoutAccountRequirement');
- if(heading)heading.textContent=member?'Você já é de casa!':connected?'Complete seu cadastro':'Seja de casa!';
- if(pitch)pitch.textContent=member?'Seu CPF está vinculado. Use os dados da sua conta neste pedido.':'Entre ou crie sua conta para facilitar seus pedidos.';
- if(accountJoin)accountJoin.textContent=member?'Gerenciar minha conta ↗':connected?'Completar cadastro com CPF ↗':'Criar conta grátis ↗';
- if(requirement)requirement.textContent=mandatory&&!member?'Nesta modalidade, o cadastro com CPF é necessário.':!mandatory&&!member?'Você também pode continuar sem cadastro.':'';
+ byId('checkoutAccount').dataset.required=String(mandatory&&!member);
+ if(heading)heading.textContent=member?'Conta conectada':mandatory?'CPF necessário':'Minha conta · opcional';
+ if(pitch)pitch.textContent=member?'Use os dados salvos para agilizar o pedido.':'';
+ if(accountJoin)accountJoin.textContent=member?'Gerenciar minha conta ↗':connected?'Completar cadastro com CPF ↗':'Entrar ou criar conta ↗';
+ if(requirement)requirement.textContent=mandatory&&!member&&mode!=='table'?'Entre ou crie uma conta com CPF para pedir por entrega.':'';
 }
 function showAccountState(){
  const connected=!!activeAccount;
@@ -610,7 +616,7 @@ async function detectAccount({checkout=false,force=false}={}){
    if(epoch!==accountEpoch||localLogout)return;
    if(activeAccount)clearAccountFields();
    renderAccountOffer();
-   if(checkout)savedMessage(err.status===401?'Entre ou crie sua conta para vincular o CPF.':'Não foi possível confirmar a sessão. Confira sua conta.');
+   if(checkout)savedMessage(err.status===401?'':'Não foi possível confirmar a sessão. Confira sua conta.');
   }
  })();
  accountCheck=pending;
@@ -688,7 +694,9 @@ byId('startCheckout').onclick = () => {
         checkoutEventSent = trackMeta('InitiateCheckout', productEventData(cart));
     }
     refresh();
-    (localMode?checkoutForm.elements.tableIdentifier:checkoutForm.elements.customerName).focus({preventScroll:true});
+    const firstField = localMode ? checkoutForm.elements.tableIdentifier :
+        checkoutForm.querySelector('input[name=fulfillmentType]:checked');
+    firstField?.focus();
     void detectAccount({checkout:true});
 };
 checkoutForm.addEventListener('input', () => {
@@ -992,6 +1000,8 @@ if(localMode){
  checkoutForm.elements.fulfillmentType.value='table';setDeliveryMode();
  const banner=byId('localOrderBanner');banner.hidden=false;
 }
+document.addEventListener('menu-ready', event => initializeCatalog(event.detail));
+if (window.menuCatalog) initializeCatalog(window.menuCatalog);
 if(accountNav)void detectAccount();
 void fetch('/api/order-config',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(c=>{
  orderModeKnown=true;digitalOrders=c.digitalOrders===true;deliveryAccountRequired=c.deliveryAccountRequired===true;cpfComanda=c.cpfComanda===true;

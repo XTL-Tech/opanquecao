@@ -53,4 +53,13 @@ assert.match(storySection, /<img src="\/img\/nova-hartz\/panquecao-fachada.webp"
 assert.doesNotMatch(storySection, /story-photo-links|google\.com\/maps\/search/);
 assert.match(read('visual-release.css'), /\.local-story \.local-photo img[^{]*\{[^}]*height:auto/);
 
+const storefrontCSS = read('visual-release.css'), a11yCSS = read('accessibility.css');
+assert.match(storefrontCSS, /html\.store-lights-off #productDialogContent > \.browse-prices \{ display:block/);
+assert.match(storefrontCSS, /#productDialogContent > \.browse-prices \{ display:none/);
+assert.match(html, /'\.item-photo', '\.item-desc', '\.item-footer'/);
+assert.match(a11yCSS, /#analyticsNotice\.analytics-notice \{\s*position:static/);
+assert.ok(html.indexOf('id="premiumCta"') < html.indexOf('id="analyticsNotice"'));
+assert.ok(html.indexOf('class="fulfillment-choice"') < html.indexOf('id="customerName"'));
+assert.ok(html.indexOf('id="customerName"') < html.indexOf('id="checkoutAccount"'));
+
 console.log('visual-release: critérios do site público ok');

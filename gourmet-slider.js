@@ -17,7 +17,7 @@ function schedule(){
    timer=setTimeout(()=>{render(index+1);schedule();},6000);
 }
 function reflectPause(){
- pause.firstElementChild.textContent=paused?'▶':'Ⅱ';
+ pause.dataset.paused=String(paused);
  pause.setAttribute('aria-label',paused?'Retomar rotação':'Pausar rotação');
 }
 function render(next){
