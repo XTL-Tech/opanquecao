@@ -40,4 +40,8 @@ assert.match(html, /<small>MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO<\/small>/);
 assert.match(html, /id="premiumTitle">MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO<\/h2>/);
 assert.match(slider, /document.createElement\('br'\)/);
 
+assert.match(html, /<summary>Categorias do cardápio<\/summary>/);
+assert.match(html, /for="premiumSearch">Buscar no cardápio<\/label>/);
+assert.match(html, /placeholder="Prato ou ingrediente"/);
+
 console.log('visual-release: critérios do site público ok');

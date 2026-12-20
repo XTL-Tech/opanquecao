@@ -6,7 +6,10 @@
 .hero-toggle { border:1px solid #ffffff9c; border-radius:50%; width:44px; height:44px; padding:0; background:#3e0b15; color:#fff; cursor:pointer; font:700 17px system-ui; justify-self:start; }
 .hero-toggle:focus-visible { outline:2px solid #fff; outline-offset:4px; }
 #categoryDisclosure { width:100%; min-width:0; }
-#categoryDisclosure summary { cursor:pointer; min-height:44px; line-height:1.4; border:1px solid #d7b5a8; border-radius:12px; padding:10px 14px; font-weight:800; color:#81172a; background:#fffaf5; }
+#categoryDisclosure summary { display:flex; align-items:center; justify-content:space-between; gap:12px; list-style:none; cursor:pointer; min-height:44px; line-height:1.4; border:1px solid #e2d2c9; border-radius:9px; padding:8px 12px; font-weight:700; color:#742338; background:#fffdf9; }
+#categoryDisclosure summary::-webkit-details-marker { display:none; }
+#categoryDisclosure summary::after { content:""; width:.42rem; height:.42rem; flex:none; margin:0 4px 3px 0; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(45deg); }
+#categoryDisclosure[open] summary::after { transform:rotate(225deg); margin-bottom:-3px; }
 #categoryDisclosure summary:focus-visible { outline:3px solid #98600d; outline-offset:3px; }
 #categoryDisclosure .category-switcher { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); align-items:stretch; overflow:visible; gap:8px; padding:10px 0 0; }
 #categoryDisclosure a { white-space:normal; text-align:center; overflow-wrap:anywhere; }
@@ -102,3 +105,18 @@ body .premium-hero-media > .photo-note { font-size:.72rem; font-weight:500; line
 body .item-photo figcaption { font-size:.73rem; font-weight:400; line-height:1.4; margin-top:4px; color:#665954; }
 body .local-photo figcaption, .story-photo figcaption { font-size:.73rem; font-weight:400; line-height:1.45; }
 body .local-photo figcaption a, .story-photo figcaption a { font-weight:400; text-underline-offset:.14em; text-decoration-thickness:1px; }
+
+
+/* Keep the mobile menu's heading, selector and search on the same visual axis. */
+@media (max-width:759px) {
+  body .category-home { padding-top:15px!important; text-align:left; }
+  body .category-home .category-kicker { display:none; }
+  body .category-home h2 { margin:3px 0 6px; text-align:left; }
+  body .category-home > p.premium-intro { margin:0 0 13px; text-align:left; font-size:1rem; }
+  body .category-home .premium-search { width:100%; max-width:none; margin:0 0 14px; text-align:left; }
+  body .category-home .premium-search label { margin:0 0 4px; font-weight:700; }
+  body .category-home .premium-search input { width:100%; min-height:48px; border-radius:9px; box-shadow:none; }
+  body .category-card .category-card-action,
+  body .category-card:hover .category-card-action { justify-content:flex-start; min-height:44px; padding:3px 0; text-align:left; background:transparent; color:#742338; }
+  body .category-card:hover .category-card-action,.category-card:focus-visible .category-card-action { text-decoration:underline; text-underline-offset:3px; }
+}
