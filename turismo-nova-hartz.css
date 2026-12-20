@@ -4,3 +4,15 @@
 .tourism-choices .button{display:inline-flex;align-items:center;min-height:44px}
 #heranca,#natureza{scroll-margin-top:24px}
 .local-photo figcaption,.local-photo figcaption a{font-size:.73rem;font-weight:400;line-height:1.45;text-underline-offset:.14em;text-decoration-thickness:1px}
+
+/* Galeria editorial: apenas cor e recorte de exibição nas fotos de origem. */
+.city-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(12px,2vw,20px);align-items:start}
+.city-gallery .local-photo{margin:0}
+.city-gallery .gallery-city{grid-column:1/-1}
+.gallery-city img{aspect-ratio:2/1;object-position:56% 62%;filter:brightness(1.04) contrast(1.10) saturate(1.24)}
+.gallery-portal img{aspect-ratio:16/10;object-position:50% 46%;filter:brightness(1.03) contrast(1.07) saturate(1.12)}
+.gallery-waterfall img{aspect-ratio:16/10;object-position:64% 61%;filter:brightness(.96) contrast(1.14) saturate(1.24)}
+.city-gallery .local-photo>a:focus-visible{outline-offset:3px}
+@media(max-width:700px){.city-gallery{grid-template-columns:1fr}.gallery-city img{aspect-ratio:16/10}.gallery-portal img,.gallery-waterfall img{aspect-ratio:4/3}}
+.city-gallery .local-photo img{height:auto}
+.city-gallery .gallery-portal img,.city-gallery .gallery-waterfall img{aspect-ratio:4/3}

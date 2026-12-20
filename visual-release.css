@@ -120,3 +120,7 @@ body .local-photo figcaption a, .story-photo figcaption a { font-weight:400; tex
   body .category-card:hover .category-card-action { justify-content:flex-start; min-height:44px; padding:3px 0; text-align:left; background:transparent; color:#742338; }
   body .category-card:hover .category-card-action,.category-card:focus-visible .category-card-action { text-decoration:underline; text-underline-offset:3px; }
 }
+
+/* Treatment stays on the original source: no replacement scenery or added imagery. */
+.story-photo img,.local-story .local-photo-city img { filter:brightness(1.04) contrast(1.10) saturate(1.24); }
+.local-story .local-photo-waterfall img { object-position:64% 61%; filter:brightness(.96) contrast(1.14) saturate(1.24); }

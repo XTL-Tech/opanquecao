@@ -44,4 +44,9 @@ assert.match(html, /<summary>Categorias do cardápio<\/summary>/);
 assert.match(html, /for="premiumSearch">Buscar no cardápio<\/label>/);
 assert.match(html, /placeholder="Prato ou ingrediente"/);
 
+const tourism=read('turismo-nova-hartz.html');
+assert.match(tourism, /class="local-photo gallery-waterfall"/);
+assert.match(tourism, /Cor e enquadramento ajustados/);
+assert.match(read('turismo-nova-hartz.css'), /gallery-waterfall img\{[^}]*filter:/);
+
 console.log('visual-release: critérios do site público ok');
