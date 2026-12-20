@@ -1,5 +1,10 @@
 // Exercise release HTML and the actual local Worker. No upstream network.
 import {execFileSync} from "node:child_process";
+import {createServer} from "node:https";
+import {mkdtempSync,readFileSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {createHash,X509Certificate} from "node:crypto";
 import assert from "node:assert/strict";
 import chrome from "@sparticuz/chromium";
 import {chromium} from "playwright-core";
@@ -15,42 +20,74 @@ const assets = new Map([
 ]);
 
 export async function accountJourney(mf, origin) {
-  const browser = await chromium.launch({
-    args: chrome.args.filter(x => x !== "--single-process"),
-    executablePath: await chrome.executablePath(),
-  });
+  const dir = mkdtempSync(join(tmpdir(),"xtl-browser-"));
+  let browser,server;
   try {
+    const key = join(dir,"key.pem"), cert = join(dir,"cert.pem");
+    execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-days","1",
+      "-keyout",key,"-out",cert,"-subj","/CN=127.0.0.1","-addext","subjectAltName=IP:127.0.0.1"],
+      {stdio:"ignore"});
+    const pub = new X509Certificate(readFileSync(cert)).publicKey.export({type:"spki",format:"der"});
+    const pin = createHash("sha256").update(pub).digest("base64");
+    let local;
+    server = createServer({key:readFileSync(key),cert:readFileSync(cert)},async (req,res) => {
+      try {
+        const url = new URL(req.url,local);
+        assert.equal(url.origin,local);
+        assert.equal(req.headers.host,new URL(local).host);
+        if (url.pathname === "/api/customer-account") {
+          assert.equal(req.headers["sec-fetch-site"],"same-origin");
+          const headers = new Headers();
+          for (const k of ["sec-fetch-site","cookie","content-type"])
+            if (req.headers[k]) headers.set(k,req.headers[k]);
+          if (req.method === "POST" || req.headers.origin) {
+            // Map the verified local HTTPS origin to Miniflare's test hostname.
+            assert.equal(req.headers.origin,local);
+            headers.set("origin",origin);
+          }
+          let raw = "";
+          for await (const part of req) raw += part;
+          const response = await mf.dispatchFetch(origin+url.pathname+url.search,{
+            method:req.method, headers:Object.fromEntries(headers),body:raw || undefined,
+          });
+          const out = {};
+          for (const k of ["cache-control","content-type","set-cookie"])
+            if (response.headers.has(k)) out[k] = response.headers.get(k);
+          res.writeHead(response.status,out);
+          return res.end(await response.text());
+        }
+        const path = url.pathname.slice(1);
+        if (!assets.has(path) || req.method !== "GET") {
+          res.writeHead(404);return res.end();
+        }
+        const file = execFileSync("git",["show",release+":"+path]);
+        res.writeHead(200,{"Content-Type":assets.get(path)+"; charset=utf-8",
+          "Content-Security-Policy":"default-src 'self'; form-action 'none'; frame-src 'none'"});
+        res.end(file);
+      } catch (e) {
+        console.error("Local HTTPS fixture failed",e.message);
+        res.writeHead(500);res.end();
+      }
+    });
+    await new Promise((resolve,reject) => server.once("error",reject).listen(0,"127.0.0.1",resolve));
+    local = "https://127.0.0.1:"+server.address().port;
+    browser = await chromium.launch({
+      args:[...chrome.args.filter(x=>x!=="--single-process" && x!=="--disable-web-security" && !x.startsWith("--ignore-certificate-errors")),
+        "--ignore-certificate-errors-spki-list="+pin],
+      executablePath:await chrome.executablePath(),
+    });
     const page = await browser.newPage({
       viewport:{width:360,height:800},isMobile:true,hasTouch:true,serviceWorkers:"block",
     });
     page.setDefaultTimeout(10000);
     const errors = [];
     page.on("response", r => {
-      if (r.url().startsWith(origin+"/api/customer-account"))
+      if (r.url().startsWith(local+"/api/customer-account"))
         console.log("Account browser",new URL(r.url()).searchParams.get("action"),r.status());
     });
     page.on("pageerror", e => errors.push(e.message));
-    await page.route("**/*", async route => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (url.origin !== origin) return route.abort();
-      if (url.pathname === "/api/customer-account") {
-        const response = await mf.dispatchFetch(url.href, {
-          method:request.method(),headers:await request.allHeaders(),
-          body:request.postData() ?? undefined,
-        });
-        return route.fulfill({
-          status:response.status,headers:Object.fromEntries(response.headers),
-          body:await response.text(),
-        });
-      }
-      const path = url.pathname.slice(1);
-      if (!assets.has(path) || request.method() !== "GET") return route.abort();
-      return route.fulfill({
-        contentType:assets.get(path)+"; charset=utf-8",
-        body:execFileSync("git",["show",release+":"+path]),
-      });
-    });
+    await page.route("**/*", route => new URL(route.request().url()).origin === local
+      ? route.continue() : route.abort());
     // Only the widget is replaced in the page. The Worker checks its fixture token.
     await page.addInitScript(() => {
       window.turnstile = {
@@ -62,7 +99,7 @@ export async function accountJourney(mf, origin) {
         reset() {},
       };
     });
-    await page.goto(origin+"/minha-conta.html?origem=checkout");
+    await page.goto(local+"/minha-conta.html?origem=checkout");
     await page.locator("#checkoutReturnNotice").waitFor();
     await page.fill("#otpRequest input","alpha@example.test");
     await page.click("#otpRequest button");
@@ -92,5 +129,9 @@ export async function accountJourney(mf, origin) {
     assert.equal(await page.locator("#accountDashboard").isVisible(),false);
     assert.deepEqual(errors,[]);
     console.log("PASS account login, reload, address, history, logout at 360px");
-  } finally { await browser.close(); }
+  } finally {
+    await browser?.close();
+    server?.close();
+    rmSync(dir,{recursive:true,force:true});
+  }
 }
