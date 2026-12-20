@@ -294,6 +294,10 @@ export default worker`,
       ).rows,
       [{ orders: 2, events: 2, pending: 2 }],
     );
+    // Start a new sign-in window in the disposable database only.
+    await c.query("UPDATE dp.customer_otp_limits SET requested_at=now()-interval '2 minutes'");
+    const { accountJourney } = await import("./account-browser.mjs");
+    await accountJourney(mf,origin);
   } finally {
     bridge.close();
     await mf.dispose();

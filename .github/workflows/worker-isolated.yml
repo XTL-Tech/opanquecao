@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: worker-isolated-${{ github.ref }}
+  group: worker-browser-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   isolated:
@@ -14,11 +14,11 @@ jobs:
     env:
       WRANGLER_SEND_METRICS: 'false'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 24
       - name: Test locked Rust projects
@@ -27,12 +27,22 @@ jobs:
           cargo test --locked --manifest-path rust/Cargo.toml
           cargo test --locked --manifest-path rust/worker/Cargo.toml
           cargo build --locked --release --target wasm32-unknown-unknown --manifest-path rust/worker/Cargo.toml
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        id: tools
+        with:
+          path: |
+            ~/.cargo/bin/worker-build
+            ~/.cargo/bin/worker-codegen
+            ~/.cargo/bin/wasm-bindgen
+          key: linux-x64-worker-build-0.9.0-wasm-bindgen-0.2.130
       - name: Build Worker
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm install --ignore-scripts --no-save --package-lock=false pg@8.23.1 playwright-core@1.66.1 @sparticuz/chromium@158.0.1
-          cargo install worker-build --version 0.9.0 --locked
-          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          if [[ "${{ steps.tools.outputs.cache-hit }}" != true ]]; then
+            cargo install worker-build --version 0.9.0 --locked
+            cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          fi
           export WASM_BINDGEN_BIN=$(command -v wasm-bindgen)
           echo "WASM_BINDGEN_BIN=$WASM_BINDGEN_BIN" >> "$GITHUB_ENV"
           export ESBUILD_BIN="$PWD/node_modules/.bin/esbuild"

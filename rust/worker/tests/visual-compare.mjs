@@ -71,19 +71,19 @@ const b = await chromium.launch({
   executablePath: await chrome.executablePath(),
 });
 try {
-  for (js of [true, false, false, true, true, false]) {
+  for (const width of [1366,360]) for (js of [true, false, false, true, true, false]) {
     const p = await b.newPage({
-      viewport: { width: 360, height: 800 },
-      isMobile: true,
-      hasTouch: true,
+      viewport: { width, height: 800 },
+      isMobile: width === 360,
+      hasTouch: width === 360,
       serviceWorkers: "block",
       reducedMotion: "reduce",
     });
     const s = await p.context().newCDPSession(p);
     await s.send("Network.enable");
     await s.send("Network.setBlockedURLs", { urls: ["https://*"] });
-    await s.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-    await s.send("Network.emulateNetworkConditions", {
+    await s.send("Emulation.setCPUThrottlingRate", { rate: width === 360 ? 4 : 1 });
+    if (width === 360) await s.send("Network.emulateNetworkConditions", {
       offline: false,
       latency: 150,
       downloadThroughput: 200000,
@@ -99,8 +99,9 @@ try {
       () => document.querySelectorAll(".item-photo").length === 83,
     );
     await p.waitForTimeout(3500);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),0);
     console.log(
-      js ? "JS" : "WASM",
+      width, js ? "JS" : "Rust-Worker",
       JSON.stringify(
         await p.evaluate(() => ({
           overflow: document.documentElement.scrollWidth - innerWidth,
