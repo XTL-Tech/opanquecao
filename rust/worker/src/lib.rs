@@ -1,3 +1,4 @@
+mod reads;
 mod checkout_identity;
 mod checkout;
 mod neon;
@@ -14,6 +15,15 @@ pub async fn main(
     _ctx: Context,
 ) -> Result<Response> {
     let method = req.method();
+    if req.path() == "/api/whatsapp-intent" {
+        return checkout::response(req, &env).await;
+    }
+    if req.path() == "/api/delivery-status" {
+        return reads::delivery(req, &env).await;
+    }
+    if req.path() == "/api/health/supabase" {
+        return reads::health(method, &env).await;
+    }
 
     if req.path() == "/api/store-status" {
         return store::response(method, &env).await;

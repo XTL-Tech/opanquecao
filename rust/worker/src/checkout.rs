@@ -110,3 +110,68 @@ async fn register(client:&mut Client,raw:CheckoutIntent,actor:Option<&str>,areas
     tx.commit().await.map_err(|_|Failure::Uncertain)?;
     Ok(Registration{replayed:false,reference,notification:"pending".into(),payment_status:"pending".into(),order_status:"awaiting_acceptance".into()})
 }
+
+use super::checkout_identity as identity;
+use worker::{Env, Method, Request, Response};
+
+impl From<identity::Rejection> for Failure {
+    fn from(error: identity::Rejection) -> Self {
+        match error {
+            identity::Rejection::Forbidden => Self::Forbidden,
+            identity::Rejection::Unauthenticated => Self::Login,
+            identity::Rejection::Unavailable => Self::Unavailable,
+        }
+    }
+}
+
+async fn submit(mut req: Request, env: &Env) -> Result<Registration, Failure> {
+    let enabled = |key| env.var(key).is_ok_and(|v| v.to_string() == "true");
+    // Only isolated integration environments with a dedicated database.
+    if !enabled("XTL_CHECKOUT_ENABLED")
+        || !enabled("XTL_CHECKOUT_SANDBOX")
+        || enabled("CPF_COMANDA_ENABLED")
+    {
+        return Err(Failure::Unavailable);
+    }
+    let origin = identity::origin_guard(&req, env)?;
+    let content_type = req.headers().get("content-type")
+        .map_err(|_| Failure::Invalid)?.unwrap_or_default();
+    if !content_type.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/json") {
+        return Err(Failure::Invalid);
+    }
+    let stream = req.stream().map_err(|_| Failure::Invalid)?;
+    let value = super::reads::bounded(stream, 16000).await.ok_or(Failure::Invalid)?;
+    let raw: CheckoutIntent = serde_json::from_value(value).map_err(|_| Failure::Invalid)?;
+    if !request_id(&raw.request_id) { return Err(Failure::Invalid); }
+    let areas: Value = serde_json::from_str(include_str!("../../../delivery-areas.json"))
+        .map_err(|_| Failure::Unavailable)?;
+    opanquecao_core::commerce::fulfillment(&raw.fulfillment, &areas).map_err(|_| Failure::Invalid)?;
+    identity::verify_challenge(&raw.challenge, &origin, env).await?;
+    let actor = identity::actor(&req, &origin, env).await?;
+    if raw.fulfillment["type"] == "delivery" && actor.is_none() {
+        return Err(Failure::Login);
+    }
+    let mut client = super::postgres::connect_checkout(env).await.map_err(|_| Failure::Unavailable)?;
+    register(&mut client, raw, actor.as_ref().map(identity::Actor::subject), &areas).await
+}
+
+pub(super) async fn response(req: Request, env: &Env) -> worker::Result<Response> {
+    let mut response = if req.method() != Method::Post {
+        let mut res = Response::from_json(&json!({"error":"Método inválido."}))?.with_status(405);
+        res.headers_mut().set("Allow", "POST")?;
+        res
+    } else {
+        match submit(req, env).await {
+            Err(failure) => failure.response()?,
+            Ok(order) => Response::from_json(&json!({
+                "id":order.reference,"status":"registered","digital":true,"test":true,
+                "tracking":false,"replayed":order.replayed,"telegramConfirmed":order.notification=="sent",
+                "paymentStatus":order.payment_status,"orderStatus":order.order_status
+            }))?.with_status(if order.replayed {200} else {201}),
+        }
+    };
+    response.headers_mut().set("Cache-Control", "private, no-store")?;
+    response.headers_mut().set("X-Content-Type-Options", "nosniff")?;
+    response.headers_mut().set("X-Robots-Tag", "noindex, nofollow, noarchive")?;
+    Ok(response)
+}

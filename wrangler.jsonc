@@ -6,6 +6,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "vars": {
+    "XTL_CHECKOUT_ENABLED": "false",
     "CATALOG_SOURCE": "disabled",
     "BACKOFFICE_ENABLED": "false",
     "BACKOFFICE_PROVIDER": "neon"
