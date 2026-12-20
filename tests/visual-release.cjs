@@ -29,7 +29,6 @@ assert.match(read('visual-release.css'), /\.category-jump[^}]*position:sticky/);
 assert.match(html, /id="localCulture"/);
 assert.match(slider, /touchstart/);
 
-console.log('visual-release: critérios do site público ok');
 const storySection=html.match(/<section id="nossa-historia"[\s\S]+?(?=<section class="local-story")/)?.[0];
 assert.ok(storySection);
 assert.equal((storySection.match(/<article class="story-frame"/g)||[]).length,3);
@@ -37,3 +36,8 @@ assert.match(storySection, /<img src="\/img\/nova-hartz\/cidade.webp"[^>]*loadin
 assert.match(storySection, /Vista de Nova Hartz, onde nasceu o Panquecão/);
 assert.match(storySection, /CC BY-SA 4\.0/);
 assert.doesNotMatch(storySection, /\+5 mil|10 anos/);
+assert.match(html, /<small>MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO<\/small>/);
+assert.match(html, /id="premiumTitle">MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO<\/h2>/);
+assert.match(slider, /document.createElement\('br'\)/);
+
+console.log('visual-release: critérios do site público ok');
