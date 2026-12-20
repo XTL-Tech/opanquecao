@@ -1,7 +1,55 @@
 import fs from "node:fs";
 import { Miniflare } from "miniflare";
 import assert from "node:assert/strict";
-async function test(c, url) {
+import http from "node:http";
+import pg from "pg";
+import { randomBytes } from "node:crypto";
+const tmp = process.argv[2];
+const trackingSQL =
+  "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
+// Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
+async function test(c, url, reader) {
+  const token = randomBytes(20).toString("hex");
+  const trackingURL =
+    "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
+  const bridge = http.createServer(async (req, res) => {
+    try {
+      if (
+        req.method !== "POST" ||
+        req.url !== "/sql" ||
+        req.headers["neon-connection-string"] !== trackingURL ||
+        req.headers["neon-array-mode"] !== "true" ||
+        req.headers["neon-raw-text-output"] !== "true"
+      )
+        throw Error();
+      let raw = "";
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 4096) throw Error();
+      }
+      const { query, params } = JSON.parse(raw);
+      if (
+        query !== trackingSQL ||
+        !Array.isArray(params) ||
+        params.length !== 1 ||
+        typeof params[0] !== "string"
+      )
+        throw Error();
+      const { rows } = await reader.query({
+        text: trackingSQL,
+        values: params,
+        rowMode: "array",
+      });
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ rows }));
+    } catch {
+      res.writeHead(400);
+      res.end();
+    }
+  });
+  await new Promise((resolve) => bridge.listen(0, "127.0.0.1", resolve));
+  const localSQL = "http://127.0.0.1:" + bridge.address().port + "/sql";
+
   const origin = "https://checkout.example";
   const mf = new Miniflare({
     cf: false,
@@ -19,7 +67,16 @@ async function test(c, url) {
                 type: "esm",
                 contents: `
 import worker from './worker/shim.mjs'
+const localFetch=globalThis.fetch.bind(globalThis)
 globalThis.fetch=async req=>{
+ if(req.url==='https://api.local.neon.tech/sql')return localFetch('${localSQL}',{method:req.method,headers:req.headers,body:await req.text(),redirect:'manual'})
+ if(req.url==='https://customer.example/auth/get-session'){
+   const cookie=req.headers.get('cookie')
+   if(req.method!=='GET'||req.headers.get('origin')!=='https://checkout.example'||!/^better-auth[.]session_token=(alpha|beta|invalid)$/.test(cookie)) throw Error('unexpected identity headers')
+   const id=cookie.split('=')[1]
+   return Response.json({user:{id,emailVerified:true},session:{userId:id==='invalid'?'alpha':id}})
+ }
+
  if(req.url!=='https://challenges.cloudflare.com/turnstile/v0/siteverify') throw Error('unexpected fetch')
  const body=await req.json()
  return Response.json({success:body.response==='good'&&body.secret==='test',hostname:'checkout.example',action:'order_intent'})
@@ -45,6 +102,12 @@ export default worker`,
               XTL_CHECKOUT_ENABLED: "true",
               XTL_CHECKOUT_SANDBOX: "true",
               CUSTOMER_ACCOUNT_ORIGIN: origin,
+              BACKOFFICE_ENABLED: "true",
+              BACKOFFICE_PROVIDER: "neon",
+              XTL_DELIVERY_DATABASE_URL: trackingURL,
+              CUSTOMER_ACCOUNTS_ENABLED: "true",
+              CUSTOMER_AUTH_BASE_URL: "https://customer.example/auth",
+              NEON_AUTH_BASE_URL: "https://staff.example/auth",
               TURNSTILE_SECRET_KEY: "test",
             }).map(([k, value]) => [k, { type: "text", value }]),
           ),
@@ -53,7 +116,7 @@ export default worker`,
     ],
   });
   try {
-    const post = async (patch = {}, from = origin) => {
+    const post = async (patch = {}, from = origin, cookie = "") => {
       const body = {
         requestId: "abcde123-1111-4111-8111-111111111111",
         name: "Teste",
@@ -73,13 +136,15 @@ export default worker`,
       };
       const r = await mf.dispatchFetch(origin + "/api/whatsapp-intent", {
         method: "POST",
-        headers: { origin: from, "content-type": "application/json" },
+        headers: { cookie, origin: from, "content-type": "application/json" },
         body: JSON.stringify(body),
       });
       const j = await r.json();
       console.log(r.status, j.code ?? j.id);
       if (r.ok) {
-        assert.equal(j.id, "ABCDE123");
+        assert.equal(j.id, body.requestId.slice(0, 8).toUpperCase());
+        if (body.fulfillment.type === "delivery")
+          assert.equal(j.deliveryFeeCents, 1000);
         assert.equal(j.test, true);
         assert.equal(j.tracking, false);
         assert.equal(j.replayed, r.status === 200);
@@ -90,6 +155,81 @@ export default worker`,
     assert.equal(await post({ challenge: "bad" }), 403);
     assert.deepEqual((await Promise.all([post(), post()])).sort(), [200, 201]);
     assert.equal(await post({ note: "different" }), 409);
+    const delivery = {
+      requestId: "edcba321-1111-4111-8111-111111111111",
+      phone: "51900000000",
+      fulfillment: {
+        type: "delivery",
+        city: "Nova Hartz",
+        neighborhood: "Centro",
+        street: "Rua Sintética",
+        number: "1",
+        complement: "",
+        reference: "",
+      },
+    };
+    const staff = "better-auth.session_token=staff";
+    const customer = (id) =>
+      staff +
+      "; __Host-dpc_" +
+      Buffer.from("better-auth.session_token").toString("hex") +
+      "=" +
+      id;
+    await c.query(
+      "INSERT INTO dp.customer_accounts(subject,name,phone) VALUES ('alpha','Teste','51900000000')",
+    );
+    assert.equal(await post(delivery, origin, staff), 401);
+    assert.equal(await post(delivery, origin, customer("invalid")), 401);
+    const account = customer("alpha");
+    assert.equal(await post(delivery, origin, account), 403);
+    await c.query(
+      "UPDATE dp.customer_accounts SET cpf_hash=repeat('a',64),cpf_last2='00' WHERE subject='alpha'",
+    );
+    assert.equal(
+      await post({ ...delivery, name: "Outro" }, origin, account),
+      403,
+    );
+    assert.equal(await post(delivery, origin, account), 201);
+    assert.equal(await post(delivery, origin, customer("beta")), 409);
+    assert.equal(await post(delivery, origin, account), 200);
+    assert.deepEqual(
+      (
+        await c.query(
+          "SELECT account_subject,delivery_fee_cents,subtotal_cents FROM dp.orders WHERE request_id=$1",
+          [delivery.requestId],
+        )
+      ).rows,
+      [
+        {
+          account_subject: "alpha",
+          delivery_fee_cents: 1000,
+          subtotal_cents: 1050,
+        },
+      ],
+    );
+    async function track(id, status) {
+      const r = await mf.dispatchFetch(origin + "/api/delivery-status", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      const payload = await r.json();
+      console.log("tracking", r.status, payload);
+      assert.equal(r.status, status);
+      assert.match(r.headers.get("cache-control"), /no-store/);
+      if (status === 200)
+        assert.deepEqual(payload, { status: "awaiting_acceptance" });
+      if (status === 404)
+        assert.deepEqual(payload, { error: "Acompanhamento indisponível" });
+    }
+    await track("invalid", 400);
+    await track(delivery.requestId, 200);
+    await track("99999999-1111-4111-8111-111111111111", 404);
+    await c.query(
+      "UPDATE dp.orders SET created_at=now()-interval '25 hours' WHERE request_id=$1",
+      [delivery.requestId],
+    );
+    await track(delivery.requestId, 404);
     await c.query(
       "REVOKE INSERT ON dp.xtl_order_outbox FROM xtl_checkout_access",
     );
@@ -103,59 +243,161 @@ export default worker`,
           "select (select count(*)::int from dp.orders) orders,(select count(*)::int from dp.order_events) events,(select count(*)::int from dp.xtl_order_outbox where state='pending') pending",
         )
       ).rows,
-      [{ orders: 1, events: 1, pending: 1 }],
+      [{ orders: 2, events: 2, pending: 2 }],
     );
   } finally {
+    bridge.close();
     await mf.dispose();
   }
 }
-import pg from "pg";
-const tmp = process.argv[2];
-import { randomBytes } from "node:crypto";
 const read = (f) => fs.readFileSync(f, "utf8");
 const sql = (f) =>
   read("rust/worker/tests/" + f)
     .replace(/^\\set.*$/gm, "")
     .replace(/^\\ir (.*)$/gm, (_, f) => sql(f));
-async function db(database) {
+async function db(
+  database,
+  user = "fixture",
+  password = read(tmp + "/password").trim(),
+) {
   const c = new pg.Client({
     host: "127.0.0.1",
     port: 55433,
-    user: "fixture",
-    password: read(tmp + "/password").trim(),
+    user,
+    password,
     database,
   });
   await c.connect();
   return c;
 }
 const admin = await db("postgres");
-const pass = randomBytes(16).toString("hex");
-for (const name of ["delivery", "checkout"]) {
+
+for (const name of ["delivery", "checkout", "migrations"]) {
   const database = name + Date.now();
   await admin.query("CREATE DATABASE " + database);
   const c = await db(database);
-  await c.query(
-    sql(name === "delivery" ? "delivery-status.sql" : "checkout-contract.sql"),
-  );
-  console.log(name, "passed");
-  if (name === "checkout") {
+  if (name === "migrations") {
+    for (const file of [
+      "001_backoffice",
+      "013_store_hours",
+      "014_customer_accounts",
+      "100_customer_cpf_delivery",
+      "101_presential_guest",
+      "102_account_order_contacts",
+      "103_catalog_availability",
+      "104_panquecoins_enrollment",
+    ]) {
+      await c.query(read("neon/migrations/" + file + ".sql"));
+    }
+    await c.query(`
+ INSERT INTO dp.staff(user_id,email,role) VALUES('fixture','fixture@example.test','manager');
+ INSERT INTO dp.catalog(id,data) VALUES('opanquecao','{"categorias":[{"id":"bebidas","itens":[{"nome":"Suco","preco":"R$ 10,50"}]}]}');
+ INSERT INTO dp.store_operations(restaurant_id,accepting_orders,weekly_schedule,manual_state,manual_override_until,updated_by)
+ VALUES('opanquecao',true,'{"0":[],"1":[],"2":[],"3":[],"4":[],"5":[],"6":[]}','open',now()+interval '1 hour','fixture');
+ `);
+    for (const file of [
+      "105_xtl_order_outbox",
+      "106_xtl_notification_worker",
+      "107_xtl_checkout_permissions",
+      "108_xtl_delivery_status",
+    ])
+      await c.query(sql("sql/" + file + ".sql"));
+    const pass = randomBytes(16).toString("hex");
+    const readPass = randomBytes(16).toString("hex");
     await c.query(
-      "CREATE ROLE login" +
-        database +
-        " LOGIN PASSWORD '" +
+      "CREATE ROLE checkout_login LOGIN PASSWORD '" +
         pass +
         "' IN ROLE xtl_checkout_access",
     );
+    await c.query(
+      "CREATE ROLE tracker LOGIN PASSWORD '" +
+        readPass +
+        "' IN ROLE xtl_delivery_access",
+    );
+    const reader = await db(database, "tracker", readPass);
+    const writer = await db(database, "checkout_login", pass);
+    const denied = (error) => error.code === "42501";
+    await assert.rejects(
+      reader.query("SELECT contact_phone FROM dp.orders"),
+      denied,
+    );
+    await assert.rejects(
+      reader.query("SELECT xtl_checkout.lock_sources()"),
+      denied,
+    );
+    await assert.rejects(
+      writer.query("SELECT xtl_delivery.status_for(NULL)"),
+      denied,
+    );
+    await assert.rejects(
+      writer.query("SELECT * FROM xtl_notify.claim_order()"),
+      denied,
+    );
+    await writer.end();
+    console.log("Separate roles passed");
     await test(
       c,
-      "postgres://login" +
-        database +
-        ":" +
-        pass +
-        "@127.0.0.1:55433/" +
-        database,
+      "postgres://checkout_login:" + pass + "@127.0.0.1:55433/" + database,
+      reader,
     );
-  }
+    // Claim concurrently in independent transactions without contacting any provider.
+    const notifyPass = randomBytes(16).toString("hex");
+    await c.query(
+      "CREATE ROLE notifier LOGIN PASSWORD '" +
+        notifyPass +
+        "' IN ROLE xtl_notify_access",
+    );
+    const a = await db(database, "notifier", notifyPass);
+    const b = await db(database, "notifier", notifyPass);
+    await assert.rejects(
+      a.query("SELECT contact_phone FROM dp.orders"),
+      denied,
+    );
+    await assert.rejects(
+      a.query("SELECT xtl_delivery.status_for(NULL)"),
+      denied,
+    );
+    for (const client of [a, b])
+      await client.query("BEGIN; SET LOCAL statement_timeout='3s'");
+    const claim = "SELECT request_id FROM xtl_notify.claim_order()";
+    const ids = (await Promise.all([a.query(claim), b.query(claim)])).map(
+      (result) => result.rows[0].request_id,
+    );
+    assert.equal(new Set(ids).size, 2);
+    await Promise.all([a.query("COMMIT"), b.query("COMMIT")]);
+    assert.equal((await a.query(claim)).rowCount, 0);
+    const finish = "SELECT xtl_notify.finish_order($1,'uncertain') AS ok";
+    assert.equal((await a.query(finish, [ids[0]])).rows[0].ok, true);
+    assert.equal((await a.query(finish, [ids[0]])).rows[0].ok, false);
+    await c.query(
+      "UPDATE dp.xtl_order_outbox SET claimed_at=now()-interval '3 minutes' WHERE request_id=$1",
+      [ids[1]],
+    );
+    assert.equal(
+      (await b.query("SELECT xtl_notify.expire_claims()::int AS n")).rows[0].n,
+      1,
+    );
+    assert.equal((await b.query(claim)).rowCount, 0);
+    assert.equal(
+      (
+        await c.query(
+          "SELECT 1 FROM dp.xtl_order_outbox q JOIN dp.orders o USING(request_id) WHERE q.state='uncertain' AND q.attempts=1 AND o.telegram_state='uncertain'",
+        )
+      ).rowCount,
+      2,
+    );
+    await Promise.all([a.end(), b.end()]);
+    console.log(
+      "Outbox concurrent claims, expiry and no automatic resend passed",
+    );
+    await reader.end();
+  } else
+    await c.query(
+      sql(
+        name === "delivery" ? "delivery-status.sql" : "checkout-contract.sql",
+      ),
+    );
+  console.log(name, "passed");
   await c.end();
   await admin.query("DROP DATABASE " + database);
 }

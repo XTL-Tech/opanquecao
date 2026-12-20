@@ -1,6 +1,6 @@
 {
   "git": {
-    "deploymentEnabled": { "migration/rust-cloudflare": false }
+    "deploymentEnabled": { "migration/rust-cloudflare": false, "qa/worker-checkout-rastreio-20261220": false }
   },
   "functions": {
     "api/order.js": {
