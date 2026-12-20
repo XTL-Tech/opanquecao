@@ -50,6 +50,17 @@ assert.match(tourism, /Cor e enquadramento ajustados/);
 assert.match(read('turismo-nova-hartz.css'), /gallery-waterfall img\{[^}]*filter:/);
 
 assert.match(storySection, /<img src="\/img\/nova-hartz\/panquecao-fachada.webp"/);
+const chapters=[...storySection.matchAll(/<article class="story-frame">([\s\S]*?)<\/article>/g)].map(m=>m[1]);
+const expectedStoryPhotos=['/img/nova-hartz/cidade.webp','/img/cardapio-lite/c02-p04.webp','/img/nova-hartz/panquecao-fachada.webp'];
+assert.equal(chapters.length,expectedStoryPhotos.length);
+assert.deepEqual(chapters.map(chapter=>{
+ const photos=[...chapter.matchAll(/<img src="([^"]+)"[^>]*loading="lazy"/g)];
+ assert.equal(photos.length,1,'Cada capítulo deve ter uma imagem leve carregada sob demanda');
+ return photos[0][1];
+}),expectedStoryPhotos);
+assert.equal((storySection.match(/<img /g)||[]).length,3,'Sem repetir fotos fora dos capítulos');
+assert.match(chapters[1],/Imagem ilustrativa/);
+
 assert.doesNotMatch(storySection, /story-photo-links|google\.com\/maps\/search/);
 assert.match(read('visual-release.css'), /\.local-story \.local-photo img[^{]*\{[^}]*height:auto/);
 

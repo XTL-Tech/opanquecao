@@ -39,7 +39,6 @@
 .family-story h2,.family-story h3,.family-story p:not(.category-kicker) { color:inherit; }
 .family-story .category-kicker { color:#f0c98f!important; }
 .family-story p.story-chapter { color:#f0c98f; }
-.story-lead { display:grid; align-items:center; gap:clamp(14px,3vw,36px); }
 .story-photo { margin:0; width:100%; overflow:hidden; border-radius:12px; background:#3c2b30; }
 .story-photo img { display:block; width:100%; height:auto; }
 .story-photo figcaption { padding:8px 12px; color:#fff1df; font-size:.82rem; line-height:1.5; }
@@ -50,7 +49,6 @@
 .family-story .story-frame h3 { margin:0 0 8px; font-size:clamp(1.12rem,2.1vw,1.48rem); }
 .family-story .story-frame p:last-child { margin:0; }
 @media (min-width:800px) {
-  .story-lead { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
   .story-frames { grid-template-columns:repeat(3,minmax(0,1fr)); }
 }
 .family-story-actions a+a { background:#fff3e7; color:#612035; }
@@ -137,7 +135,11 @@ body .local-photo figcaption a, .story-photo figcaption a { font-weight:400; tex
   .local-story .local-photo img { aspect-ratio:16/10; }
 }
 
-.story-store-photo { max-width:920px; margin:clamp(16px,3vw,30px) auto 0; }
+.story-frame .story-photo { margin:8px 0 12px; }
+.story-frame .story-photo img { aspect-ratio:16/9; object-fit:cover; }
+.story-frame .story-menu-photo img { filter:none; }
+.story-frame .story-photo figcaption { padding:6px 8px; color:#e9d6c9; }
+.family-story-intro { max-width:70ch; }
 
 /* Signals of availability must not compete with the menu or hide its prices. */
 #productDialogContent > .browse-prices { display:none; }
