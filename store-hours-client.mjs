@@ -1,49 +1,12 @@
 // Consulta dinâmica do horário; não adota o relógio local para decidir se aceita pedido.
 const label = document.getElementById('storeOpenStatus');
-const dialog = document.getElementById('storeClosedDialog');
-const description = document.getElementById('storeClosedDescription');
-const alertNote = document.getElementById('storeAlertNote');
-const dismiss = document.getElementById('dismissStoreClosed');
-const noticeKey = 'disk-panquecao-closed-notice-v1';
-let previousOpen = null;
 let refreshing = false;
-function setIntro(active) {
-  const show = active && !document.documentElement.classList.contains('menu-browsing');
-  document.documentElement.classList.toggle('closed-intro', show);
-  const lights = document.getElementById('storeLightsStatus');
-  if(lights)lights.hidden=!show;
-  document.dispatchEvent(new CustomEvent('store-intro-change',{detail:{active:show}}));
-}
 function publishStatus(detail) {
-  document.documentElement.classList.toggle('menu-browsing', !!location.hash || /^\/local\/?$/.test(location.pathname));
   window.storeOperationStatus = detail;
   const closed = detail.enabled === true && detail.open !== true;
-  document.documentElement.classList.toggle("store-lights-off", closed);
-  const lights = document.getElementById("storeLightsStatus");
-  if(lights){const title=lights.querySelector("strong");if(title)title.textContent=detail.unknown?"● ATENDIMENTO TEMPORARIAMENTE INDISPONÍVEL":"● LUZES APAGADAS";}
-  if(!closed)setIntro(false);
+  document.documentElement.classList.toggle('store-lights-off', closed);
   document.dispatchEvent(new CustomEvent('store-operation-status',{detail}));
 }
-function noticeOnce(status) {
-  const key = status.date + ':' + status.reason;
-  let seen = false;
-  try { seen = sessionStorage.getItem(noticeKey) === key; } catch {}
-  if (!seen && !dialog.open && typeof dialog.showModal === 'function') {
-    // Only the first entrance is dimmed, not a later status change during browsing.
-    if(previousOpen===null)setIntro(true);
-    dialog.showModal();
-    try { sessionStorage.setItem(noticeKey,key); } catch {}
-  }
-}
-dismiss.addEventListener('click',() => {setIntro(false);dialog.close();});
-dialog.addEventListener('close',()=>setIntro(false));
-dialog.addEventListener('cancel',()=>setIntro(false));
-document.addEventListener('menu-route-change',()=>{
-  if(document.documentElement.classList.contains('menu-browsing')){
-    setIntro(false);
-    if(dialog.open)dialog.close();
-  }
-});
 async function refreshStatus() {
   if(refreshing)return;
   refreshing=true;
@@ -78,30 +41,10 @@ async function refreshStatus() {
     } else {
       label.textContent = data.simulated ? 'DEMONSTRAÇÃO: loja fechada (simulada) • envio de pedidos desativado' : 'Loja fechada no momento • você pode consultar o cardápio';
     }
-    if (open) {
-      previousOpen = true;
-      try { sessionStorage.removeItem(noticeKey); } catch {}
-      if (dialog.open) dialog.close();
-      return;
-    }
-    if (data.unknown || (!response.ok && !data.simulated)) {
-      description.textContent = 'Não foi possível confirmar se a loja está aberta. Tente novamente mais tarde.';
-    } else {
-      description.textContent = data.simulated ? 'TESTE DE INTERFACE: simulamos a loja fechada. Os horários reais não estão configurados. Você pode navegar pelo cardápio, mas não enviar pedidos nesta demonstração.' : 'Estamos fora do horário de atendimento. Você pode navegar pelo cardápio, mas novos pré-pedidos não serão recebidos até a reabertura.';
-    }
-    alertNote.textContent = data.canSubscribe
-      ? 'Você poderá ativar avisos com sua permissão. Nunca habilitamos notificações sem sua escolha.'
-      : 'Avisos automáticos de reabertura ainda não estão habilitados. Você pode consultar o status ao voltar ao site.';
-    if (previousOpen !== false && !document.documentElement.classList.contains("menu-browsing")) noticeOnce(data);
-    previousOpen = false;
   } catch {
     publishStatus({enabled:true,open:false,unknown:true});
     label.hidden = false;
     label.textContent = 'Não foi possível verificar o funcionamento. Você pode consultar o cardápio.';
-    description.textContent = 'O atendimento está temporariamente indisponível. Você pode continuar conhecendo o cardápio.';
-    alertNote.textContent = 'Consulte o status novamente mais tarde.';
-    if(previousOpen !== false && !document.documentElement.classList.contains("menu-browsing"))noticeOnce({date:"unknown",reason:"unavailable"});
-    previousOpen=false;
   } finally { refreshing=false; }
 }
 publishStatus({enabled:true,open:false,unknown:true});

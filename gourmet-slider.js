@@ -5,29 +5,36 @@ const slides=[
  {title:'O sabor da família.',description:'Compartilhe sabores. Crie memórias. Tudo fica melhor em boa companhia.',image:'/img/cardapio/c06-p03.webp',alt:'Imagem ilustrativa de frango crocante e batatas fritas',category:'frango-frito-crocrante-no-pote',cta:'Ver porções'},
  {title:'Tem momentos que pedem Panquecão.',description:'Depois de um dia em Nova Hartz, descubra seu próximo sabor favorito.',image:'/img/cardapio/c01-p01.webp',alt:'Imagem ilustrativa de açaí Panquecão',category:'acai',cta:'Ver açaí'}
 ];
-const hero=document.querySelector('.premium-hero'),media=hero.querySelector('.premium-hero-media img'),dots=document.getElementById('heroDots'),pause=document.getElementById('heroPause'),controls=hero.querySelector('.hero-controls');
-let index=0,timer=null,paused=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches===true,hover=false,focus=false;
-// The hero follows the introductory visual state, not the ordering permission.
-const isClosed=()=>document.documentElement.classList.contains('closed-intro');
+const hero=document.querySelector('.premium-hero');
+const media=hero.querySelector('.premium-hero-media img');
+const pause=document.getElementById('heroPause');
+const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+let index=0,timer=null,paused=motion.matches,hover=false,focus=false;
 function stop(){if(timer!==null)clearTimeout(timer);timer=null;}
-function schedule(){stop();if(!paused&&!hover&&!focus&&!document.hidden&&!isClosed())timer=setTimeout(()=>{render(index+1);schedule();},6000);}
-function render(next=index){
- index=(next+slides.length)%slides.length;const slide=slides[index],closed=isClosed();
- if(media.getAttribute('src')!==slide.image)media.src=slide.image;media.alt=slide.alt;
- document.getElementById('premiumTitle').textContent=closed?'As luzes se apagaram. Por enquanto.':slide.title;
- document.getElementById('premiumHeroText').textContent=closed?'Nossa cozinha está descansando. Conheça nossas especialidades enquanto não reabrimos.':slide.description;
- const cta=document.getElementById('premiumCta');cta.textContent=(closed?'Conhecer cardápio':slide.cta)+' ↓';cta.href=closed?'#cardapio':'#'+slide.category;
- controls.hidden=closed;
- [...dots.children].forEach((b,i)=>b.setAttribute('aria-current',String(i===index)));
- pause.textContent=paused?'Reproduzir':'Pausar';pause.setAttribute('aria-label',paused?'Retomar rotação':'Pausar rotação');
+function schedule(){
+ stop();
+ if(!paused&&!hover&&!focus&&!document.hidden)
+   timer=setTimeout(()=>{render(index+1);schedule();},6000);
 }
-slides.forEach((slide,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label','Banner '+(i+1)+': '+slide.title);b.addEventListener('click',()=>{render(i);schedule();});dots.append(b);});
-document.getElementById('heroPrev').addEventListener('click',()=>{render(index-1);schedule();});
-document.getElementById('heroNext').addEventListener('click',()=>{render(index+1);schedule();});
-pause.addEventListener('click',()=>{paused=!paused;render();schedule();});
-hero.addEventListener('mouseenter',()=>{hover=true;stop();});hero.addEventListener('mouseleave',()=>{hover=false;schedule();});
-hero.addEventListener('focusin',()=>{focus=true;stop();});hero.addEventListener('focusout',e=>{if(!hero.contains(e.relatedTarget)){focus=false;schedule();}});
+function reflectPause(){
+ pause.firstElementChild.textContent=paused?'▶':'Ⅱ';
+ pause.setAttribute('aria-label',paused?'Retomar rotação':'Pausar rotação');
+}
+function render(next){
+ index=next%slides.length;
+ const slide=slides[index];
+ media.src=slide.image;media.alt=slide.alt;
+ document.getElementById('premiumTitle').textContent=slide.title;
+ document.getElementById('premiumHeroText').textContent=slide.description;
+ const cta=document.getElementById('premiumCta');
+ cta.textContent=slide.cta+' ↓';cta.href='#'+slide.category;
+ if(!motion.matches)media.animate?.([{opacity:.72},{opacity:1}],{duration:250});
+}
+pause.addEventListener('click',()=>{paused=!paused;reflectPause();schedule();});
+motion.addEventListener('change',e=>{paused=e.matches;reflectPause();schedule();});
+hero.addEventListener('mouseenter',()=>{hover=true;stop();});
+hero.addEventListener('mouseleave',()=>{hover=false;schedule();});
+hero.addEventListener('focusin',()=>{focus=true;stop();});
+hero.addEventListener('focusout',e=>{if(!hero.contains(e.relatedTarget)){focus=false;schedule();}});
 document.addEventListener('visibilitychange',schedule);
-document.addEventListener('store-operation-status',()=>{render();schedule();});
-document.addEventListener('store-intro-change',()=>{render();schedule();});
-render();schedule();
+reflectPause();schedule();

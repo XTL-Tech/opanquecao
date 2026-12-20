@@ -1,0 +1,23 @@
+/* Ajustes do site público. Nenhuma regra de checkout depende deste arquivo. */
+.local-strip { justify-content:center; text-align:center; letter-spacing:.02em; }
+.local-strip>a { color:inherit; display:inline-flex; flex-wrap:wrap; justify-content:center; column-gap:.25em; align-items:center; padding:4px; }
+.local-strip>a:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.premium-hero-copy { position:relative; }
+.hero-toggle { border:1px solid #ffffff9c; border-radius:50%; width:44px; height:44px; padding:0; background:#3e0b15; color:#fff; cursor:pointer; font:700 17px system-ui; justify-self:start; }
+.hero-toggle:focus-visible { outline:2px solid #fff; outline-offset:4px; }
+#storeOpenStatus:not([hidden]) { color:#5e4947; font-size:.82rem; padding-block:8px; }
+#categoryDisclosure { width:100%; min-width:0; }
+#categoryDisclosure summary { cursor:pointer; min-height:44px; line-height:1.4; border:1px solid #d7b5a8; border-radius:12px; padding:10px 14px; font-weight:800; color:#81172a; background:#fffaf5; }
+#categoryDisclosure summary:focus-visible { outline:3px solid #98600d; outline-offset:3px; }
+#categoryDisclosure .category-switcher { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); align-items:stretch; overflow:visible; gap:8px; padding:10px 0 0; }
+#categoryDisclosure a { white-space:normal; text-align:center; overflow-wrap:anywhere; }
+#categoryToolbar #categoryCurrent { display:block; }
+.family-story .story-chapter { margin:18px 0 5px; color:#852638; font-weight:800; letter-spacing:.065em; text-transform:uppercase; font-size:.75rem; }
+.gourmet-partners .gourmet-partners-grid { grid-template-columns:minmax(0,1fr); }
+.gourmet-footer #analyticsManage { background:transparent; color:inherit; min-height:48px; padding:6px 10px; font-size:1rem; border:0; text-decoration:underline; text-underline-offset:3px; }
+.order-terms,.menu-availability { margin-top:12px; font-size:.86rem; line-height:1.45; color:#5e4947; }
+@media (min-width:1100px) {
+  #categoryToolbar:not([hidden]) { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; }
+  #categoryDisclosure,#shareCategoryStatus { grid-column:1/-1; }
+}
+@media (max-width:759px) { .hero-toggle { margin-inline-start:auto; justify-self:end; } }

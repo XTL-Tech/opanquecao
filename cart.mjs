@@ -971,7 +971,7 @@ checkoutForm.onsubmit = async event => {
         if(error?.storeClosed||!storeOpenForOrders){
             orderStatus.textContent='Loja fechada. O cardápio está disponível apenas para consulta.';
             fallback.hidden=true;
-            if(error?.storeClosed){storeOpenForOrders=false;document.documentElement.classList.add('store-lights-off');const lights=byId('storeLightsStatus');if(lights)lights.hidden=false;}
+            if(error?.storeClosed){storeOpenForOrders=false;document.documentElement.classList.add('store-lights-off');}
             return;
         }
         if(error?.accountRequired||digitalOrders||localMode||!orderModeKnown||(deliveryAccountRequired&&fulfillment.type==='delivery')||(cpfComanda&&fulfillment.type==='table')){
@@ -992,7 +992,6 @@ if(localMode){
  document.body.classList.add('presential-mode');
  document.title='Pedidos na mesa | O Panquecão';
  const manifest=document.createElement('link');manifest.rel='manifest';manifest.href='/local.webmanifest';document.head.append(manifest);
- byId('localInstallInfo').hidden=false;
  if('serviceWorker' in navigator&&window.isSecureContext)void navigator.serviceWorker.register('/local-worker.js',{scope:'/local'}).catch(()=>{});
  checkoutForm.elements.customerName.required=false;checkoutForm.elements.customerName.disabled=true;
  checkoutForm.elements.customerPhone.required=false;checkoutForm.elements.customerPhone.disabled=true;

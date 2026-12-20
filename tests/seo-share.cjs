@@ -31,8 +31,8 @@ assert.equal(homeDoc.querySelectorAll('#nossa-historia').length,1);
 assert.equal(familyStory.getAttribute('aria-labelledby'),'familyStoryTitle');
 assert.match(familyStory.textContent,/família dos Santos/i);
 assert.match(familyStory.textContent,/R\$ 500/);
-assert.match(familyStory.textContent,/\+5 mil/);
-assert.match(familyStory.textContent,/10 anos/);
+assert.match(familyStory.textContent,/O primeiro cardápio/);
+assert.match(familyStory.textContent,/À mesa/);
 assert.ok(homeDoc.querySelector('.site-tabs a[href="#nossa-historia"]'));
 assert.match(home,/infoSections = new Set\(\[[^\]]*'nossa-historia'/);
 

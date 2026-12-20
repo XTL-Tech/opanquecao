@@ -6,7 +6,7 @@ const {spawn,spawnSync}=require('node:child_process');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const root=process.cwd();
 const mime={'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.json':'application/json','.css':'text/css','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon'};
-let delayDemoCatalog=false,demoCatalogRequests=0;
+let delayDemoCatalog=false,demoCatalogRequests=0,visualStoreClosed=false;
 const server=http.createServer((req,res)=>{
     const url=new URL(req.url,'http://localhost');
     if(delayDemoCatalog&&url.pathname==='/cardapio.json'){
@@ -19,7 +19,7 @@ const server=http.createServer((req,res)=>{
     }
     if(url.pathname==='/api/store-status'){
         res.writeHead(200,{'Content-Type':'application/json'});
-        res.end(JSON.stringify({enabled:false,open:true}));return;
+        res.end(JSON.stringify(visualStoreClosed?{enabled:true,open:false, reason:'outside_hours'}:{enabled:false,open:true}));return;
     }
     const pathname=decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname);
     const filename=path.resolve(root,'.'+pathname);
@@ -246,7 +246,7 @@ function within(rect,width){
             fs.writeFileSync(path.join(target,filename+'.png'),Buffer.from(data,'base64'));
         }
         const sizes=[[320,720,1,1],[390,844,1,1],[600,900,2,2],
-            [768,1024,2,2],[1024,768,3,2],[1440,900,4,4],[896,414,2,2]];
+            [768,1024,2,2],[1024,768,3,2],[1440,900,4,4],[1920,1080,4,4],[2560,1080,4,4],[896,414,2,2]];
         for(const [width,height,categories,products] of sizes){
             await cdp.call('Emulation.setDeviceMetricsOverride',{
                 width,height,deviceScaleFactor:1,mobile:width<900
@@ -272,9 +272,18 @@ function within(rect,width){
             assert.ok(menu.productImage.height <= menu.productImage.width*1.15,
                 'Foto fora de proporção em '+width+': '+JSON.stringify(menu.productImage));
             assertCardLayout(await cdp.eval(expression(productCardLayoutMetrics)),width);
+            const selector=await cdp.eval(`(() => {
+              const detail=document.querySelector('#categoryDisclosure');
+              const summary=detail.querySelector('summary');
+              summary.click();
+              return {open:detail.open, count:detail.querySelectorAll('nav a').length,
+                horizontallyFits:detail.scrollWidth<=detail.clientWidth+2};
+            })()`);
+            assert.deepEqual(selector,{open:true,count:12,horizontallyFits:true});
             // A categoria bebidas possui ações de adição direta, não duas colunas de botões.
             await cdp.eval("document.querySelector('.category-switcher a[href=\"#bebidas\"]').click()");
             await waitFor(()=>cdp.eval("document.querySelector('#bebidas:not([hidden])')!==null"),5000);
+            assert.equal(await cdp.eval("document.querySelector('#categoryDisclosure').open"),false);
             assertCardLayout(await cdp.eval(expression(productCardLayoutMetrics)),width);
             const beverages=await cdp.eval(expression(productCardLayoutMetrics));
             assert.ok(beverages.some(item=>item.details && item.actionCount===1),'Bebidas simples com link de detalhes e um botão para adicionar');
@@ -405,50 +414,64 @@ function within(rect,width){
         }
         // Backoffice DEMO: teste real da interface, sempre sem credenciais ou dados de clientes.
         delayDemoCatalog=true;
-        for(const width of [390,1440]){
-            await cdp.call('Emulation.setDeviceMetricsOverride',{
-                width,height:width===390?844:900,deviceScaleFactor:1,mobile:width<900
-            });
-            demoCatalogRequests=0;
-            await cdp.call('Page.navigate',{url:'http://127.0.0.1:'+port+'/backoffice/index.html?demo=1'});
-            await waitFor(()=>cdp.eval(
-                'location.pathname==="/backoffice/index.html" && !document.getElementById("appShell").hidden && document.querySelectorAll("#ordersTable tr").length===4'
-            ),10000);
-            assert.equal(demoCatalogRequests,0,'A tela de pedidos não pode aguardar o cardápio');
-            const readyMs=await cdp.eval('Math.round(performance.now())');
-            console.log('PERF BACKOFFICE '+width+': painel pronto observado em '+readyMs+'ms; zero downloads do catálogo no boot.');
-            const dimensions=await cdp.eval('({scroll:document.documentElement.scrollWidth,width:innerWidth,rows:document.querySelectorAll("#ordersTable tr").length,notice:!document.getElementById("demoRibbon").hidden})');
-            assert.ok(dimensions.scroll<=width+2,'Rolagem lateral no backoffice '+width+': '+JSON.stringify(dimensions));
-            assert.equal(dimensions.notice,true,'Backoffice não sinaliza dados fictícios');
-            await cdp.eval('document.querySelector("#ordersTable .td-btn").click()');
-            await waitFor(()=>cdp.eval('document.getElementById("detailDialog").open'),4000);
-            assert.equal(await cdp.eval('document.querySelectorAll("#detailBody .lines li").length'),1);
-            await cdp.eval('document.getElementById("detailDialog").close();document.querySelector("[data-tab=customers]").click()');
-            assert.equal(await cdp.eval('!document.getElementById("tab-customers").hidden'),true);
-            await cdp.eval('document.querySelector("[data-tab=cash]").click()');
-            assert.equal(await cdp.eval('document.querySelectorAll("#cashCards .cash-tile").length'),6);
-            await cdp.eval('document.querySelector("[data-tab=catalog]").click()');
-            await waitFor(()=>cdp.eval('document.querySelectorAll("#catalogTable tr").length>=82'),6000);
-            assert.equal(demoCatalogRequests,1,'Catálogo carregado uma vez sob demanda');
-            assert.ok(await cdp.eval('document.querySelectorAll("#catalogTable tr").length>=82'),
-                'Não carregou editor de preços no backoffice '+width);
-            await shot('backoffice-demo-'+width);
-            console.log('PASS BACKOFFICE Chromium '+width+': navegação, pedido, clientes, caixa, preços e dados fictícios.');
-        }
-        // XTL FOOD: smoke test das 19 telas em Chromium, somente dados fictícios.
-        for(const width of [390,1440]){
-            await cdp.call('Emulation.setDeviceMetricsOverride',{width,height:width===390?844:900,deviceScaleFactor:1,mobile:width<900});
-            await cdp.call('Page.navigate',{url:'http://127.0.0.1:'+port+'/xtl-food/index.html'});
-            await waitFor(()=>cdp.eval('location.pathname==="/xtl-food/index.html" && document.querySelectorAll("#nav button").length===19'),6000);
-            const tabs=await cdp.eval('Array.from(document.querySelectorAll("#nav button"),b=>b.textContent)');
-            for(let i=0;i<tabs.length;i++){
-                await cdp.eval('document.querySelectorAll("#nav button")['+i+'].click()');
-                assert.equal(await cdp.eval('document.querySelector("#title").textContent'),tabs[i]);
-                assert.ok(await cdp.eval('document.querySelector("#content").childElementCount>0'));
-                assert.ok(await cdp.eval('document.documentElement.scrollWidth<=innerWidth+2'),'XTL FOOD overflow: '+tabs[i]);
+        if (!process.env.PUBLIC_VISUAL_ONLY) {
+            for(const width of [390,1440]){
+                await cdp.call('Emulation.setDeviceMetricsOverride',{
+                    width,height:width===390?844:900,deviceScaleFactor:1,mobile:width<900
+                });
+                demoCatalogRequests=0;
+                await cdp.call('Page.navigate',{url:'http://127.0.0.1:'+port+'/backoffice/index.html?demo=1'});
+                await waitFor(()=>cdp.eval(
+                    'location.pathname==="/backoffice/index.html" && !document.getElementById("appShell").hidden && document.querySelectorAll("#ordersTable tr").length===4'
+                ),10000);
+                assert.equal(demoCatalogRequests,0,'A tela de pedidos não pode aguardar o cardápio');
+                const readyMs=await cdp.eval('Math.round(performance.now())');
+                console.log('PERF BACKOFFICE '+width+': painel pronto observado em '+readyMs+'ms; zero downloads do catálogo no boot.');
+                const dimensions=await cdp.eval('({scroll:document.documentElement.scrollWidth,width:innerWidth,rows:document.querySelectorAll("#ordersTable tr").length,notice:!document.getElementById("demoRibbon").hidden})');
+                assert.ok(dimensions.scroll<=width+2,'Rolagem lateral no backoffice '+width+': '+JSON.stringify(dimensions));
+                assert.equal(dimensions.notice,true,'Backoffice não sinaliza dados fictícios');
+                await cdp.eval('document.querySelector("#ordersTable .td-btn").click()');
+                await waitFor(()=>cdp.eval('document.getElementById("detailDialog").open'),4000);
+                assert.equal(await cdp.eval('document.querySelectorAll("#detailBody .lines li").length'),1);
+                await cdp.eval('document.getElementById("detailDialog").close();document.querySelector("[data-tab=customers]").click()');
+                assert.equal(await cdp.eval('!document.getElementById("tab-customers").hidden'),true);
+                await cdp.eval('document.querySelector("[data-tab=cash]").click()');
+                assert.equal(await cdp.eval('document.querySelectorAll("#cashCards .cash-tile").length'),6);
+                await cdp.eval('document.querySelector("[data-tab=catalog]").click()');
+                await waitFor(()=>cdp.eval('document.querySelectorAll("#catalogTable tr").length>=82'),6000);
+                assert.equal(demoCatalogRequests,1,'Catálogo carregado uma vez sob demanda');
+                assert.ok(await cdp.eval('document.querySelectorAll("#catalogTable tr").length>=82'),
+                    'Não carregou editor de preços no backoffice '+width);
+                await shot('backoffice-demo-'+width);
+                console.log('PASS BACKOFFICE Chromium '+width+': navegação, pedido, clientes, caixa, preços e dados fictícios.');
             }
-            console.log('PASS XTL FOOD Chromium '+width+': 19 telas navegáveis sem overflow.');
+            // XTL FOOD: smoke test das 19 telas em Chromium, somente dados fictícios.
+            for(const width of [390,1440]){
+                await cdp.call('Emulation.setDeviceMetricsOverride',{width,height:width===390?844:900,deviceScaleFactor:1,mobile:width<900});
+                await cdp.call('Page.navigate',{url:'http://127.0.0.1:'+port+'/xtl-food/index.html'});
+                await waitFor(()=>cdp.eval('location.pathname==="/xtl-food/index.html" && document.querySelectorAll("#nav button").length===19'),6000);
+                const tabs=await cdp.eval('Array.from(document.querySelectorAll("#nav button"),b=>b.textContent)');
+                for(let i=0;i<tabs.length;i++){
+                    await cdp.eval('document.querySelectorAll("#nav button")['+i+'].click()');
+                    assert.equal(await cdp.eval('document.querySelector("#title").textContent'),tabs[i]);
+                    assert.ok(await cdp.eval('document.querySelector("#content").childElementCount>0'));
+                    assert.ok(await cdp.eval('document.documentElement.scrollWidth<=innerWidth+2'),'XTL FOOD overflow: '+tabs[i]);
+                }
+                console.log('PASS XTL FOOD Chromium '+width+': 19 telas navegáveis sem overflow.');
+            }
         }
+        visualStoreClosed=true;
+        await cdp.call('Page.navigate',{url:'http://127.0.0.1:'+port+'/?visual-closed=1'});
+        await waitFor(()=>cdp.eval("window.storeOperationStatus?.open===false && !window.storeOperationStatus?.unknown && document.querySelectorAll('.category-card').length===12"));
+        assert.equal(await cdp.eval("document.getElementById('storeClosedDialog')===null"),true);
+        assert.equal(await cdp.eval("document.documentElement.classList.contains('store-lights-off')"),true);
+        assert.equal(await cdp.eval("getComputedStyle(document.getElementById('openCart')).display"),'none');
+        assert.equal(await cdp.eval("document.getElementById('categoryHome').hidden"),false);
+        assert.match(await cdp.eval("document.getElementById('storeOpenStatus').textContent"),/Loja fechada/);
+        await cdp.eval("document.getElementById('analyticsManage').click()");
+        assert.equal(await cdp.eval("document.getElementById('analyticsNotice').hidden"),false);
+        await cdp.eval("document.getElementById('analyticsReject').click()");
+        assert.equal(await cdp.eval("localStorage.getItem('disk-panquecao-analytics-consent-v1')"),'rejected');
         console.log('PASS responsividade em Chromium real, sem pedido enviado.');
     }finally{
         try{socket?.close()}catch{}
