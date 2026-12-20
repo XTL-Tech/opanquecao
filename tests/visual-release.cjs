@@ -49,8 +49,8 @@ assert.match(tourism, /class="local-photo gallery-waterfall"/);
 assert.match(tourism, /Cor e enquadramento ajustados/);
 assert.match(read('turismo-nova-hartz.css'), /gallery-waterfall img\{[^}]*filter:/);
 
-assert.match(storySection, /Fotos da Praça do Trabalhador/);
-assert.match(storySection, /Fotos do Panquecão no Google Maps/);
+assert.match(storySection, /<img src="\/img\/nova-hartz\/panquecao-fachada.webp"/);
+assert.doesNotMatch(storySection, /story-photo-links|google\.com\/maps\/search/);
 assert.match(read('visual-release.css'), /\.local-story \.local-photo img[^{]*\{[^}]*height:auto/);
 
 console.log('visual-release: critérios do site público ok');

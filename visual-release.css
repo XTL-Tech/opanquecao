@@ -132,13 +132,9 @@ body .local-photo figcaption a, .story-photo figcaption a { font-weight:400; tex
 .local-story .local-photo-stack { min-width:0; align-items:start; }
 .local-story .local-link { display:inline-flex; align-items:center; justify-content:flex-start; gap:8px; width:fit-content; }
 .local-story .local-link span { flex:none; }
-.story-photo-links { margin-top:20px; display:flex; flex-wrap:wrap; align-items:center; gap:0 20px; border-top:1px solid #ffffff30; }
-.story-photo-links h3 { flex:1 0 100%; font-size:1.05rem; margin:12px 0 0; }
-.story-photo-links a { display:inline-flex; align-items:center; gap:8px; min-height:44px; color:#f0c98f; text-decoration:underline; text-underline-offset:.18em; }
-.story-photo-links a:focus-visible { outline:2px solid #fff4dd; outline-offset:3px; }
 @media (max-width:700px) {
   .local-story .local-photo-stack { grid-template-columns:minmax(0,1fr); gap:13px; }
   .local-story .local-photo img { aspect-ratio:16/10; }
-  .story-photo-links { align-items:flex-start; }
-  .story-photo-links a { font-size:.92rem; }
 }
+
+.story-store-photo { max-width:920px; margin:clamp(16px,3vw,30px) auto 0; }
