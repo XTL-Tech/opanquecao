@@ -1,9 +1,12 @@
 /* Public storefront: legibility, scalable text and touch targets. No backend changes. */
-body>footer.gourmet-footer .privacy-controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-width:0;max-width:100%}
-body>footer.gourmet-footer .privacy-controls a{font-size:1rem;line-height:1.5;overflow-wrap:anywhere}
-body>footer.gourmet-footer #analyticsManage{display:inline-flex;align-items:center;justify-content:center;min-height:48px;max-width:100%;padding:12px 16px;border:2px solid #f3dfc1;border-radius:10px;background:#f3dfc1;color:#381d20;font:700 1rem/1.4 system-ui,sans-serif;white-space:normal;overflow-wrap:anywhere;text-align:center;cursor:pointer}
-body>footer.gourmet-footer #analyticsManage:hover{background:#fff;color:#381d20}
-body>footer.gourmet-footer #analyticsManage:focus-visible{outline:3px solid #fff;outline-offset:4px}
+body>footer.gourmet-footer .footer-bottom{width:100%;margin:0;justify-content:space-between;align-items:center;gap:4px 18px;padding-top:9px}
+body>footer.gourmet-footer .footer-bottom>p{margin:0;color:#c9c0be;font-size:.875rem;line-height:1.45}
+body>footer.gourmet-footer .privacy-controls{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;min-width:0;max-width:100%}
+body>footer.gourmet-footer .privacy-controls>a,
+body>footer.gourmet-footer .footer-bottom #analyticsManage{display:inline-flex;align-items:center;justify-content:flex-start;min-height:48px;max-width:100%;margin:0;padding:5px 0;border:0;border-radius:0;background:transparent;color:#f3dfc1;font:500 1rem/1.4 system-ui,sans-serif;white-space:normal;overflow-wrap:anywhere;text-align:left;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;cursor:pointer}
+body>footer.gourmet-footer .footer-bottom #analyticsManage:hover,
+body>footer.gourmet-footer .privacy-controls>a:hover{background:transparent;color:#fff}
+body>footer.gourmet-footer .footer-bottom #analyticsManage:focus-visible{outline:2px solid #fff;outline-offset:2px;border-radius:3px}
 body .analytics-notice{box-sizing:border-box;max-height:calc(100dvh - 28px);overflow:auto;overscroll-behavior:contain}
 body .analytics-notice p{font-size:1.0625rem;line-height:1.55}
 body .analytics-actions{display:flex;flex-wrap:wrap;gap:10px}
@@ -36,6 +39,6 @@ body .analytics-actions button:focus-visible{outline:3px solid #741c2d;outline-o
  body>footer.gourmet-footer .footer-main p,body>footer.gourmet-footer .footer-main a,body>footer.gourmet-footer .footer-category-links a,body>footer.gourmet-footer .footer-notes,body>footer.gourmet-footer .footer-bottom,body>footer.gourmet-footer .footer-credit{font-size:1rem;line-height:1.55;overflow-wrap:anywhere}
  body>footer.gourmet-footer .footer-category-links{grid-template-columns:minmax(0,1fr)}
  body>footer.gourmet-footer .footer-category-links a,body>footer.gourmet-footer .info-actions a{min-height:44px}
- body>footer.gourmet-footer .privacy-controls{flex-direction:column;align-items:stretch}
- body>footer.gourmet-footer #analyticsManage{width:100%}
+ body>footer.gourmet-footer .footer-bottom{display:flex;flex-direction:column;align-items:flex-start}
+ body>footer.gourmet-footer .privacy-controls{flex-direction:column;align-items:flex-start}
 }

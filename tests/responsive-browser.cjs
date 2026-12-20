@@ -496,6 +496,20 @@ function within(rect,width){
         })()`);
         assert.ok(contrast.ratio>=4.5&&contrast.background==='rgba(0, 0, 0, 0)',JSON.stringify(contrast));
         assert.equal(await cdp.eval("document.querySelectorAll('#nossa-historia .story-frame').length"),3);
+        for(const width of [320,390,1440]){
+            await cdp.call('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<900});
+            const footer=await cdp.eval(`(() => {
+                const b=document.getElementById('analyticsManage'), css=getComputedStyle(b);
+                const a=b.closest('.privacy-controls').querySelector('a');
+                const p=b.closest('.footer-bottom').querySelector('p');
+                return {bg:css.backgroundColor,border:css.borderWidth,height:b.getBoundingClientRect().height,
+                    sameColor:css.color===getComputedStyle(a).color,
+                    aligned:Math.abs(b.getBoundingClientRect().left-a.getBoundingClientRect().left)<2
+                        &&Math.abs(b.getBoundingClientRect().left-p.getBoundingClientRect().left)<2};
+            })()`);
+            assert.ok(footer.bg==='rgba(0, 0, 0, 0)'&&footer.border==='0px'&&footer.height>=48&&footer.sameColor,JSON.stringify(footer));
+            if(width<700)assert.ok(footer.aligned,JSON.stringify(footer));
+        }
         await cdp.eval("document.getElementById('analyticsManage').click()");
         assert.equal(await cdp.eval("document.getElementById('analyticsNotice').hidden"),false);
         await cdp.eval("document.getElementById('analyticsReject').click()");
