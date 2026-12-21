@@ -71,50 +71,79 @@ const b = await chromium.launch({
   executablePath: await chrome.executablePath(),
 });
 try {
-  for (const width of [1366,360]) for (js of [true, false, false, true, true, false]) {
-    const p = await b.newPage({
-      viewport: { width, height: 800 },
-      isMobile: width === 360,
-      hasTouch: width === 360,
-      serviceWorkers: "block",
-      reducedMotion: "reduce",
-    });
-    const s = await p.context().newCDPSession(p);
-    await s.send("Network.enable");
-    await s.send("Network.setBlockedURLs", { urls: ["https://*"] });
-    await s.send("Emulation.setCPUThrottlingRate", { rate: width === 360 ? 4 : 1 });
-    if (width === 360) await s.send("Network.emulateNetworkConditions", {
-      offline: false,
-      latency: 150,
-      downloadThroughput: 200000,
-      uploadThroughput: 90000,
-    });
-    await p.addInitScript(() =>
-      new PerformanceObserver(
-        (list) => (window.lcp = list.getEntries().at(-1).startTime),
-      ).observe({ type: "largest-contentful-paint", buffered: true }),
-    );
-    await p.goto(site, { waitUntil: "domcontentloaded", timeout: 60000 });
-    await p.waitForFunction(
-      () => document.querySelectorAll(".item-photo").length === 83,
-    );
-    await p.waitForTimeout(3500);
-    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth),0);
-    console.log(
-      width, js ? "JS" : "Rust-Worker",
-      JSON.stringify(
-        await p.evaluate(() => ({
-          overflow: document.documentElement.scrollWidth - innerWidth,
-          lcp: window.lcp,
-          fcp: performance.getEntriesByName("first-contentful-paint")[0]
-            ?.startTime,
-          catalog: performance
-            .getEntriesByType("resource")
-            .find((x) => x.name.endsWith("/api/catalog"))?.duration,
-        })),
-      ),
-    );
-    await p.close();
+  const samples = [];
+  for (const profile of ["desktop","mobile","mobile-limited"]) {
+    const width = profile === "desktop" ? 1366 : 360;
+    for (js of [true, false, false, true, true, false, false, true, true, false]) {
+      const p = await b.newPage({
+        viewport: { width, height: 800 },
+        isMobile: width === 360,
+        hasTouch: width === 360,
+        serviceWorkers: "block",
+        reducedMotion: "reduce",
+      });
+      const s = await p.context().newCDPSession(p);
+      await s.send("Network.enable");
+      await s.send("Network.setBlockedURLs", { urls: ["https://*"] });
+      await s.send("Emulation.setCPUThrottlingRate", { rate: width === 360 ? 4 : 1 });
+      if (profile === "mobile-limited") await s.send("Network.emulateNetworkConditions", {
+        offline: false,
+        latency: 150,
+        downloadThroughput: 200000,
+        uploadThroughput: 90000,
+      });
+      await p.addInitScript(() => {
+        window.shiftSum = 0;
+        new PerformanceObserver(list => {
+          for (const entry of list.getEntries())
+            if (!entry.hadRecentInput) window.shiftSum += entry.value;
+        }).observe({type:"layout-shift", buffered:true});
+        new PerformanceObserver(list => {
+          window.lcp = list.getEntries().at(-1).startTime;
+        }).observe({type:"largest-contentful-paint", buffered:true});
+        document.addEventListener("input", e => {
+          if (e.target.id === "premiumSearch") window.searchStart = performance.now();
+        }, true);
+      });
+      await p.goto(site, {waitUntil:"domcontentloaded", timeout:60000});
+      await p.waitForFunction(() => document.querySelectorAll(".item-photo").length === 83);
+      await p.waitForTimeout(3500);
+      const metrics = await p.evaluate(() => {
+        const resources = performance.getEntriesByType("resource");
+        const nav = performance.getEntriesByType("navigation")[0];
+        return {
+          overflow:document.documentElement.scrollWidth - innerWidth,
+          lcp:window.lcp,
+          fcp:performance.getEntriesByName("first-contentful-paint")[0]?.startTime,
+          catalog:resources.find(x=>x.name.endsWith("/api/catalog"))?.duration,
+          shiftSum:window.shiftSum,
+          completedKiB:[nav,...resources].reduce((sum,x)=>sum+x.transferSize,0)/1024,
+        };
+      });
+      assert.equal(metrics.overflow,0);
+      await p.locator("#premiumSearch").fill("panquetudo");
+      const result = p.locator("#premiumResults").getByText(/panquetudo/i).first();
+      if (width === 360) await result.tap();
+      else await result.click();
+      await p.locator("#productDialogContent").waitFor({state:"visible"});
+      metrics.searchToDialog = await p.evaluate(()=>performance.now()-window.searchStart);
+      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
+      for (const [key,value] of Object.entries(metrics)) assert.ok(Number.isFinite(value),key);
+      const engine = js ? "JS" : "Rust-Worker";
+      samples.push({profile,engine,metrics});
+      console.log("sample",profile,engine,JSON.stringify(metrics));
+      await p.close();
+    }
+    for (const engine of ["JS","Rust-Worker"]) {
+      const rows = samples.filter(x=>x.profile===profile && x.engine===engine);
+      assert.equal(rows.length,5);
+      const median = {};
+      for (const key of Object.keys(rows[0].metrics)) {
+        const values = rows.map(x=>x.metrics[key]).sort((a,b)=>a-b);
+        median[key] = Number(values[2].toFixed(3));
+      }
+      console.log("MEDIAN",profile,engine,JSON.stringify(median));
+    }
   }
 } finally {
   await b.close();
