@@ -112,11 +112,15 @@ try {
       await s.send("Network.setCacheDisabled",{cacheDisabled:true});
       const requests = new Set();
       let bytes = 0;
+      const images = new Set();
+      let imageBytes = 0;
       s.on("Network.requestWillBeSent", ({requestId,request})=>{
         if (request.url.startsWith(site+"/")) requests.add(requestId);
+        if (request.url.startsWith(site+"/img/")) images.add(requestId);
       });
       s.on("Network.loadingFinished", ({requestId,encodedDataLength})=>{
         if (requests.delete(requestId)) bytes += encodedDataLength;
+        if (images.delete(requestId)) imageBytes += encodedDataLength;
       });
       await s.send("Network.setBlockedURLs", { urls: ["https://*"] });
       await s.send("Emulation.setCPUThrottlingRate", { rate: width === 360 ? 4 : 1 });
@@ -145,7 +149,7 @@ try {
       const thumbs = await p.evaluate(()=>Array.from(document.querySelectorAll(".category-card-media img"))
         .filter(img=>img.naturalWidth).map(img=>img.currentSrc));
       assert.ok(thumbs.length);
-      assert.equal(thumbs.some(url=>url.includes("/cardapio-small/")),!js && width===360);
+      assert.equal(thumbs.some(url=>url.includes("/cardapio-small/")),!js);
       const metrics = await p.evaluate(() => {
         const resources = performance.getEntriesByType("resource");
 
@@ -160,6 +164,7 @@ try {
       });
       // Snapshot completed local requests before search, including images and scripts.
       metrics.completedKiB = bytes/1024;
+      metrics.imageKiB = imageBytes/1024;
       assert.ok(bytes > 150*1024,"Incomplete network capture");
       assert.equal(metrics.overflow,0);
       const dismiss = p.locator("#storeClosedDialog[open] #dismissStoreClosed");
