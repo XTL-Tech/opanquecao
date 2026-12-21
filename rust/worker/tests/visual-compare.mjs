@@ -84,6 +84,15 @@ try {
       });
       const s = await p.context().newCDPSession(p);
       await s.send("Network.enable");
+      await s.send("Network.setCacheDisabled",{cacheDisabled:true});
+      const requests = new Set();
+      let bytes = 0;
+      s.on("Network.requestWillBeSent", ({requestId,request})=>{
+        if (request.url.startsWith(site+"/")) requests.add(requestId);
+      });
+      s.on("Network.loadingFinished", ({requestId,encodedDataLength})=>{
+        if (requests.delete(requestId)) bytes += encodedDataLength;
+      });
       await s.send("Network.setBlockedURLs", { urls: ["https://*"] });
       await s.send("Emulation.setCPUThrottlingRate", { rate: width === 360 ? 4 : 1 });
       if (profile === "mobile-limited") await s.send("Network.emulateNetworkConditions", {
@@ -110,16 +119,19 @@ try {
       await p.waitForTimeout(3500);
       const metrics = await p.evaluate(() => {
         const resources = performance.getEntriesByType("resource");
-        const nav = performance.getEntriesByType("navigation")[0];
+
         return {
           overflow:document.documentElement.scrollWidth - innerWidth,
           lcp:window.lcp,
           fcp:performance.getEntriesByName("first-contentful-paint")[0]?.startTime,
           catalog:resources.find(x=>x.name.endsWith("/api/catalog"))?.duration,
           shiftSum:window.shiftSum,
-          completedKiB:[nav,...resources].reduce((sum,x)=>sum+x.transferSize,0)/1024,
+
         };
       });
+      // Snapshot completed local requests before search, including images and scripts.
+      metrics.completedKiB = bytes/1024;
+      assert.ok(bytes > 150*1024,"Incomplete network capture");
       assert.equal(metrics.overflow,0);
       await p.locator("#premiumSearch").fill("panquetudo");
       const result = p.locator("#premiumResults").getByText(/panquetudo/i).first();
