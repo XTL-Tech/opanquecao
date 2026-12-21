@@ -162,7 +162,15 @@ try {
       metrics.completedKiB = bytes/1024;
       assert.ok(bytes > 150*1024,"Incomplete network capture");
       assert.equal(metrics.overflow,0);
+      const dismiss = p.locator("#storeClosedDialog[open] #dismissStoreClosed");
+      metrics.closedNotice = Number(await dismiss.isVisible());
+      if (metrics.closedNotice) {
+        if (width === 360) await dismiss.tap();
+        else await dismiss.click();
+        await dismiss.waitFor({state:"hidden"});
+      }
       await p.locator("#premiumSearch").fill("panquetudo");
+      assert.equal(await p.locator("#premiumSearch").inputValue(),"panquetudo");
       const result = p.locator("#premiumResults").getByText(/panquetudo/i).first();
       if (width === 360) await result.tap();
       else await result.click();
@@ -188,6 +196,7 @@ try {
         const values = rows.map(x=>x.metrics[key]).sort((a,b)=>a-b);
         median[key] = Number(values[2].toFixed(3));
       }
+      console.log("DISMISSED",profile,engine,rows.reduce((n,r)=>n+r.metrics.closedNotice,0));
       console.log("MEDIAN",profile,engine,JSON.stringify(median));
     }
   }
