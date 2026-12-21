@@ -24,6 +24,14 @@ try {
     );
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
+    if (width === 360) {
+      for (const path of ["/__qa/notify","/__qa/asaas","/__qa/review","/__qa/hook"]) {
+        const result = await p.request.get(origin+path,{maxRedirects:0});
+        assert.equal(result.status(),404,path);
+        assert.deepEqual(await result.json(),{error:"not_available"});
+      }
+      console.log("PASS normal Worker excludes disposable integration routes");
+    }
     await p.goto(origin);
     await p.waitForFunction(
       () => document.querySelectorAll(".menu-item").length >= 80,
