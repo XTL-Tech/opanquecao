@@ -12,6 +12,13 @@ git archive "$ref" tests/visual-release.cjs tests/store-hours-display.cjs | tar 
 export NODE_PATH="$PWD/node_modules"
 (cd "$tmp/public" && node ../tests/visual-release.cjs && node ../tests/store-hours-display.cjs)
 node rust/worker/tests/prepare-mobile.mjs "$tmp/public"
+# Static comparison only. Keep backend code and configuration outside public.
+main_ref=f4fe6d6f96deb9b0e1d68b3daaf560a289aeb32d
+git cat-file -e "$main_ref^{commit}"
+mkdir "$tmp/public/baseline"
+git archive "$main_ref" img favicons index.html cardapio.json delivery-areas.json \
+  partners.mjs partners-config.mjs accessibility.css local-order.css gourmet.css cart.mjs customer-account-client.mjs fulfillment.mjs order-catalog.mjs payment.mjs store-hours-client.mjs whatsapp-order.mjs gourmet-slider.js meta-pixel.js local-icon.svg local.webmanifest \
+  | tar -x -C "$tmp/public/baseline"
 cat >"$tmp/public/_headers" <<'HEADERS'
 /*
   X-Robots-Tag: noindex, nofollow

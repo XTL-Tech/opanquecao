@@ -94,13 +94,19 @@ try {
     await check();
     assert.deepEqual(errors, []);
     console.log("PASS", width);
+    const config = await p.request.get(origin+"/api/order-config");
+    assert.equal(config.status(),200);
+    const disabled = await config.json();
+    assert.equal(disabled.digitalOrders,false);
+    assert.equal(disabled.siteKey,null);
     // Synthetic opening time. All writes are blocked by the page route.
     await p.route(origin+"/api/store-status",r=>r.fulfill({json:{enabled:true,open:true}}));
-    await p.route(origin+"/api/order-config",r=>r.fulfill({json:{digitalOrders:true}}));
+    await p.route(origin+"/api/order-config",r=>r.fulfill({json:{digitalOrders:true,siteKey:"fixture",testMode:true}}));
     await p.goto(origin);
     await p.waitForSelector("body.digital-order-mode");
     await p.waitForFunction(()=>window.storeOperationStatus?.open===true);
     const act = async loc=>width<=480 ? loc.tap() : loc.click();
+    await act(p.locator('#categoryCards a[href="#bebidas"]'));
     await act(p.locator(".quick-add:visible").first());
     await act(p.locator("#cartFeedbackCart"));
     await act(p.locator(".cart-stepper button").last());
@@ -118,7 +124,38 @@ try {
       await check();
     }
     assert.deepEqual(errors,[]);
-    console.log("PASS cart and checkout modes",width);
+    // Exercise the release form against a local response only. Never send a POST upstream.
+    await p.evaluate(()=>{
+      let ready;
+      window.turnstile = {
+        render(_target,options){ready=options.callback;return "local";},
+        reset(){}, execute(){ready("fixture-only");}
+      };
+    });
+    let submissions=0;
+    await p.route(origin+"/api/whatsapp-intent",async r=>{
+      const req=r.request();
+      assert.equal(req.method(),"POST");
+      const data=req.postDataJSON();
+      assert.equal(data.fulfillment.type,"pickup");
+      assert.equal(data.lines.length,1);
+      assert.equal(data.lines[0].quantity,1);
+      assert.equal(data.challenge,"fixture-only");
+      submissions++;
+      await r.fulfill({status:201,json:{id:data.requestId.slice(0,8).toUpperCase(),
+        digital:true,test:true,tracking:false,status:"registered"}});
+    });
+    await act(p.locator('input[name="fulfillmentType"][value="pickup"]').locator(".."));
+    await p.fill("#customerName","Teste");
+    await p.fill("#customerPhone","51900000001");
+    await act(p.locator("#sendOrder"));
+    await p.getByText("Pré-pedido de teste registrado.",{exact:true}).waitFor();
+    assert.equal(submissions,1);
+    assert.equal(await p.evaluate(()=>localStorage.getItem("dp-delivery-tracking-v1")),null);
+    assert.equal(await p.locator("#cartDialog").isVisible(),true);
+    assert.equal(await p.locator(".cart-stepper span").textContent(),"1");
+    assert.deepEqual(errors,[]);
+    console.log("PASS cart, checkout modes and test receipt isolation",width);
     await p.close();
   }
 } finally {

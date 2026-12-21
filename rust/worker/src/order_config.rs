@@ -30,10 +30,28 @@ pub async fn response(method: Method, env: &Env) -> Result<Response> {
 
     let get = |key: &str| env.var(key).ok().map(|v| v.to_string());
 
+    // The preview stays read-only until the isolated checkout is provisioned.
+    let active = |key| get(key).as_deref() == Some("true");
+    let present = |key| env.secret(key).is_ok_and(|v| !v.to_string().trim().is_empty());
+    let site = get("TURNSTILE_SITE_KEY").filter(|v| {
+        !v.trim().is_empty()
+            && active("XTL_CHECKOUT_ENABLED")
+            && active("XTL_CHECKOUT_SANDBOX")
+            && !active("CPF_COMANDA_ENABLED")
+            && active("XTL_ACCOUNT_SANDBOX")
+            && active("CUSTOMER_ACCOUNTS_ENABLED")
+            && present("XTL_ORDER_DATABASE_URL")
+            && present("XTL_ACCOUNT_DATABASE_URL")
+            && present("TURNSTILE_SECRET_KEY")
+            && present("CUSTOMER_OTP_HMAC_KEY")
+            && present("CUSTOMER_CPF_HMAC_KEY")
+            && get("CUSTOMER_ACCOUNT_ORIGIN").is_some_and(|s| s.starts_with("https://"))
+    });
+
     let body = json!({
-        "siteKey": null,
+        "siteKey": site.as_deref(),
         "deliveryAccountRequired": true,
-        "digitalOrders": false,
+        "digitalOrders": site.is_some(),
         "cpfComanda": false,
         "panqueCoinsEnrollment": false,
         "panqueCoinsIssuance": false,

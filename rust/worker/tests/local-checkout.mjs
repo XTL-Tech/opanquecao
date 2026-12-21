@@ -169,6 +169,15 @@ export default worker`,
     ],
   });
   try {
+    const config = await mf.dispatchFetch(origin+"/api/order-config");
+    assert.equal(config.status,200);
+    assert.equal(config.headers.get("cache-control"),"no-store");
+    const settings = await config.json();
+    assert.equal(settings.digitalOrders,true);
+    assert.equal(settings.testMode,true);
+    assert.equal(settings.siteKey,"fixture");
+    assert.equal(settings.deliveryAccountRequired,true);
+    console.log("PASS isolated order configuration");
     const post = async (patch = {}, from = origin, cookie = "") => {
       const body = {
         requestId: "abcde123-1111-4111-8111-111111111111",

@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 // Run from the repository root with visual-preview.sh already listening.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 const legacy = mkdtempSync(path.join(tmpdir(), "panquecao-js-"));
@@ -14,9 +14,9 @@ const files = execFileSync(
   "git",
   [
     "archive",
-    "d1a4c756e31a02a3de106cdca0d9fa38a71d741b",
+    "f4fe6d6f96deb9b0e1d68b3daaf560a289aeb32d",
     "api/catalog.js",
-    "index.html",
+
     "lib",
     "cardapio.json",
   ],
@@ -54,7 +54,8 @@ const proxy = http.createServer(async (req,res)=>{
     return;
   }
   const upstream = js && req.url === "/api/catalog" ? legacyOrigin : origin;
-  const r = await fetch(upstream + req.url, { redirect: "manual" });
+  const prefix = js && !req.url.startsWith("/api/") ? "/baseline" : "";
+  const r = await fetch(upstream + prefix + req.url, { redirect: "manual" });
   for (const h of [
     "cache-control",
     "content-type",
@@ -64,10 +65,10 @@ const proxy = http.createServer(async (req,res)=>{
     if (r.headers.has(h)) res.setHeader(h, r.headers.get(h));
   res.statusCode = r.status;
   const body = Buffer.from(await r.arrayBuffer());
-  res.end(js && req.url === "/" ? originalHtml : body);
+  res.end(body);
 });
 let js = true;
-const originalHtml = readFileSync(path.join(legacy,"index.html"));
+
 await new Promise((resolve) => proxy.listen(8796, "127.0.0.1", resolve));
 const site = "http://127.0.0.1:8796";
 const ref = await (await fetch(site + "/api/catalog")).json();
@@ -94,6 +95,7 @@ const b = await chromium.launch({
 });
 try {
   const samples = [];
+  console.log("Baseline main f4fe6d6 vs optimized d1a4c75 + Rust. Non-catalog APIs shared.");
   for (const profile of ["desktop","mobile","mobile-limited"]) {
     const width = profile === "desktop" ? 1366 : 360;
     for (js of [true, false, false, true, true, false, false, true, true, false]) {

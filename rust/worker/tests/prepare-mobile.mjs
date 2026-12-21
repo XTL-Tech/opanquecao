@@ -49,3 +49,12 @@ assert.ok(html.includes("image.src = image.dataset.fullSrc;"));
 const responsive = 'sizes="(max-width: 480px) 40vw, 560px" srcset="img/cardapio-small/${photo.split(\'/\').pop()} 360w, img/cardapio-lite/${photo.split(\'/\').pop()} 560w" ';
 writeFileSync(path,html.replace(src,responsive+src)
   .replace("image.src = image.dataset.fullSrc;",'image.removeAttribute("srcset"); image.removeAttribute("sizes"); image.src = image.dataset.fullSrc;'));
+
+// A test response must never persist tracking, empty the cart or look like a sale.
+const cartPath = join(root,"cart.mjs");
+const cart = readFileSync(cartPath,"utf8");
+const testBlock = cart.match(/        if \(registration\.test\) \{\n[^}]+\n        \}/g);
+assert.equal(testBlock?.length,1);
+const digital = "        if(registration.digital){";
+assert.equal(cart.split(digital).length,2);
+writeFileSync(cartPath,cart.replace(testBlock[0],"").replace(digital,testBlock[0]+"\n"+digital));
