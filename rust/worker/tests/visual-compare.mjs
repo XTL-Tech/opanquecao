@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 // Run from the repository root with visual-preview.sh already listening.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 const legacy = mkdtempSync(path.join(tmpdir(), "panquecao-js-"));
@@ -16,6 +16,7 @@ const files = execFileSync(
     "archive",
     "d1a4c756e31a02a3de106cdca0d9fa38a71d741b",
     "api/catalog.js",
+    "index.html",
     "lib",
     "cardapio.json",
   ],
@@ -58,14 +59,31 @@ const proxy = http.createServer(async (req, res) => {
   ])
     if (r.headers.has(h)) res.setHeader(h, r.headers.get(h));
   res.statusCode = r.status;
-  res.end(Buffer.from(await r.arrayBuffer()));
+  const body = Buffer.from(await r.arrayBuffer());
+  res.end(js && req.url === "/" ? originalHtml : body);
 });
 let js = true;
+const originalHtml = readFileSync(path.join(legacy,"index.html"));
 await new Promise((resolve) => proxy.listen(8796, "127.0.0.1", resolve));
 const site = "http://127.0.0.1:8796";
 const ref = await (await fetch(site + "/api/catalog")).json();
 assert.deepEqual(await (await fetch(origin + "/api/catalog")).json(), ref);
 console.log("same catalog");
+// Same local proxy for both. Worker includes an extra HTTP hop to Wrangler.
+const times = [[],[]];
+for (let i=0;i<32;i++) {
+  for (js of i%2 ? [true,false] : [false,true]) {
+    const start = performance.now();
+    const body = await (await fetch(site+"/api/catalog")).json();
+    const elapsed = performance.now()-start;
+    assert.deepEqual(body,ref);
+    if (i>=2) times[Number(js)].push(elapsed);
+  }
+}
+for (const [index,values] of times.entries()) {
+  values.sort((a,b)=>a-b);
+  console.log("CATALOG", index ? "JS" : "Rust", "median ms",(values[14]+values[15])/2,"p95",values[28]);
+}
 const b = await chromium.launch({
   args: chrome.args.filter((x) => x !== "--single-process"),
   executablePath: await chrome.executablePath(),
@@ -117,6 +135,10 @@ try {
       await p.goto(site, {waitUntil:"domcontentloaded", timeout:60000});
       await p.waitForFunction(() => document.querySelectorAll(".item-photo").length === 83);
       await p.waitForTimeout(3500);
+      const thumbs = await p.evaluate(()=>Array.from(document.querySelectorAll(".category-card-media img"))
+        .filter(img=>img.naturalWidth).map(img=>img.currentSrc));
+      assert.ok(thumbs.length);
+      assert.equal(thumbs.some(url=>url.includes("/cardapio-small/")),!js && width===360);
       const metrics = await p.evaluate(() => {
         const resources = performance.getEntriesByType("resource");
 
@@ -140,6 +162,11 @@ try {
       await p.locator("#productDialogContent").waitFor({state:"visible"});
       metrics.searchToDialog = await p.evaluate(()=>performance.now()-window.searchStart);
       assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
+      const photo = p.locator("#productDialogContent img[data-full-src]").first();
+      await photo.evaluate(async img=>{
+        await img.decode();
+        if (img.currentSrc !== new URL(img.dataset.fullSrc,document.baseURI).href) throw Error("Wrong dialog photo");
+      });
       for (const [key,value] of Object.entries(metrics)) assert.ok(Number.isFinite(value),key);
       const engine = js ? "JS" : "Rust-Worker";
       samples.push({profile,engine,metrics});

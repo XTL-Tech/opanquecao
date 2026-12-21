@@ -11,11 +11,7 @@ git archive "$ref" ai categorias favicons img accessibility.css cardapio.json ca
 git archive "$ref" tests/visual-release.cjs tests/store-hours-display.cjs | tar -x -C "$tmp"
 export NODE_PATH="$PWD/node_modules"
 (cd "$tmp/public" && node ../tests/visual-release.cjs && node ../tests/store-hours-display.cjs)
-# Optional experiment limited to low-density, small viewports.
-if [[ ${XTL_SMALL_HERO:-0} == 1 ]]; then
-  sed -i 's|<img src="/img/cardapio/c02-p15.webp"|<img srcset="/img/cardapio-lite/c02-p15.webp 560w, /img/cardapio/c02-p15.webp 1448w" sizes="(max-width: 560px) 100vw, 1448px" src="/img/cardapio/c02-p15.webp"|' "$tmp/public/index.html"
-  sed -i "s/media.src=slide.image;/media.src=slide.image;media.removeAttribute('srcset');/" "$tmp/public/gourmet-slider.js"
-fi
+node rust/worker/tests/prepare-mobile.mjs "$tmp/public"
 cat >"$tmp/public/_headers" <<'HEADERS'
 /*
   X-Robots-Tag: noindex, nofollow

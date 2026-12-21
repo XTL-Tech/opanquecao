@@ -92,7 +92,17 @@ async fn catalog_response(method: Method, env: &Env) -> Result<Response> {
     let source = env.var("CATALOG_SOURCE").ok().map(|v| v.to_string());
     let catalog = match source.as_deref() {
         Some("neon") => neon::load_catalog(env).await.ok(),
-        Some("file") => bundled_catalog(),
+        Some("file") => {
+            // The bundled file is immutable for the lifetime of this Worker.
+            static PUBLIC: std::sync::OnceLock<(u16, Vec<u8>)> = std::sync::OnceLock::new();
+            let (status, bytes) = PUBLIC.get_or_init(|| {
+                let (status, body) = catalog_payload(bundled_catalog());
+                (status, body.to_string().into_bytes())
+            });
+            return Ok(Response::from_bytes(bytes.clone())?
+                .with_status(*status)
+                .with_headers(headers));
+        }
         _ => None,
     };
     let (status, body) = catalog_payload(catalog);
