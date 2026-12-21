@@ -51,6 +51,7 @@ async function test(c, url, reader, accountURL, notifyURL, paymentURL) {
   const localSQL = "http://127.0.0.1:" + bridge.address().port + "/sql";
 
   const origin = "https://checkout.example";
+  const hookToken = randomBytes(32).toString("hex");
   const mf = new Miniflare({
     cf: false,
     host: "127.0.0.1",
@@ -141,6 +142,7 @@ export default worker`,
               XTL_ORDER_DATABASE_URL: url,
               XTL_ACCOUNT_DATABASE_URL: accountURL,
               XTL_ASAAS_TEST_DATABASE_URL: paymentURL,
+              XTL_TEST_HOOK_TOKEN: hookToken,
               XTL_NOTIFY_DATABASE_URL: notifyURL,
               XTL_ACCOUNT_SANDBOX: "true",
               CUSTOMER_OTP_HMAC_KEY: "a".repeat(64),
@@ -348,6 +350,46 @@ export default worker`,
       ["both","uncertain",500,null],["credit_card","uncertain",500,null],["pix","active",500,created.id]]);
     assert.equal((await c.query("SELECT 1 FROM dp.orders WHERE payment_status='paid'")).rowCount,0);
     console.log("PASS Asaas isolated checkout, concurrent Pix, reuse, invalid ID, rejection and no settlement");
+    const hook = async (data, token=hookToken) => {
+      const r = await mf.dispatchFetch(origin+"/__qa/hook",{
+        method:"POST",headers:{"asaas-access-token":token,"content-type":"application/json"},
+        body:JSON.stringify(data),
+      });
+      assert.equal(r.headers.get("cache-control"),"no-store");
+      assert.equal((await r.json()).ok,r.status===200);
+      return r.status;
+    };
+    const checkout = {id:created.id,externalReference:created.id.slice("checkout_".length)};
+    const paid = {id:"evt_1&42",event:"CHECKOUT_PAID",checkout};
+    assert.equal(await hook(paid,"wrong"),401);
+    assert.equal(await hook({...paid,id:"bad&id"}),400);
+    assert.equal(await hook({...paid,event:"UNKNOWN"}),400);
+    assert.equal(await hook({...paid,pad:"a".repeat(24001)}),400);
+    assert.equal(await hook({...paid,checkout:{id:"unknown"}}),409);
+    assert.equal(await hook({...paid,checkout:{...checkout,externalReference:"wrong"}}),409);
+    assert.equal((await c.query("SELECT 1 FROM dp.asaas_events")).rowCount,0);
+    assert.deepEqual(await Promise.all([hook(paid),hook(paid)]),[200,200]);
+    assert.equal(await hook({...paid,event:"CHECKOUT_CANCELED"}),409);
+    assert.equal(await hook({...paid,id:"late",event:"CHECKOUT_CREATED"}),200);
+    assert.equal(await hook({...paid,id:"conflict",event:"CHECKOUT_EXPIRED"}),409);
+    assert.equal((await c.query("SELECT status FROM dp.asaas_sandbox WHERE scenario='pix'")).rows[0].status,"paid");
+    assert.equal((await c.query("SELECT 1 FROM dp.asaas_events")).rowCount,3);
+    assert.equal(await hook({...paid,id:"conflict",event:"CHECKOUT_EXPIRED"}),409);
+    for (const status of ["expired","canceled"]) {
+      const id = "fixture_"+status;
+      await c.query("INSERT INTO dp.asaas_sandbox(provider_checkout_id,external_ref,status,amount_cents,created_by,scenario) VALUES($1,$1,'active',500,'other','both')",[id]);
+      assert.equal(await hook({id,event:"CHECKOUT_"+status.toUpperCase(),checkout:{id}}),200);
+      assert.equal(await hook({id:"late_"+id,event:"CHECKOUT_PAID",checkout:{id}}),409);
+      assert.equal((await c.query("SELECT status FROM dp.asaas_sandbox WHERE provider_checkout_id=$1",[id])).rows[0].status,status);
+    }
+    const review = async id=>(await mf.dispatchFetch(origin+"/__qa/review",{method:"POST",headers:{"x-record":id}})).status;
+    const unresolved = (await c.query("SELECT id FROM dp.asaas_sandbox WHERE scenario='credit_card'")).rows[0].id;
+    assert.equal(await review(unresolved),409);
+    await c.query("UPDATE dp.asaas_sandbox SET created_at=now()-interval '3 minutes' WHERE id=$1",[unresolved]);
+    assert.deepEqual((await Promise.all([review(unresolved),review(unresolved)])).sort(),[200,409]);
+    assert.equal(await pay("credit_card").then(r=>r.status),503);
+    assert.equal((await c.query("SELECT 1 FROM dp.orders WHERE payment_status='paid'")).rowCount,0);
+    console.log("PASS webhook authentication, concurrent replay, terminal states, review and no live settlement");
     const notify = async () => {
       const response = await mf.dispatchFetch(origin+"/__qa/notify",{method:"POST"});
       assert.equal(response.status,200);
@@ -469,7 +511,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       await c.query(read("neon/migrations/"+migration+".sql"));
     const payPass = randomBytes(16).toString("hex");
     await c.query("CREATE ROLE pay_fixture LOGIN PASSWORD '"+payPass+"'");
-    await c.query("GRANT USAGE ON SCHEMA dp TO pay_fixture; GRANT SELECT,INSERT(external_ref,amount_cents,created_by,scenario),UPDATE(status,provider_checkout_id,changed_at) ON dp.asaas_sandbox TO pay_fixture");
+    await c.query("GRANT USAGE ON SCHEMA dp TO pay_fixture; GRANT SELECT,INSERT(external_ref,amount_cents,created_by,scenario),UPDATE(status,provider_checkout_id,changed_at,reviewed_at,reviewed_by,review_note) ON dp.asaas_sandbox TO pay_fixture; GRANT SELECT,INSERT ON dp.asaas_events TO pay_fixture");
     const accountPass = randomBytes(16).toString("hex");
     await c.query("CREATE ROLE account_login LOGIN PASSWORD '" + accountPass +
       "' IN ROLE xtl_account_access, xtl_customer_read_access");
