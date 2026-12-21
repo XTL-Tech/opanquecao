@@ -94,6 +94,31 @@ try {
     await check();
     assert.deepEqual(errors, []);
     console.log("PASS", width);
+    // Synthetic opening time. All writes are blocked by the page route.
+    await p.route(origin+"/api/store-status",r=>r.fulfill({json:{enabled:true,open:true}}));
+    await p.route(origin+"/api/order-config",r=>r.fulfill({json:{digitalOrders:true}}));
+    await p.goto(origin);
+    await p.waitForSelector("body.digital-order-mode");
+    await p.waitForFunction(()=>window.storeOperationStatus?.open===true);
+    const act = async loc=>width<=480 ? loc.tap() : loc.click();
+    await act(p.locator(".quick-add:visible").first());
+    await act(p.locator("#cartFeedbackCart"));
+    await act(p.locator(".cart-stepper button").last());
+    assert.equal(await p.locator(".cart-stepper span").textContent(),"2");
+    await act(p.locator(".cart-stepper button").first());
+    assert.equal(await p.locator(".cart-stepper span").textContent(),"1");
+    await act(p.locator("#startCheckout"));
+    for (const mode of ["pickup","table","delivery"]) {
+      const radio = p.locator('input[name="fulfillmentType"][value="'+mode+'"]');
+      await act(radio.locator(".."));
+      assert.ok(await radio.isChecked());
+      assert.equal(await p.locator("#tableIdentifier").isEnabled(),mode==="table");
+      assert.equal(await p.locator("#deliveryStreet").isEnabled(),mode==="delivery");
+      assert.equal(await p.locator("#cartDialog").evaluate(d=>d.scrollWidth-d.clientWidth),0);
+      await check();
+    }
+    assert.deepEqual(errors,[]);
+    console.log("PASS cart and checkout modes",width);
     await p.close();
   }
 } finally {

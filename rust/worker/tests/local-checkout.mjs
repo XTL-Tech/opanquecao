@@ -94,6 +94,10 @@ globalThis.fetch=async req=>{
      if(!body.text.includes('Entrega')||!body.text.includes('R$ 20,50')) return reject()
      return Response.json({ok:true,result:{message_id:17,chat:{id:body.chat_id}}})
    }
+   if(id.startsWith('f1234567')) {
+     if(!body.text.includes('Retirada')||!body.text.includes('R$ 10,50')||body.text.includes('51900000001')) return reject()
+     return Response.json({ok:true,result:{message_id:19,chat:{id:body.chat_id}}})
+   }
    if(id.startsWith('abcde123')) return Response.json({ok:true,result:{message_id:18,chat:{id:-1}}})
    return new Response('invalid JSON',{status:200})
  }
@@ -289,7 +293,7 @@ export default worker`,
     );
     const { default: panelContract } = await import("./panel-contract.cjs");
     await panelContract(c,delivery.requestId);
-    async function track(id, status) {
+    async function track(id, status, expected = "awaiting_acceptance") {
       const r = await mf.dispatchFetch(origin + "/api/delivery-status", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -300,7 +304,7 @@ export default worker`,
       assert.equal(r.status, status);
       assert.match(r.headers.get("cache-control"), /no-store/);
       if (status === 200)
-        assert.deepEqual(payload, { status: "awaiting_acceptance" });
+        assert.deepEqual(payload, { status: expected });
       if (status === 404)
         assert.deepEqual(payload, { error: "Acompanhamento indisponível" });
     }
@@ -433,6 +437,21 @@ export default worker`,
     assert.equal((await c.query("SELECT 1 FROM dp.order_events WHERE request_id=$1 AND next_payment='paid'",[delivery.requestId])).rowCount,1);
     assert.equal(await notify(),"empty");
     console.log("PASS same order checkout, Telegram, panel acceptance, Pix total, fee conflict, replay and single receipt");
+    await track(delivery.requestId,200,"accepted");
+    const pickup = {
+      requestId:"f1234567-1111-4111-8111-111111111111",
+      fulfillment:{type:"pickup"},phone:"51900000001",
+    };
+    assert.equal(await post(pickup),201);
+    assert.equal(await post(pickup),200);
+    assert.equal(await post({...pickup,fulfillment:{type:"table",table:"3"}}),409);
+    await track(pickup.requestId,200);
+    assert.equal(await notify(),"sent");
+    assert.equal(await notify(),"empty");
+    assert.deepEqual((await c.query(
+      "SELECT subtotal_cents,delivery_fee_cents,account_subject FROM dp.orders WHERE request_id=$1",
+      [pickup.requestId])).rows,[{subtotal_cents:1050,delivery_fee_cents:null,account_subject:null}]);
+    console.log("PASS guest pickup, no freight, duplicate prevention, notification and tracking after acceptance");
     // Fresh orders for the independent SQL concurrency/expiry contract.
     for (const prefix of ["dddd1122","eeee1122"])
       assert.equal(await post({requestId:prefix+"-1111-4111-8111-111111111111"}),201);

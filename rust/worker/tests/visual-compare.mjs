@@ -29,8 +29,8 @@ const catalog = createRequire(import.meta.url)(
   path.join(legacy, "api/catalog.js"),
 );
 const origin = "http://127.0.0.1:8795";
-const proxy = http.createServer(async (req, res) => {
-  if (req.url === "/api/catalog" && js) {
+const legacyServer = http.createServer((req,res)=>{
+    if (req.method !== "GET" || req.url !== "/api/catalog") return res.writeHead(404).end();
     res.status = (n) => {
       res.statusCode = n;
       return res;
@@ -40,7 +40,10 @@ const proxy = http.createServer(async (req, res) => {
       res.end(JSON.stringify(j));
     };
     return catalog(req, res);
-  }
+});
+await new Promise(resolve=>legacyServer.listen(0,"127.0.0.1",resolve));
+const legacyOrigin = "http://127.0.0.1:"+legacyServer.address().port;
+const proxy = http.createServer(async (req,res)=>{
   if (
     req.method !== "GET" ||
     !req.url.startsWith("/") ||
@@ -50,7 +53,8 @@ const proxy = http.createServer(async (req, res) => {
     res.end();
     return;
   }
-  const r = await fetch(origin + req.url, { redirect: "manual" });
+  const upstream = js && req.url === "/api/catalog" ? legacyOrigin : origin;
+  const r = await fetch(upstream + req.url, { redirect: "manual" });
   for (const h of [
     "cache-control",
     "content-type",
@@ -69,7 +73,7 @@ const site = "http://127.0.0.1:8796";
 const ref = await (await fetch(site + "/api/catalog")).json();
 assert.deepEqual(await (await fetch(origin + "/api/catalog")).json(), ref);
 console.log("same catalog");
-// Same local proxy for both. Worker includes an extra HTTP hop to Wrangler.
+// Same local proxy for both. Both handlers receive a loopback HTTP request.
 const times = [[],[]];
 for (let i=0;i<32;i++) {
   for (js of i%2 ? [true,false] : [false,true]) {
@@ -95,6 +99,7 @@ try {
     for (js of [true, false, false, true, true, false, false, true, true, false]) {
       const p = await b.newPage({
         viewport: { width, height: 800 },
+        deviceScaleFactor: width === 360 ? 2 : 1,
         isMobile: width === 360,
         hasTouch: width === 360,
         serviceWorkers: "block",
@@ -187,4 +192,5 @@ try {
 } finally {
   await b.close();
   proxy.close();
+  legacyServer.close();
 }

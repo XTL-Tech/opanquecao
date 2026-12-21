@@ -46,6 +46,6 @@ const src = 'src="img/cardapio-lite/${photo.split(\'/\').pop()}"';
 assert.equal(html.split(src).length,2);
 assert.ok(html.includes("image.src = image.dataset.fullSrc;"));
 // Keep originals on dense displays, large screens and dialog zoom.
-const responsive = 'sizes="(max-width: 480px) 90vw, 560px" srcset="img/cardapio-small/${photo.split(\'/\').pop()} 360w, img/cardapio-lite/${photo.split(\'/\').pop()} 560w" ';
+const responsive = 'sizes="(max-width: 480px) 40vw, 560px" srcset="img/cardapio-small/${photo.split(\'/\').pop()} 360w, img/cardapio-lite/${photo.split(\'/\').pop()} 560w" ';
 writeFileSync(path,html.replace(src,responsive+src)
   .replace("image.src = image.dataset.fullSrc;",'image.removeAttribute("srcset"); image.removeAttribute("sizes"); image.src = image.dataset.fullSrc;'));
