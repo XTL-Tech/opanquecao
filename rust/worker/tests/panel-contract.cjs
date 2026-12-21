@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 
 // Reuse the panel's SQL and action handlers. Replace only its HTTP driver.
 // The caller supplies the existing disposable database, never an external URL.
-module.exports = async function panelContract(client, id) {
+module.exports = async function panelContract(client, id, settle) {
   assert.equal(client.host, '127.0.0.1');
   assert.equal(Number(client.port), 55433);
   assert.match(client.database, /^migrations[0-9]+$/);
@@ -24,6 +24,7 @@ module.exports = async function panelContract(client, id) {
     },
   };
   await client.query('BEGIN');
+  let committed = false;
   try {
     Object.assign(process.env,config);
     require.cache[path] = {loaded:true,exports:{neon:url=>{
@@ -38,7 +39,7 @@ module.exports = async function panelContract(client, id) {
     const get = (act,query={},who=actor)=>panel.dispatch({query},response,who,'GET',act);
     const post = (action,data)=>panel.dispatch({body:{id,action,...data}},response,actor,'POST',action);
     const dashboard = await get('dashboard');
-    assert.equal(dashboard.queueCounts.awaiting_acceptance,2);
+    assert.equal(dashboard.queueCounts.awaiting_acceptance,settle ? 3 : 2);
     const row = dashboard.orders.find(x=>x.request_id===id);
     assert.equal(row.customer_name,'Teste');
     assert.equal(row.customer_phone,'51900000000');
@@ -54,6 +55,17 @@ module.exports = async function panelContract(client, id) {
     await assert.rejects(post('order_status',{...accept,expectedFee:0}),e=>e.status===409);
     const {order} = await post('order_status',accept);
     assert.match(telegram.customerMessage(id,order),/EDCBA321.*pedido aceito/i);
+    if (settle) {
+      await client.query('COMMIT');
+      committed = true;
+      await settle();
+      const refreshed = (await get('dashboard')).orders.find(x=>x.request_id===id);
+      assert.equal(refreshed.payment_status,'paid');
+      assert.equal(refreshed.payment_method,'pix');
+      assert.equal(core.orderTotal(refreshed),2050);
+      await assert.rejects(post('order_paid',paid),invalid);
+      return;
+    }
     const kitchenUser = {id:'fixture-kitchen',role:'kitchen'};
     await assert.rejects(get('dashboard',{},kitchenUser),e=>e.status===403);
     // Digital orders select the admin-only Lite panel. Test the separate
@@ -83,6 +95,6 @@ module.exports = async function panelContract(client, id) {
       if(value===undefined) delete process.env[key]; else process.env[key]=value;
     }
     await pending;
-    await client.query('ROLLBACK');
+    if (!committed) await client.query('ROLLBACK');
   }
 };

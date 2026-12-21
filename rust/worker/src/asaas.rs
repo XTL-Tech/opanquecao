@@ -8,7 +8,9 @@ fn valid_id(s: &str) -> bool {
 }
 
 pub(super) async fn checkout(env: &Env, scenario: &str) -> worker::Result<Response> {
+    let order = scenario.strip_prefix("order:");
     let types = match scenario {
+        _ if order.is_some() => vec!["PIX"],
         "pix" => vec!["PIX"],
         "credit_card" => vec!["CREDIT_CARD"],
         "both" => vec!["PIX","CREDIT_CARD"],
@@ -18,35 +20,44 @@ pub(super) async fn checkout(env: &Env, scenario: &str) -> worker::Result<Respon
     let mut db = postgres::connect(env,"XTL_ASAAS_TEST_DATABASE_URL").await?;
     let fail = |_| worker::Error::RustError("Checkout unavailable".into());
     let tx = db.transaction().await.map_err(fail)?;
-    // Serialize reservations, never hold the lock across an HTTP request.
-    tx.query_one("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
-        &[&format!("asaas:{actor}:{scenario}")]).await.map_err(fail)?;
-    let old = tx.query_opt(
-        "SELECT status,provider_checkout_id FROM dp.asaas_sandbox
-         WHERE created_by=$1 AND scenario=$2 AND
-         ((status IN ('creating','uncertain') AND reviewed_at IS NULL)
-          OR (status='active' AND created_at>now()-interval '10 minutes'))
-         ORDER BY (status='active'),created_at DESC LIMIT 1",
-        &[&actor,&scenario]).await.map_err(fail)?;
-    if let Some(row) = old {
-        let status: String = row.try_get(0).map_err(fail)?;
-        let id: Option<String> = row.try_get(1).map_err(fail)?;
-        tx.commit().await.map_err(fail)?;
-        if let Some(id) = id.filter(|s| status=="active" && valid_id(s)) {
-            return Response::from_json(&json!({"sandbox":true,"reused":true,"id":id}));
+    let (reference,amount): (String,i32) = if let Some(id) = order {
+        let Some(row) = tx.query_opt("SELECT ref,cents FROM dp.reserve_fixture($1::text::uuid)",
+            &[&id]).await.map_err(fail)? else {
+            return Response::error("Order unavailable",409);
+        };
+        (row.try_get(0).map_err(fail)?,row.try_get(1).map_err(fail)?)
+    } else {
+        // Serialize reservations, never hold the lock across an HTTP request.
+        tx.query_one("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+            &[&format!("asaas:{actor}:{scenario}")]).await.map_err(fail)?;
+        let old = tx.query_opt(
+            "SELECT status,provider_checkout_id FROM dp.asaas_sandbox
+             WHERE order_id IS NULL AND created_by=$1 AND scenario=$2 AND
+             ((status IN ('creating','uncertain') AND reviewed_at IS NULL)
+              OR (status='active' AND created_at>now()-interval '10 minutes'))
+             ORDER BY (status='active'),created_at DESC LIMIT 1",
+            &[&actor,&scenario]).await.map_err(fail)?;
+        if let Some(row) = old {
+            let status: String = row.try_get(0).map_err(fail)?;
+            let id: Option<String> = row.try_get(1).map_err(fail)?;
+            tx.commit().await.map_err(fail)?;
+            if let Some(id) = id.filter(|s| status=="active" && valid_id(s)) {
+                return Response::from_json(&json!({"sandbox":true,"reused":true,"id":id}));
+            }
+            return Response::error("Reconciliation required",409);
         }
-        return Response::error("Reconciliation required",409);
-    }
-    let reference: String = tx.query_one(
-        "INSERT INTO dp.asaas_sandbox(external_ref,amount_cents,created_by,scenario)
-         VALUES('dp-sandbox-'||gen_random_uuid()::text,500,$1,$2) RETURNING external_ref",
-        &[&actor,&scenario]).await.map_err(fail)?.try_get(0).map_err(fail)?;
+        let reference: String = tx.query_one(
+            "INSERT INTO dp.asaas_sandbox(external_ref,amount_cents,created_by,scenario)
+             VALUES('dp-sandbox-'||gen_random_uuid()::text,500,$1,$2) RETURNING external_ref",
+            &[&actor,&scenario]).await.map_err(fail)?.try_get(0).map_err(fail)?;
+        (reference,500)
+    };
     tx.commit().await.map_err(fail)?;
     let base = "https://checkout.example/backoffice/asaas-return.html?result=";
     let body = json!({"billingTypes":types,"chargeTypes":["DETACHED"],"minutesToExpire":30,
         "externalReference":reference,"callback":{"successUrl":format!("{base}success"),
         "cancelUrl":format!("{base}cancel"),"expiredUrl":format!("{base}expired")},
-        "items":[{"name":"Disk Panquecão — Teste Sandbox","description":"Pedido fictício de homologação, não preparar","quantity":1,"value":5}]});
+        "items":[{"name":"Disk Panquecão — Teste Sandbox","description":"Pedido fictício de homologação, não preparar","quantity":1,"value":f64::from(amount)/100.0}]});
     let headers = Headers::new();
     headers.set("content-type","application/json")?;
     headers.set("access_token","fixture-only")?;
@@ -59,7 +70,7 @@ pub(super) async fn checkout(env: &Env, scenario: &str) -> worker::Result<Respon
         changed_at=now() WHERE external_ref=$1 AND status='creating'",
         &[&reference,&state,&id]).await;
     if let (Ok(1), Some(id)) = (written,id) {
-        return Ok(Response::from_json(&json!({"sandbox":true,"id":id,"amountCents":500}))?.with_status(201));
+        return Ok(Response::from_json(&json!({"sandbox":true,"id":id,"amountCents":amount}))?.with_status(201));
     }
     // A failed attachment leaves the committed reservation blocking duplicates.
     Response::error("Reconciliation required",503)
@@ -108,8 +119,8 @@ async fn receive(mut req: worker::Request, env: &Env) -> Result<u16,u16> {
     };
     let mut db = postgres::connect(env,"XTL_ASAAS_TEST_DATABASE_URL").await.map_err(|_|down)?;
     let tx = db.transaction().await.map_err(|_|down)?;
-    let row = tx.query_opt("SELECT status FROM dp.asaas_sandbox WHERE provider_checkout_id=$1
-        AND ($2::text IS NULL OR external_ref=$2) FOR UPDATE", &[&provider,&reference])
+    let row = tx.query_opt("SELECT status,order_id IS NOT NULL FROM dp.asaas_sandbox WHERE provider_checkout_id=$1
+        AND (($2::text IS NULL AND order_id IS NULL) OR external_ref=$2) FOR UPDATE", &[&provider,&reference])
         .await.map_err(|_|down)?.ok_or(409u16)?;
     let status: String = row.try_get(0).map_err(|_|down)?;
     let added = tx.execute("INSERT INTO dp.asaas_events(event_id,provider_checkout_id,event_type)
@@ -119,6 +130,14 @@ async fn receive(mut req: worker::Request, env: &Env) -> Result<u16,u16> {
         tx.query_opt("SELECT 1 FROM dp.asaas_events WHERE event_id=$1 AND provider_checkout_id=$2 AND event_type=$3",
             &[&event,&provider,&kind]).await.map_err(|_|down)?.ok_or(409u16)?;
     } else if matches!(status.as_str(),"active"|"creating"|"uncertain") {
+        if next == "paid" && row.try_get::<_,bool>(1).map_err(|_|down)? {
+            let applied: bool = tx.query_one("SELECT dp.settle_fixture($1)", &[&provider])
+                .await.map_err(|_|down)?.try_get(0).map_err(|_|down)?;
+            if !applied {
+                tx.rollback().await.map_err(|_|down)?;
+                return Err(409);
+            }
+        }
         tx.execute("UPDATE dp.asaas_sandbox SET status=$1,changed_at=now() WHERE provider_checkout_id=$2",
             &[&next,&provider]).await.map_err(|_|down)?;
     }

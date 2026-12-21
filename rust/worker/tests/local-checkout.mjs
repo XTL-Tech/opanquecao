@@ -73,7 +73,7 @@ globalThis.fetch=async req=>{
  if(req.url==='https://asaas.invalid/v3/checkouts'){
    const b=await req.json()
    if(req.method!=='POST'||req.headers.get('access_token')!=='fixture-only'||b.items.length!==1||
-     b.items[0].value!==5||b.items[0].quantity!==1||b.minutesToExpire!==30||
+     b.items[0].value!==(b.externalReference.startsWith("dp-sandbox-order-")?20.5:5)||b.items[0].quantity!==1||b.minutesToExpire!==30||
      b.chargeTypes.join()!=='DETACHED'||!b.externalReference.startsWith('dp-sandbox-')||
      !Object.values(b.callback).every(x=>x.startsWith('https://checkout.example/'))) return Response.json({}, {status:400})
    const mode=b.billingTypes.join()
@@ -410,6 +410,29 @@ export default worker`,
       ["EDCBA321","sent","sent",1,true],
     ]);
     console.log("PASS Telegram isolated sender, matching chat, malformed response and no retry");
+    const orderKey = "order:"+delivery.requestId;
+    await c.query("UPDATE dp.orders SET created_at=now() WHERE request_id=$1",[delivery.requestId]);
+    assert.equal((await pay(orderKey)).status,409);
+    await panelContract(c,delivery.requestId,async()=>{
+      const result = await pay(orderKey);
+      assert.equal(result.status,201);
+      const charge = await result.json();
+      assert.equal(charge.amountCents,2050);
+      assert.equal((await pay(orderKey)).status,409);
+      const event = {id:"evt_order_1",event:"CHECKOUT_PAID",
+        checkout:{id:charge.id,externalReference:charge.id.slice("checkout_".length)}};
+      assert.equal(await hook({...event,checkout:{id:charge.id}}),409);
+      const fee = cents=>c.query("UPDATE dp.orders SET delivery_fee_cents=$2 WHERE request_id=$1",[delivery.requestId,cents]);
+      await fee(1100);
+      assert.equal(await hook(event),409);
+      assert.equal((await c.query("SELECT 1 FROM dp.asaas_events WHERE event_id=$1",[event.id])).rowCount,0);
+      await fee(1000);
+      assert.deepEqual(await Promise.all([hook(event),hook(event)]),[200,200]);
+      assert.equal(await hook({...event,id:"evt_order_2",event:"CHECKOUT_EXPIRED"}),409);
+    });
+    assert.equal((await c.query("SELECT 1 FROM dp.order_events WHERE request_id=$1 AND next_payment='paid'",[delivery.requestId])).rowCount,1);
+    assert.equal(await notify(),"empty");
+    console.log("PASS same order checkout, Telegram, panel acceptance, Pix total, fee conflict, replay and single receipt");
     // Fresh orders for the independent SQL concurrency/expiry contract.
     for (const prefix of ["dddd1122","eeee1122"])
       assert.equal(await post({requestId:prefix+"-1111-4111-8111-111111111111"}),201);
@@ -512,6 +535,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     const payPass = randomBytes(16).toString("hex");
     await c.query("CREATE ROLE pay_fixture LOGIN PASSWORD '"+payPass+"'");
     await c.query("GRANT USAGE ON SCHEMA dp TO pay_fixture; GRANT SELECT,INSERT(external_ref,amount_cents,created_by,scenario),UPDATE(status,provider_checkout_id,changed_at,reviewed_at,reviewed_by,review_note) ON dp.asaas_sandbox TO pay_fixture; GRANT SELECT,INSERT ON dp.asaas_events TO pay_fixture");
+    await c.query(sql("sql/113_order_payment.sql"));
     const accountPass = randomBytes(16).toString("hex");
     await c.query("CREATE ROLE account_login LOGIN PASSWORD '" + accountPass +
       "' IN ROLE xtl_account_access, xtl_customer_read_access");
