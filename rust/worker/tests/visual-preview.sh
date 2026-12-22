@@ -34,6 +34,26 @@ cat >"$tmp/wrangler.json" <<'CONFIG'
   "vars": {"CATALOG_SOURCE": "file", "XTL_CHECKOUT_ENABLED": "false", "XTL_CHECKOUT_SANDBOX": "false", "BACKOFFICE_ENABLED": "false"}
 }
 CONFIG
+# Archive the normal build before Wrangler creates local state.
+if [[ -n ${XTL_HML_OUTPUT:-} ]]; then
+  mkdir -m 700 "$XTL_HML_OUTPUT"
+  out=$(realpath "$XTL_HML_OUTPUT")
+  (
+    cd "$tmp"
+    node -e 'const c=require("./wrangler.json"); Object.assign(c,{name:"opanquecao-hml",workers_dev:false,preview_urls:false});require("fs").writeFileSync("hml.json",JSON.stringify(c,null,2))'
+    test -s build/worker/shim.mjs
+    test -s build/index_bg.wasm
+    test -s public/index.html
+    test -z "$(find build public -type l -print -quit)"
+    if grep -aFrq '/__qa/' build; then exit 1; fi
+    tar --exclude=public/baseline --exclude='*.map' -czf "$out/hml.tar.gz" hml.json build public
+    cd "$out"
+    tar -tzf hml.tar.gz > manifest.txt
+    if grep -Eq '(^|/)(baseline|__qa|\.env|\.dev.vars|\.wrangler)(/|$)|^public/.*\.wasm$' manifest.txt; then exit 1; fi
+    sha256sum hml.tar.gz > SHA256SUMS
+    sha256sum -c SHA256SUMS
+  )
+fi
 wrangler=$PWD/node_modules/.bin/wrangler
 cd "$tmp"
 WRANGLER_SEND_METRICS=false "$wrangler" dev --local --config wrangler.json --ip 127.0.0.1 --port 8795

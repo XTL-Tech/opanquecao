@@ -62,9 +62,17 @@ jobs:
       - name: Storefront
         if: success() || failure()
         run: |
-          bash rust/worker/tests/visual-preview.sh &
+          XTL_HML_OUTPUT="$RUNNER_TEMP/xtl-hml" bash rust/worker/tests/visual-preview.sh &
           pid=$!
           trap 'kill "$pid" || true' EXIT
           curl -fsS --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:8795/api/catalog >/dev/null
           node rust/worker/tests/customer-journey.mjs
           node rust/worker/tests/visual-compare.mjs
+      - name: Preserve verified offline HML bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: opanquecao-hml-${{ github.sha }}
+          path: ${{ runner.temp }}/xtl-hml/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
