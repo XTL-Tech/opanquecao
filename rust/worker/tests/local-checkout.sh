@@ -28,4 +28,6 @@ sed -i 's/^async fn connect(/pub(super) async fn connect(/' "$tmp/rust/worker/sr
 openssl rand -hex 24 >"$tmp/password"
 initdb -D "$tmp/data" -U fixture --pwfile="$tmp/password" --auth=scram-sha-256 --locale=C -E UTF8
 pg_ctl -D "$tmp/data" -l "$tmp/postgres.log" -o "-h 127.0.0.1 -p 55433 -k ''" start
+node rust/worker/tests/read-profile-contract.mjs "$tmp"
+node rust/worker/tests/read-worker-contract.mjs "$tmp"
 node rust/worker/tests/local-checkout.mjs "$tmp"

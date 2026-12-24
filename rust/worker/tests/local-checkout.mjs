@@ -213,6 +213,12 @@ export default worker`,
       }
       return r.status;
     };
+    // The displayed opening state may be stale. Verify a new order is denied
+    // by the database clock/config immediately after closing.
+    await c.query("UPDATE dp.store_operations SET manual_state='closed' WHERE restaurant_id='opanquecao'");
+    assert.equal(await post(),423);
+    assert.equal((await c.query("SELECT 1 FROM dp.orders")).rowCount,0);
+    await c.query("UPDATE dp.store_operations SET manual_state='open' WHERE restaurant_id='opanquecao'");
     assert.equal(await post({}, "https://invalid.example"), 403);
     assert.equal(await post({ challenge: "bad" }), 403);
     assert.deepEqual((await Promise.all([post(), post()])).sort(), [200, 201]);
