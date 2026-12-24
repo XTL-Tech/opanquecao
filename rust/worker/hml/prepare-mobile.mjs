@@ -1,4 +1,4 @@
-// Build-time only. Reuse QA's Chromium WebP encoder without loading storefront code.
+// Build-time only. Use the pinned build-time Chromium WebP encoder without loading storefront code.
 import {readFileSync,writeFileSync,readdirSync,mkdirSync} from "node:fs";
 import {join} from "node:path";
 import assert from "node:assert/strict";
@@ -39,7 +39,7 @@ try {
     after += chosen.length;
     count++;
   };
-  for (const file of readdirSync(original).filter(x=>x.endsWith(".webp")))
+  for (const file of readdirSync(original).filter(x=>x.endsWith(".webp")).sort())
     await encode(original,target,file,360);
   for (const file of stories)
     await encode(join(root,"img/nova-hartz"),storyTarget,file,480);
