@@ -5,7 +5,7 @@ const {chromium}=require('playwright');
 const catalog=JSON.parse(fs.readFileSync('cardapio.json','utf8'));
 const base='http://127.0.0.1:8765';
 (async()=>{
- const browser=await chromium.launch({headless:true});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
  try{
  for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
   const ctx=await browser.newContext({viewport,reducedMotion:'reduce'});
@@ -42,9 +42,9 @@ const base='http://127.0.0.1:8765';
   await page.locator('#productDialog').waitFor({state:'visible'});
   await page.locator('#productDialog form[method=dialog] button').click();
   assert.equal(await page.locator('#productDialog').isVisible(),false);
-  assert.equal(await page.locator('[data-partner-slot]').count(),1);
-  assert.equal(await page.locator('[data-partner-slot="1"]').getAttribute('href'),'https://xtltech.com.br/');
-  assert.equal(await page.locator('[data-partner-slot="2"]').count(),0);
+  assert.equal(await page.locator('[data-partner-slot]').count(),0);
+  assert.equal(await page.locator('a[href*="xtltech.com.br"]').count(),0);
+  assert.doesNotMatch(await page.locator('body').innerText(),/\bXTL\b/i);
   await page.locator('.site-tabs a[href="#contato"]').click();
   await page.locator('.site-tabs a[href="#como-chegar"]').click();
   await page.locator('.site-tabs a[href="#cardapio"]').click();

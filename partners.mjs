@@ -11,8 +11,7 @@ export function approvedPartners(entries) {
         if (entry.url) {try { url = new URL(entry.url); } catch { continue; }
         if (url.protocol !== 'https:' || url.username || url.password || !url.hostname) continue;}
         else if (entry.permanent !== true && entry.allowNoLink !== true) continue;
-        const officialXtlLogo = entry.permanent === true && entry.name === 'XTL TECH' && entry.logo === '/img/parceiros/xtl-wordmark-white.svg';
-        const logo = officialXtlLogo || (typeof entry.logo === 'string' && /^\/img\/parceiros\/[a-z0-9_-]+\.(?:webp|png|jpg)$/i.test(entry.logo)) ? entry.logo : null;
+        const logo = (typeof entry.logo === 'string' && /^\/img\/parceiros\/[a-z0-9_-]+\.(?:webp|png|jpg)$/i.test(entry.logo)) ? entry.logo : null;
         result.push({ name, description, url: url?.href || '', logo });
     }
     return result;
@@ -33,7 +32,6 @@ export function renderPartners(root, entries = partners) {
             img.src = p.logo;
             img.alt = '';
             img.width = 48; img.height = 48;
-            if(p.logo === '/img/parceiros/xtl-wordmark-white.svg') { img.className = 'partner-xtl-logo'; img.width = 80; img.height = 30; }
             img.loading = 'lazy'; img.decoding = 'async';
             img.addEventListener('error', () => img.remove(), { once: true });
             link.append(img);
@@ -48,6 +46,6 @@ export function renderPartners(root, entries = partners) {
 }
 // The checkout explicitly renders this slot only after a successful non-test pre-registration.
 
-// Public website and checkout display only the permanent technology partner.
+// Public site and checkout have no default sponsor.
 // Advertising contracts and the TV playlist remain managed independently.
 export async function loadCheckoutPartners(){ return partners; }

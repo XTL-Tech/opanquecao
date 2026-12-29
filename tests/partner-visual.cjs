@@ -27,21 +27,9 @@ const {chromium}=require('playwright');
    await page.locator('footer.gourmet-footer').scrollIntoViewIfNeeded();
    await page.locator('footer.gourmet-footer').screenshot({path:'reports/footer-'+width+'.png'});
    console.log('PASS footer contrast',width,JSON.stringify(colors));
-   const section=page.locator('.gourmet-partners');
-   await section.scrollIntoViewIfNeeded();
-   await section.locator('img').evaluate(el=>el.decode());
-   const result=await section.evaluate(el=>{
-     const grid=el.querySelector('.gourmet-partners-grid'),cards=[...grid.children],logo=cards[0].querySelector('img');
-     return {columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,cards:cards.map(c=>({x:c.getBoundingClientRect().x,right:c.getBoundingClientRect().right,w:c.clientWidth,scroll:c.scrollWidth})),logo:{w:logo.naturalWidth,h:logo.naturalHeight},background:getComputedStyle(cards[0]).backgroundColor,links:[...el.querySelectorAll('a')].map(a=>a.href)};
-   });
-   assert.equal(result.cards.length,1);
-   assert.equal(result.columns,1);
-   assert.ok(result.logo.w>0&&result.logo.h>0);
-   assert.equal(result.background,'rgb(21, 24, 29)');
-   assert.deepEqual(result.links,['https://xtltech.com.br/']);
-   for(const c of result.cards)assert.ok(c.x>=-1&&c.right<=width+1&&c.scroll<=c.w+1,JSON.stringify(c));
-   await section.screenshot({path:'reports/partners-'+width+'.png'});
-   console.log('PASS partner section',width,JSON.stringify(result));
+   assert.equal(await page.locator('.gourmet-partners,.local-strip').count(),0);
+   assert.equal(await page.locator('a[href*="xtltech.com.br"]').count(),0);
+   console.log('PASS no technology partner promotion',width);
    await context.close();
   }
  }finally{await browser.close();}

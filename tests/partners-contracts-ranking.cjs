@@ -23,7 +23,7 @@ const base={slot:2,advertiser:'Parceiro fictício',contact:'Contato interno',con
  rows=[{id,revision:1}];await ads.save(actor,base);assert.equal(params[18],2);assert.match(query,/INSERT INTO dp.ad_contracts/);
  rows=[];await assert.rejects(ads.save(actor,{...base,id,revision:1}),e=>e.status===409);assert.match(query,/WHERE id=\$20 AND revision=\$21/);
  rows=[{slot:2,name:'Parceiro fictício',headline:'Teste',description:'Exemplo',url:'https://example.invalid',media:'',seconds:15,show_tv:true,show_checkout:true,expires_at:'2027-02-01T03:00:00Z',contact:'SEGREDO',amount_cents:10000,notes:'SEGREDO'}];
- const p=await ads.playlist();assert.equal(p.ads[0].name,'XTL TECH');assert.equal(p.ads[0].slot,1);assert.equal(p.ads[0].url,'https://xtltech.com.br/');assert.equal(p.ads[1].slot,2);assert.doesNotMatch(JSON.stringify(p),/SEGREDO|amount_cents|contact/);assert.match(query,/ORDER BY slot LIMIT 2/);
+ const p=await ads.playlist();assert.equal(p.ads.length,1);assert.equal(p.ads[0].name,'Parceiro fictício');assert.equal(p.ads[0].slot,2);assert.doesNotMatch(JSON.stringify(p),/xtl/i);assert.doesNotMatch(JSON.stringify(p),/SEGREDO|amount_cents|contact/);assert.match(query,/ORDER BY slot LIMIT 2/);rows=[];assert.deepEqual((await ads.playlist()).ads,[]);
  auth.actor=async()=>{throw Error('Public playlist must not invoke authentication');};const publicRes=res();await api({method:'GET',query:{action:'ad_playlist'}},publicRes);assert.equal(publicRes.code,200);
  for(const role of ['attendant','kitchen','courier']){auth.actor=async()=>({role});const r=res();await api({method:'GET',query:{action:'ad_contracts'}},r);assert.equal(r.code,403);}
  process.env.COMANDA_CPF_HMAC_KEY='ab'.repeat(32);
@@ -32,5 +32,5 @@ const base={slot:2,advertiser:'Parceiro fictício',contact:'Contato interno',con
  rows=[{public_alias:'Panque TESTE',public_name:'Cliente Teste'}];await annual.enroll(actor,{...enrollment,nameConsent:true});assert.equal(params[5],'Cliente Teste');assert.ok(!params.includes(enrollment.cpf));
  await assert.rejects(annual.enroll(actor,{...enrollment,consent:false}),e=>e.isValidation);
  await annual.withdraw(actor,enrollment);assert.match(query,/public_name=NULL,name_consent_at=NULL/);
- console.log('PASS partners contracts and ranking: protected management, permanent XTL slot, public projection, optional name consent and revocation.');
+ console.log('PASS partners contracts and ranking: protected management, no default sponsor, public projection, optional name consent and revocation.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

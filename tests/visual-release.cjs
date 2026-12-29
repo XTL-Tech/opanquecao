@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const read = p => readFileSync(p, 'utf8');
 const html = read('index.html'), slider = read('gourmet-slider.js'), store = read('store-hours-client.mjs');
-assert.match(html, /Desenvolvido e mantido por XTL TECH/);
+assert.doesNotMatch(html, /Desenvolvido e mantido por XTL TECH|xtltech\.com\.br|data-partner-slot=/i);
 assert.match(html, /<details id="categoryDisclosure"/);
 assert.doesNotMatch(html, /id="(?:heroPrev|heroNext|heroDots|localInstallInfo|observationsList|storeClosedDialog|storeLightsStatus)"/);
 assert.match(html, /id="heroPause"/);
