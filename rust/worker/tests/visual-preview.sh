@@ -42,6 +42,10 @@ CONFIG
 if [[ -n ${XTL_HML_OUTPUT:-} ]]; then
   mkdir -m 700 "$XTL_HML_OUTPUT"
   out=$(realpath "$XTL_HML_OUTPUT")
+  if [[ -n ${RUNNER_TEMP:-} && -s "$RUNNER_TEMP/edge-hml.tar.gz" ]]; then
+    cp "$RUNNER_TEMP/edge-hml.tar.gz" "$out/"
+    (cd "$out"; sha256sum edge-hml.tar.gz > EDGE-SHA256SUMS)
+  fi
   (
     cd "$tmp"
     node -e 'const c=require("./wrangler.json"); Object.assign(c,{name:"opanquecao-hml",workers_dev:false,preview_urls:false});require("fs").writeFileSync("hml.json",JSON.stringify(c,null,2))'

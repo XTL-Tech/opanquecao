@@ -1,4 +1,4 @@
-import rust from '../build/worker/shim.mjs';
+import RustWorker from '../build/worker/shim.mjs';
 import {operational,operations,nightly} from './operations.mjs';
 
 export default {
@@ -7,12 +7,12 @@ export default {
     if (operational(pathname)) return operations(request,env);
     if (pathname === '/local') return new Response(null,{status:307,headers:{location:'/', 'cache-control':'no-store'}});
     if (pathname === '/api' || pathname.startsWith('/api/') || pathname === '/health')
-      return rust.fetch(request,env,ctx);
+      return new RustWorker(ctx,env).fetch(request);
     return env.ASSETS.fetch(request);
   },
   async scheduled(event,env,ctx) {
     if (event.cron === '* * * * *' && env.XTL_NOTIFY_ENABLED === 'true')
-      return rust.scheduled(event,env,ctx);
+      return new RustWorker(ctx,env).scheduled(event);
     if (event.cron === '0 3 * * *') await nightly(env);
   },
 };

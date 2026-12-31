@@ -27,3 +27,21 @@ wrangler="$PWD/node_modules/.bin/wrangler"
 pid=$!
 curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8796/health >/dev/null
 node rust/worker/edge/smoke.mjs
+# Preserve the exact integrated dry-run alongside the separate visual baseline.
+if [[ ${GITHUB_ACTIONS:-} == true && -n ${RUNNER_TEMP:-} ]]; then
+  node - "$work" <<'JS'
+const fs=require('node:fs'),work=process.argv[2];
+const c=JSON.parse(fs.readFileSync(work+'/wrangler.json','utf8'));
+const entry=fs.readdirSync(work+'/bundle').filter(name=>/\.(?:mjs|js)$/.test(name));
+if (entry.length!==1) throw Error('Missing bundled entry');
+c.main='./bundle/'+entry[0];
+c.assets.directory='./public';
+c.no_bundle=true;
+c.find_additional_modules=true;
+c.rules=[{type:'CompiledWasm',globs:['**/*.wasm'],fallthrough:true}];
+fs.writeFileSync(work+'/wrangler.json',JSON.stringify(c,null,2));
+JS
+  test -z "$(find "$work/public" "$work/bundle" -type l -print -quit)"
+  if grep -aFrq '/__qa/' "$work/bundle"; then exit 1; fi
+  tar -C "$work" --exclude='*.map' -czf "$RUNNER_TEMP/edge-hml.tar.gz" wrangler.json public bundle
+fi
