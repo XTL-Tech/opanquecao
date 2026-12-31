@@ -6,11 +6,19 @@ mod order_config;
 mod postgres;
 mod reads;
 mod store;
+mod sandbox_hook;
 
 use worker::*;
 
 #[event(fetch)]
 pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    if req.path() == "/api/asaas-sandbox-webhook" {
+        return sandbox_hook::webhook(req, &env).await;
+    }
+    if req.path() == "/api/order" {
+        // The digital storefront has exactly one order writer.
+        return reads::reply(410, serde_json::json!({"error":"Utilize o checkout digital atualizado."}));
+    }
     if req.path() == "/api/customer-account" {
         return account::response(req, &env).await;
     }

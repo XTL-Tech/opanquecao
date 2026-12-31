@@ -24,7 +24,7 @@ pub(super) async fn account(env: &Env) -> Result<Client> {
     connect(env, "XTL_ACCOUNT_DATABASE_URL").await
 }
 
-async fn connect(env: &Env, secret: &str) -> Result<Client> {
+pub(super) async fn connect(env: &Env, secret: &str) -> Result<Client> {
     let unavailable = || Error::RustError("Database unavailable".into());
     let connection = env
         .secret(secret)

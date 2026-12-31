@@ -147,6 +147,10 @@ export default worker`,
               XTL_ACCOUNT_DATABASE_URL: accountURL,
               XTL_ASAAS_TEST_DATABASE_URL: paymentURL,
               XTL_TEST_HOOK_TOKEN: hookToken,
+              XTL_ASAAS_DATABASE_URL: paymentURL,
+              ASAAS_SANDBOX_ENABLED: "true",
+              XTL_ASAAS_HOOK_ENABLED: "true",
+              ASAAS_SANDBOX_WEBHOOK_TOKEN: hookToken,
               XTL_NOTIFY_DATABASE_URL: notifyURL,
               XTL_ACCOUNT_SANDBOX: "true",
               CUSTOMER_OTP_HMAC_KEY: "a".repeat(64),
@@ -369,12 +373,13 @@ export default worker`,
       ["both","uncertain",500,null],["credit_card","uncertain",500,null],["pix","active",500,created.id]]);
     assert.equal((await c.query("SELECT 1 FROM dp.orders WHERE payment_status='paid'")).rowCount,0);
     console.log("PASS Asaas isolated checkout, concurrent Pix, reuse, invalid ID, rejection and no settlement");
+    let standalone = true;
     const hook = async (data, token=hookToken) => {
-      const r = await mf.dispatchFetch(origin+"/__qa/hook",{
+      const r = await mf.dispatchFetch(origin+(standalone ? "/api/asaas-sandbox-webhook" : "/__qa/hook"),{
         method:"POST",headers:{"asaas-access-token":token,"content-type":"application/json"},
         body:JSON.stringify(data),
       });
-      assert.equal(r.headers.get("cache-control"),"no-store");
+      assert.match(r.headers.get("cache-control"),/no-store/);
       assert.equal((await r.json()).ok,r.status===200);
       return r.status;
     };
@@ -401,6 +406,7 @@ export default worker`,
       assert.equal(await hook({id:"late_"+id,event:"CHECKOUT_PAID",checkout:{id}}),409);
       assert.equal((await c.query("SELECT status FROM dp.asaas_sandbox WHERE provider_checkout_id=$1",[id])).rows[0].status,status);
     }
+    standalone = false;
     const review = async id=>(await mf.dispatchFetch(origin+"/__qa/review",{method:"POST",headers:{"x-record":id}})).status;
     const unresolved = (await c.query("SELECT id FROM dp.asaas_sandbox WHERE scenario='credit_card'")).rows[0].id;
     assert.equal(await review(unresolved),409);
