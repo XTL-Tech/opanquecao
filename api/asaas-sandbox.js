@@ -3,7 +3,7 @@
 // Credenciais do Asaas exclusivamente no servidor.
 const db=require('../lib/backoffice-neon');
 const auth=require('../lib/backoffice-neon-auth');
-const CANNONICAL='https://opanquecao.vercel.app';
+const runtime=require('../lib/edge-runtime');
 const SANDBOX_API='https://api-sandbox.asaas.com/v3';
 function apiHeaders(){return{Accept:'application/json','access_token':process.env.ASAAS_SANDBOX_API_KEY,
  'User-Agent':'XTL-DiskPanquecao-Checkout-Sandbox/1.0'};}
@@ -43,7 +43,7 @@ module.exports=async function handler(req,res){
   auth.originGuard(req);
   if(process.env.ASAAS_SANDBOX_ENABLED!=='true'||!process.env.ASAAS_SANDBOX_API_KEY||
    !process.env.ASAAS_SANDBOX_WEBHOOK_TOKEN)
-   return safe(res,503,{error:'Sandbox ainda não configurado na Vercel.'});
+   return safe(res,503,{error:'Sandbox ainda não configurado no servidor.'});
   if(req.body?.action==='confirm_absent_sandbox_checkout'){
    if(req.body?.confirmation!=='CONFIRMO_AUSENCIA_NO_ASAAS')
     return safe(res,400,{error:'Confirmação explícita necessária.'});
@@ -78,7 +78,7 @@ module.exports=async function handler(req,res){
     'https://sandbox.asaas.com/000/checkoutSession/show/'+encodeURIComponent(claimed.record.provider_checkout_id)});
   }
   const local=claimed.record;
-  const base=CANNONICAL+'/backoffice/asaas-return.html?result=';
+  const base=runtime.origin()+'/backoffice/asaas-return.html?result=';
   const payload={
    billingTypes:scenario==='pix'?['PIX']:scenario==='credit_card'?['CREDIT_CARD']:['PIX','CREDIT_CARD'],
    chargeTypes:['DETACHED'],

@@ -7,6 +7,18 @@ mod postgres;
 mod reads;
 mod store;
 mod sandbox_hook;
+mod telegram;
+
+#[event(scheduled)]
+pub async fn scheduled(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
+    if env.var("XTL_CRON_OWNER").is_ok_and(|v| v.to_string() == "cloudflare")
+        && env.var("XTL_NOTIFY_ENABLED").is_ok_and(|v| v.to_string() == "true")
+    {
+        if !matches!(telegram::process(&env).await, Ok(r) if r.status_code() == 200) {
+            console_error!("notification_reconciliation_required");
+        }
+    }
+}
 
 use worker::*;
 
@@ -24,7 +36,18 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     }
     let method = req.method();
     if req.path() == "/api/whatsapp-intent" {
-        return checkout::response(req, &env).await;
+        let response = checkout::response(req, &env).await?;
+        if response.status_code() == 201
+            && env.var("XTL_NOTIFY_AFTER_COMMIT").is_ok_and(|v| v.to_string() == "true")
+            && env.var("XTL_NOTIFY_ENABLED").is_ok_and(|v| v.to_string() == "true")
+        {
+            _ctx.wait_until(async move {
+                if !matches!(telegram::process(&env).await, Ok(r) if r.status_code() == 200) {
+                    console_error!("notification_reconciliation_required");
+                }
+            });
+        }
+        return Ok(response);
     }
     if req.path() == "/api/delivery-status" {
         return reads::delivery(req, &env).await;

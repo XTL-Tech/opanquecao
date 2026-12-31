@@ -3,6 +3,7 @@
 set -euo pipefail
 umask 077
 root=$PWD
+bash rust/worker/edge/verify.sh
 tmp=$(mktemp -d)
 export PATH="$root/node_modules/.bin:$PATH"
 export ESBUILD_BIN="$root/node_modules/.bin/esbuild"
@@ -20,8 +21,9 @@ cp -r rust/worker/{Cargo.*,src} "$tmp/rust/worker/"
 cp cardapio.json delivery-areas.json "$tmp/"
 # Test-only transport in an untracked copy. No runtime switch in the Worker.
 sed -i 's/!host.ends_with(".neon.tech")/host != "127.0.0.1"/;s/5432/55433/g;s/SslMode::Require/SslMode::Disable/;s/SecureTransport::StartTls/SecureTransport::Off/' "$tmp/rust/worker/src/postgres.rs"
+sed -i 's|https://api.telegram.org/bot{token}/sendMessage|https://telegram.invalid/botfixture/sendMessage|' "$tmp/rust/worker/src/telegram.rs"
 # Private QA trigger exists only in the disposable build.
-sed -i '1i mod asaas; mod telegram;' "$tmp/rust/worker/src/lib.rs"
+sed -i '1i mod asaas;' "$tmp/rust/worker/src/lib.rs"
 sed -i '/^pub async fn main(req: Request, env: Env, _ctx: Context)/a\    if req.path() == "/__qa/hook" { return asaas::webhook(req,&env).await; } if req.path() == "/__qa/review" { let id = req.headers().get("x-record")?.unwrap_or_default(); return asaas::confirm_absent(&env,"fixture",&id).await; } if req.path() == "/__qa/asaas" { let scenario = req.headers().get("x-fixture")?.unwrap_or_default(); return asaas::checkout(&env, &scenario).await; } if req.path() == "/__qa/notify" { return telegram::process(&env).await; }' "$tmp/rust/worker/src/lib.rs"
 sed -i 's/^async fn connect(/pub(super) async fn connect(/' "$tmp/rust/worker/src/postgres.rs"
 (cd "$tmp/rust/worker" && worker-build --release --no-opt)

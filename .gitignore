@@ -13,3 +13,7 @@ node_modules/
 
 /rust/worker/target/
 /rust/worker/build/
+
+/.xtl-hml-public/
+/.wrangler/
+.dev.vars*

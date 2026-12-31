@@ -1,17 +1,36 @@
-// Isolated outbound adapter. Only the disposable Worker is wired to this module.
-// No public handler, production endpoint, token or cron.
+// Claim once, send a minimal summary, leave ambiguous outcomes for manual review.
 use super::{checkout_identity, postgres};
 use serde_json::{json, Value};
 use worker::{Env, Headers, Method};
 
-const DESTINATION: i64 = -1001234567890;
-const ENDPOINT: &str = "https://telegram.invalid/botfixture/sendMessage";
+struct Target {
+    chat: i64,
+    endpoint: String,
+}
+
+impl Target {
+    fn configured(env: &Env) -> Option<Self> {
+        let enabled = |key: &str| env.var(key).is_ok_and(|v| v.to_string() == "true");
+        if !enabled("XTL_NOTIFY_ENABLED") || !enabled("XTL_TELEGRAM_ENABLED") {
+            return None;
+        }
+        let chat = env.secret("TELEGRAM_CHAT_ID").ok()?.to_string().parse::<i64>().ok()?;
+        let token = env.secret("TELEGRAM_BOT_TOKEN").ok()?.to_string();
+        let (id, key) = token.split_once(':')?;
+        if chat >= 0 || id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit())
+            || !(30..=100).contains(&key.len())
+            || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) {
+            return None;
+        }
+        Some(Self { chat, endpoint: format!("https://api.telegram.org/bot{token}/sendMessage") })
+    }
+}
 
 fn amount(cents: i32) -> String {
     format!("R$ {},{:02}", cents / 100, cents % 100)
 }
 
-fn payload(id: &str, reference: &str, items: &Value, mode: &str,
+fn payload(chat: i64, id: &str, reference: &str, items: &Value, mode: &str,
            subtotal: i32, fee: Option<i32>) -> Option<Value> {
     if !opanquecao_core::commerce::request_id(id)
         || reference != id[..8].to_ascii_uppercase() || subtotal < 0 {
@@ -35,7 +54,7 @@ fn payload(id: &str, reference: &str, items: &Value, mode: &str,
         _ => return None,
     };
     Some(json!({
-        "chat_id": DESTINATION,
+        "chat_id": chat,
         "text": format!("O Panquecão · #{reference}\n{channel} · Quantidade {count}\n{total}\nConfira os detalhes no painel."),
         "reply_markup":{"inline_keyboard":[[
             {"text":"✅ Aceitar pedido","callback_data":format!("accept:{id}")},
@@ -44,18 +63,20 @@ fn payload(id: &str, reference: &str, items: &Value, mode: &str,
     }))
 }
 
-async fn send(body: Value) -> bool {
+async fn send(target: &Target, body: Value) -> bool {
     let headers = Headers::new();
     if headers.set("content-type", "application/json").is_err() { return false; }
     let Ok((response, _)) = checkout_identity::exchange(
-        ENDPOINT, Method::Post, headers, Some(body)
+        &target.endpoint, Method::Post, headers, Some(body)
     ).await else { return false; };
     response["ok"] == true
-        && response["result"]["chat"]["id"].as_i64() == Some(DESTINATION)
+        && response["result"]["chat"]["id"].as_i64() == Some(target.chat)
         && response["result"]["message_id"].as_u64().is_some_and(|id| id > 0)
 }
 
 pub(super) async fn process(env: &Env) -> worker::Result<worker::Response> {
+    let target = Target::configured(env)
+        .ok_or_else(|| worker::Error::RustError("Notification disabled".into()))?;
     let db = postgres::connect(env,"XTL_NOTIFY_DATABASE_URL").await?;
     let fail = |_| worker::Error::RustError("Notification unavailable".into());
     let row = db.query_opt(
@@ -64,10 +85,10 @@ pub(super) async fn process(env: &Env) -> worker::Result<worker::Response> {
     ).await.map_err(fail)?;
     let Some(row) = row else { return worker::Response::ok("empty"); };
     let id: String = row.try_get(0).map_err(fail)?;
-    let body = payload(&id, row.try_get(1).map_err(fail)?, &row.try_get(2).map_err(fail)?,
+    let body = payload(target.chat, &id, row.try_get(1).map_err(fail)?, &row.try_get(2).map_err(fail)?,
                        row.try_get(3).map_err(fail)?, row.try_get(4).map_err(fail)?,
                        row.try_get(5).map_err(fail)?);
-    let sent = match body { Some(data) => send(data).await, None => false };
+    let sent = match body { Some(data) => send(&target, data).await, None => false };
     let outcome = if sent { "sent" } else { "uncertain" };
     let recorded: bool = db.query_one(
         "SELECT xtl_notify.finish_order($1::text::uuid,$2)", &[&id,&outcome]

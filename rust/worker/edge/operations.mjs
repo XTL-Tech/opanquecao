@@ -1,0 +1,95 @@
+// Fetch adapter for the existing panel, staff auth, bots and sandbox console.
+// No global request state. The handlers are still responsible for roles and sessions.
+import panel from '../../../api/backoffice.js';
+import telegram from '../../../api/telegram-approval.js';
+import asaas from '../../../api/asaas-sandbox.js';
+
+const handlers = new Map([
+  ['/api/backoffice', [panel, 'XTL_PANEL_ENABLED']],
+  ['/api/telegram-approval', [telegram, 'XTL_TELEGRAM_ENABLED']],
+  ['/api/asaas-sandbox', [asaas, 'XTL_ASAAS_CONSOLE_ENABLED']],
+]);
+export const operational = path => handlers.has(path);
+const privateHeaders = {
+  'content-type': 'application/json; charset=utf-8',
+  'cache-control': 'private, no-store, max-age=0',
+  'x-content-type-options': 'nosniff',
+  'x-robots-tag': 'noindex, nofollow, noarchive',
+};
+function error(status, message = 'Serviço temporariamente indisponível.') {
+  return Response.json({error:message}, {status, headers:privateHeaders});
+}
+async function readBody(request, limit) {
+  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
+    return error(415, 'Envie JSON.');
+  if (!request.body) return error(400, 'Dados inválidos.');
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder('utf-8', {fatal:true});
+  let bytes = 0, raw = '';
+  try {
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > limit) {
+        await reader.cancel();
+        return error(413, 'Dados muito extensos.');
+      }
+      raw += decoder.decode(value,{stream:true});
+    }
+    const body = JSON.parse(raw + decoder.decode());
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
+  } catch { /* Ignore untrusted input in logs. */ }
+  finally { reader.releaseLock(); }
+  return error(400, 'Dados inválidos.');
+}
+
+export async function operations(request, env) {
+  const url = new URL(request.url);
+  const route = handlers.get(url.pathname);
+  if (!route) return error(404, 'Recurso não encontrado.');
+  const [handler, flag] = route;
+  if (env[flag] !== 'true') {
+    if (handler === panel && request.method === 'GET' &&
+        (url.search === '' || url.search === '?action=status'))
+      return Response.json({enabled:false,provider:'neon'}, {headers:privateHeaders});
+    return error(503);
+  }
+  if (url.protocol !== 'https:' || url.origin !== env.XTL_PUBLIC_ORIGIN) return error(403, 'Origem inválida.');
+  const method = request.method;
+  if (method !== 'GET' && method !== 'POST') return error(405, 'Método inválido.');
+  const query = Object.create(null);
+  for (const [key,value] of url.searchParams) {
+    if (Object.hasOwn(query,key)) return error(400, 'Parâmetro repetido.');
+    query[key] = value;
+  }
+  if (method === 'POST' && (handler !== telegram || query.setup === '1') &&
+      request.headers.get('origin') !== url.origin) return error(403, 'Origem inválida.');
+  const body = method === 'POST' ? await readBody(request, handler === telegram ? 262144 : 120000) : undefined;
+  if (body instanceof Response) return body;
+  const req = {query, body, method, headers:{...Object.fromEntries(request.headers), host:url.host}};
+  const headers = new Headers(privateHeaders);
+  let status = 200;
+  const res = {
+    setHeader(key,value) {
+      if (key.toLowerCase() !== 'set-cookie') return;
+      for (const cookie of [value].flat()) headers.append('Set-Cookie',cookie);
+    },
+    status(code) { status = code; return this; },
+    json(data) { return Response.json(data,{status,headers}); },
+  };
+  try {
+    const response = await handler(req,res);
+    return response instanceof Response ? response : error(503);
+  } catch { return error(503); }
+}
+
+export async function nightly(env) {
+  if (env.XTL_CRON_OWNER !== 'cloudflare' || env.XTL_TELEGRAM_ENABLED !== 'true') return;
+  if (!env.CRON_SECRET || env.CRON_SECRET.length < 32) throw Error('Cron unavailable');
+  const request = new Request(new URL('/api/telegram-approval',env.XTL_PUBLIC_ORIGIN), {
+    headers:{authorization:'Bearer '+env.CRON_SECRET},
+  });
+  const response = await operations(request,env);
+  if (!response.ok) throw Error('Nightly reconciliation required');
+}
