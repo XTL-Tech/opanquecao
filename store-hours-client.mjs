@@ -33,6 +33,9 @@ function dayIndex(date) {
   const day=new Date(date+'T00:00:00Z');
   return Number.isFinite(day.getTime())&&day.toISOString().slice(0,10)===date?day.getUTCDay():null;
 }
+function closedForNewYear(data) {
+  return data.date==='2026-12-31' && data.reason==='exception_closed' && data.open===false;
+}
 function showStatus(text,state) {
   label.hidden=false;
   if(label.textContent!==text)label.textContent=text;
@@ -49,7 +52,8 @@ function renderSelectedDay() {
   const shift=calendarHours[selectedDay], isToday=selectedDay===currentDay;
   const reason=calendarData.reason;
   let text;
-  if(isToday&&['exception_open','exception_closed'].includes(reason))text='Hoje, '+days[selectedDay]+': horário especial';
+  if(isToday&&closedForNewYear(calendarData))text='Quinta-feira, 31/12 · Fechado o dia todo';
+  else if(isToday&&['exception_open','exception_closed'].includes(reason))text='Hoje, '+days[selectedDay]+': horário especial';
   else if(isToday&&['manual_closed','manual_open','emergency_closed'].includes(reason))text='Hoje, '+days[selectedDay]+': veja a situação da loja acima';
   else if(isToday&&['scheduled_open','scheduled_closed'].includes(reason))text='Hoje, '+days[selectedDay]+': '+(shift||'não abre');
   else text=fullDays[selectedDay]+': '+(shift||'fechado');
@@ -106,6 +110,10 @@ async function refreshStatus() {
     renderHours(data);
     if(data.simulated){
       showStatus(open?'DEMONSTRAÇÃO: loja aberta (simulada) • envio de pedidos desativado':'DEMONSTRAÇÃO: loja fechada (simulada) • envio de pedidos desativado',open?'open':'closed');
+      return;
+    }
+    if(closedForNewYear(data)){
+      showStatus('Hoje, 31/12, o Panquecão não abre. Feliz Ano Novo!', 'closed');
       return;
     }
     const special=data.reason==='exception_open'||data.reason==='exception_closed';
