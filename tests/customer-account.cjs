@@ -17,6 +17,29 @@ const a='test-owner-a',b='test-owner-b',addr='12345678-1234-4234-8234-123456789a
  assert.equal(auth.upstreamCookies({headers:{cookie:original+'=staff'}}),'');
  assert.throws(()=>auth.originGuard({headers:{host:'example.test',origin:'https://attacker.test'}},{origin:'https://example.test'}),/Origem/);
  assert.doesNotThrow(()=>auth.originGuard({headers:{host:'example.test',origin:'https://example.test'}},{origin:'https://example.test'}));
+ // Os dois hosts de produção são explícitos; uma origem de homologação não herda essa lista.
+ const prod={origin:'https://opanquecao.vercel.app',base:'https://auth.example.test/customer',key:'f'.repeat(64)};
+ for(const host of ['opanquecao.com.br','opanquecao.vercel.app']){
+  assert.equal(auth.originGuard({headers:{host}},prod,false),'https://'+host);
+  assert.equal(auth.originGuard({headers:{host,origin:'https://'+host}},prod,true),'https://'+host);
+ }
+ for(const req of [{headers:{host:'opanquecao.com.br',origin:'https://opanquecao.vercel.app'}},{headers:{host:'opanquecao.com.br',origin:'https://evil.test'}},{headers:{host:'opanquecao.com.br'}},{headers:{host:'opanquecao.com.br.evil.test',origin:'https://opanquecao.com.br.evil.test'}},{headers:{host:'opanquecao.com.br:444',origin:'https://opanquecao.com.br:444'}}])assert.throws(()=>auth.originGuard(req,prod,true),/Origem/);
+ assert.throws(()=>auth.originGuard({headers:{host:'opanquecao.com.br'}},{origin:'https://hml.example.test'},false),/Origem/);
+ const req={headers:{host:'opanquecao.com.br',origin:'https://opanquecao.com.br'}},fetch0=global.fetch,run0=db.run;
+ let verifiedHost='opanquecao.vercel.app',upstreamCalls=0;
+ global.fetch=async(url,opts)=>{
+  if(url==='https://challenges.cloudflare.com/turnstile/v0/siteverify')return {ok:true,json:async()=>({success:true,action:'customer_otp',hostname:verifiedHost})};
+  assert.equal(opts.headers.Origin,prod.origin,'Origem fixa do provedor deve permanecer autorizada');
+  upstreamCalls++;return {ok:true,json:async()=>({success:true}),headers:{getSetCookie:()=>[]}};
+ };
+ db.run=async()=>[{email_key:'synthetic'}];
+ try {
+  await assert.rejects(()=>auth.requestOtp(req,prod,{email:'customer@example.test',challenge:'synthetic'}),/Verificação inválida/);
+  assert.equal(upstreamCalls,0);
+  verifiedHost='opanquecao.com.br';
+  assert.deepEqual(await auth.requestOtp(req,prod,{email:'customer@example.test',challenge:'synthetic'}),{requested:true});
+  assert.equal(upstreamCalls,1);
+ }finally{global.fetch=fetch0;db.run=run0;}
  delete process.env.CUSTOMER_ACCOUNTS_ENABLED;
  assert.throws(()=>auth.config(),/ainda não habilitado/);
  const response={headers:{},setHeader(k,v){this.headers[k]=v},status(n){this.code=n;return this},json(v){this.body=v;return this}};
