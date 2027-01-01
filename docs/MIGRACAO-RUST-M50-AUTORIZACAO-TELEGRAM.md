@@ -1,0 +1,7 @@
+# M50 — Autorização individual Telegram
+
+Auditoria da candidata de homologação: o grupo e recibo eram conferidos mas o ID humano do grupo não exigia vínculo individual nos procedimentos nativos de pedidos e comandos. A regra do legado exige operador ativo, e limita ações de atendente. A migração 156 corrige os dois procedimentos, mantendo a autorização no banco de dados, com bloqueio compartilhado de vínculo e equipe durante a transação, ID de auditoria real do funcionário e acesso de operação previamente concedido. Atribuição de frete inicial não sobrescreve valor existente; ajuste posterior é pelo painel.
+
+A mensagem que originou o callback tem de pertencer ao bot configurado, além de corresponder ao grupo e recibo. Nenhuma chave de produção é necessária para testes. Contas sem vínculo, desativadas, IDs de serviço e mensagens de outro bot não podem operar; atendente pode aceitar e consultar, não receber pagamento, rejeitar ou atribuir frete. O modo continua exclusivamente em sandbox e fora da publicação.
+
+Evidência: red/green PostgreSQL em memória com fixtures de staff, vínculo e pedidos; operação de desconhecido retornava 200 antes e passou a 403. Relatório e frete têm autorização antes da deduplicação; frete existente mantém valor inicial. Teste Rust de mensagem não originada pelo bot falhou antes e passou depois, incluindo bot divergente. 66 testes Worker e build wasm32 release passaram localmente. Teste integrado Worker/PG sintético atualizado; CI ainda não executado nesta candidata.

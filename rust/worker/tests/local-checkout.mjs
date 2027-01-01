@@ -1252,6 +1252,8 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     assert.equal(settings.digitalOrders,false);assert.equal(settings.cpfComanda,true);
     assert.equal(settings.deliveryAccountRequired,false);assert.equal(settings.panqueCoinsEnrollment,true);
     assert.equal(settings.testMode,true);assert.equal(settings.siteKey,"fixture");
+    await c.query("INSERT INTO dp.staff(user_id,email,role,active) VALUES ('telegram-operator-fixture','telegram-operator@example.test','manager',true),('telegram-attendant-fixture','telegram-attendant@example.test','attendant',true),('telegram-disabled-fixture','telegram-disabled@example.test','manager',false)");
+    await c.query("INSERT INTO dp.telegram_operator_links(staff_id,telegram_user_id) VALUES ('telegram-operator-fixture','1234'),('telegram-attendant-fixture','5678'),('telegram-disabled-fixture','7777')");
     const pickup=payload("ac1234a1"), sent=await submit(pickup);
     assert.equal(sent.status,201);assert.equal(sent.body.digital,false);assert.equal(sent.body.telegramConfirmed,true);
     assert.equal((await row(pickup.requestId)).status,"pending_customer");
@@ -1263,12 +1265,18 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     assert.deepEqual(receipt,{chat_id:"-1001234567890",message_id:21});
     const callback=async (action,order,patch={},secret="q".repeat(48))=>mf.dispatchFetch(origin+"/api/telegram-approval",{
       method:"POST",headers:{"content-type":"application/json","x-telegram-bot-api-secret-token":secret},
-      body:JSON.stringify({callback_query:{id:"fixture-"+action,from:{id:1234,is_bot:false},message:{message_id:21,chat:{id:-1001234567890,type:"supergroup"}},data:action+":"+order.requestId,...patch}})
+      body:JSON.stringify({callback_query:{id:"fixture-"+action,from:{id:1234,is_bot:false},message:{message_id:21,chat:{id:-1001234567890,type:"supergroup"},from:{id:1,is_bot:true}},data:action+":"+order.requestId,...patch}})
     });
     assert.equal((await callback("accept",pickup,{},"wrong")).status,403);
-    assert.equal((await callback("accept",pickup,{message:{message_id:999,chat:{id:-1001234567890,type:"supergroup"}}})).status,200);
+    assert.equal((await callback("accept",pickup,{message:{message_id:999,chat:{id:-1001234567890,type:"supergroup"},from:{id:1,is_bot:true}}})).status,200);
     assert.equal((await row(pickup.requestId)).status,"pending_customer");
     const edits=async()=>(await (await mf.dispatchFetch(origin+"/__qa/telegram-edits")).json());
+    assert.deepEqual(await edits(),[]);
+    assert.equal((await callback("accept",pickup,{message:{message_id:21,chat:{id:-1001234567890,type:"supergroup"},from:{id:2,is_bot:true}}})).status,200);
+    assert.equal((await callback("accept",pickup,{from:{id:9999,is_bot:false}})).status,200);
+    assert.equal((await callback("accept",pickup,{from:{id:7777,is_bot:false}})).status,200);
+    assert.equal((await callback("reject",pickup,{from:{id:5678,is_bot:false}})).status,200);
+    assert.equal((await row(pickup.requestId)).status,"pending_customer");
     assert.deepEqual(await edits(),[]);
     assert.equal((await callback("accept",pickup)).status,200);
     assert.equal((await row(pickup.requestId)).status,"accepted");
@@ -1288,7 +1296,7 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     assert.ok(finishedEdit.text.includes("PEDIDO CONCLUÍDO"));
     assert.ok(finishedEdit.text.includes("Pagamento: Dinheiro"));
     assert.ok(!JSON.stringify(finishedEdit.keyboard).includes("refresh:"));
-    assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.order_events WHERE request_id=$1 AND actor_id='telegram:1234'",[pickup.requestId])).rows[0].n,4);
+    assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.order_events WHERE request_id=$1 AND actor_id='telegram-operator-fixture'",[pickup.requestId])).rows[0].n,4);
     const uncertain=payload("ac1234a2",{phone:"51900000012"});
     assert.equal((await submit(uncertain)).status,202);
     assert.equal((await submit(uncertain)).status,202);
@@ -1306,6 +1314,9 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     assert.equal((await group(99,"/frete AC1234A3 12,50",{},"wrong")).status,403);
     assert.equal((await group(99,"/frete AC1234A3 99,99",{chat:{id:-1001234567891,type:"supergroup"}})).status,200);
     assert.deepEqual(await replies(),[]);
+    assert.equal((await group(98,"/frete AC1234A3 99,99",{from:{id:9999,is_bot:false}})).status,200);
+    assert.equal((await group(97,"/frete AC1234A3 99,99",{from:{id:5678,is_bot:false}})).status,200);
+    assert.deepEqual(await replies(),[]);
     assert.equal((await group(99,"/frete@Panquecao_Bot AC1234A3 12,50")).status,200);
     assert.equal((await c.query("SELECT delivery_fee_cents FROM dp.orders WHERE request_id=$1",[delivery.requestId])).rows[0].delivery_fee_cents,1250);
     assert.equal((await replies()).length,1);
@@ -1319,6 +1330,8 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     assert.ok((await replies())[1].includes("Total registrado (recebido)"));
     assert.equal((await group(100,"/caixa hoje")).status,200);
     assert.equal((await replies()).length,2);
+    assert.equal((await group(101,"/frete AC1234A3 99,99")).status,200);
+    assert.equal((await c.query("SELECT delivery_fee_cents FROM dp.orders WHERE request_id=$1",[delivery.requestId])).rows[0].delivery_fee_cents,1250);
     const linked=payload("ac1234a4",{phone:"51900000000",linkAccount:true});
     assert.equal((await submit(linked)).status,401);
     assert.equal((await submit({...linked,name:"Outro"},cookie)).status,403);
@@ -2033,6 +2046,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("rust/worker/hml/153_telegram_qa_cleanup.sql"));
     await c.query(read("rust/worker/hml/154_telegram_qa_image.sql"));
     await c.query(read("rust/worker/hml/155_telegram_qa_image_cleanup.sql"));
+    await c.query(read("rust/worker/hml/156_telegram_operator_guard.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role,active) VALUES('service:telegram-group','telegram-group@service.invalid','manager',true) ON CONFLICT DO NOTHING");
     await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint),xtl_notify.order_message(uuid) TO xtl_notify_access");
     const callbackPass=randomBytes(16).toString("hex");

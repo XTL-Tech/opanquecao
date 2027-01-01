@@ -4,12 +4,12 @@ const SAFE:i64=9_007_199_254_740_991;
 struct Callback<'a>{
     request_id:&'a str,action:&'a str,sender:i64,message:i64,callback_id:&'a str
 }
-fn parse(q:&Value,expected_chat:i64)->Option<Callback<'_>>{
-    if !(-SAFE..=-1).contains(&expected_chat) || q.get("message").is_some(){return None;}
+fn parse(q:&Value,expected_chat:i64,expected_bot:i64)->Option<Callback<'_>>{
+    if !(-SAFE..=-1).contains(&expected_chat) || !(1..=SAFE).contains(&expected_bot) || q.get("message").is_some(){return None;}
     let q=q.get("callback_query")?;
     let id=q["id"].as_str().filter(|x|(1..=128).contains(&x.len()))?;
     let from=&q["from"];let msg=&q["message"];
-    if from["is_bot"]!=false || !matches!(msg["chat"]["type"].as_str(),Some("group"|"supergroup")) ||
+    if from["is_bot"]!=false || msg["from"]["is_bot"]!=true || msg["from"]["id"].as_i64()!=Some(expected_bot) || !matches!(msg["chat"]["type"].as_str(),Some("group"|"supergroup")) ||
         msg["chat"]["id"].as_i64()!=Some(expected_chat) {return None;}
     let sender=from["id"].as_i64().filter(|x|(1..=SAFE).contains(x))?;
     let message=msg["message_id"].as_i64().filter(|x|(1..=SAFE).contains(x))?;
@@ -77,7 +77,8 @@ async fn process(mut req:Request,env:&Env)->std::result::Result<(),u16>{
         if super::telegram_pairing::redeem(env,&data,&token).await?{return Ok(());}
         return super::telegram_group::process(env,&data,chat,&token).await;
     }
-    let Some(command)=parse(&data,chat) else{return Ok(());};
+    let bot=id.parse::<i64>().ok().filter(|n|(1..=SAFE).contains(n)).ok_or(503u16)?;
+    let Some(command)=parse(&data,chat,bot) else{return Ok(());};
     let db=super::postgres::connect(env,"XTL_TELEGRAM_CALLBACK_DATABASE_URL").await.map_err(|_|503u16)?;
     let result:Value=db.query_one("SELECT xtl_telegram.order_action($1::text::uuid,$2,$3,$4,$5)",
         &[&command.request_id,&chat,&command.message,&command.sender,&command.action]).await.map_err(|_|503u16)?.try_get(0).map_err(|_|503u16)?;
@@ -112,7 +113,7 @@ mod tests {
     use serde_json::json;
     fn callback()->Value {
         json!({"callback_query":{"id":"fixture-callback","from":{"id":1234,"is_bot":false},
-          "message":{"message_id":22,"chat":{"id":-1001234567890i64,"type":"supergroup"}},
+          "message":{"message_id":22,"chat":{"id":-1001234567890i64,"type":"supergroup"},"from":{"id":1,"is_bot":true}},
           "data":"accept:aaaaaaaa-1111-4111-8111-111111111111"}})
     }
     #[test]
@@ -125,24 +126,32 @@ mod tests {
     #[test]
     fn order_callbacks_are_bound_to_expected_chat_and_human_sender() {
         let q=callback();
-        let p=parse(&q,-1001234567890).unwrap();
+        let p=parse(&q,-1001234567890,1).unwrap();
         assert_eq!(p.request_id,"aaaaaaaa-1111-4111-8111-111111111111");
         assert_eq!(p.action,"accept");
         assert_eq!(p.sender,1234);
         assert_eq!(p.message,22);
         assert_eq!(p.callback_id,"fixture-callback");
-        assert!(parse(&q,-1001234567891).is_none());
-        let mut bad=q.clone();bad["callback_query"]["from"]["is_bot"]=json!(true);assert!(parse(&bad,-1001234567890).is_none());
-        bad=q.clone();bad["callback_query"]["message"]["chat"]["type"]=json!("private");assert!(parse(&bad,-1001234567890).is_none());
-        bad=q.clone();bad["callback_query"]["message"]["message_id"]=json!(0);assert!(parse(&bad,-1001234567890).is_none());
-        bad=q.clone();bad["message"]=json!({});assert!(parse(&bad,-1001234567890).is_none());
+        assert!(parse(&q,-1001234567891,1).is_none());
+        let mut bad=q.clone();bad["callback_query"]["from"]["is_bot"]=json!(true);assert!(parse(&bad,-1001234567890,1).is_none());
+        bad=q.clone();bad["callback_query"]["message"]["chat"]["type"]=json!("private");assert!(parse(&bad,-1001234567890,1).is_none());
+        bad=q.clone();bad["callback_query"]["message"]["message_id"]=json!(0);assert!(parse(&bad,-1001234567890,1).is_none());
+        bad=q.clone();bad["message"]=json!({});assert!(parse(&bad,-1001234567890,1).is_none());
+    }
+    #[test]
+    fn callback_rejects_non_bot_message() {
+        let mut q=callback();
+        q["callback_query"]["message"]["from"]["is_bot"]=json!(false);
+        assert!(parse(&q,-1001234567890,1).is_none());
+        q["callback_query"]["message"]["from"]["is_bot"]=json!(true);
+        assert!(parse(&q,-1001234567890,2).is_none());
     }
     #[test]
     fn unknown_actions_wrong_uuid_and_unbounded_callbacks_are_not_order_commands() {
         for action in ["bo:foo","qa:foo","delete:aaaaaaaa-1111-4111-8111-111111111111",
                        "accept:aaaaaaaa-1111-1111-8111-111111111111","accept:bad"] {
-            let mut q=callback();q["callback_query"]["data"]=json!(action);assert!(parse(&q,-1001234567890).is_none());
+            let mut q=callback();q["callback_query"]["data"]=json!(action);assert!(parse(&q,-1001234567890,1).is_none());
         }
-        let mut q=callback();q["callback_query"]["id"]=json!("x".repeat(129));assert!(parse(&q,-1001234567890).is_none());
+        let mut q=callback();q["callback_query"]["id"]=json!("x".repeat(129));assert!(parse(&q,-1001234567890,1).is_none());
     }
 }
