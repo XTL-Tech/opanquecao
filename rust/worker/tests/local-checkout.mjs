@@ -621,7 +621,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("neon/migrations/011_ad_contracts.sql"));
     await c.query(read("rust/worker/hml/117_panel_reads.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role) VALUES('staff-fixture','opedrososamuel@gmail.com','manager')");
-    await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,state,headline,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,'active','Fixture','fixture','fixture')");
+    await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,amount_cents,state,headline,description,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,100,'active','Fixture','Synthetic ad','fixture','fixture')");
     const panelPass=randomBytes(16).toString("hex"), playlistPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE session_fixture LOGIN PASSWORD '"+panelPass+"'; CREATE ROLE playlist_fixture LOGIN PASSWORD '"+playlistPass+"'");
     await c.query("GRANT USAGE ON SCHEMA dp TO session_fixture; GRANT SELECT(user_id,email,role,active) ON dp.staff TO session_fixture; GRANT USAGE ON SCHEMA xtl_public TO playlist_fixture; GRANT EXECUTE ON FUNCTION xtl_public.ad_playlist() TO playlist_fixture");
