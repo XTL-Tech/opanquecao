@@ -312,6 +312,48 @@ async fn change_fee(req:&Request,env:&Env,site:&str,body:&Value)->Result<Respons
     }
 }
 
+type TransitionArgs<'a> = (&'a str, &'a str, bool, Option<&'a str>, Option<i32>);
+fn transition_args(body:&Value)->Option<TransitionArgs<'_>> {
+    let id=body["id"].as_str().filter(|id|valid_panel_uuid(id))?;
+    let next=body["next"].as_str().filter(|s|matches!(*s,"awaiting_acceptance"|"accepted"|"preparing"|"returned_to_attendant"|"completed"|"out_for_delivery"|"delivered"|"cancelled"))?;
+    if let Some(status)=body.get("expectedStatus") {
+        let status=status.as_str().filter(|s|!s.is_empty()&&s.len()<=32)?;
+        let expected=body.get("expectedFee")?;
+        let fee=if expected.is_null(){None}else{
+            Some(expected.as_i64().and_then(|n|i32::try_from(n).ok()).filter(|n|(0..=10000).contains(n))?)
+        };
+        Some((id,next,true,Some(status),fee))
+    } else {Some((id,next,false,None,None))}
+}
+
+async fn transition_order(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
+    if !enabled(env,"XTL_PANEL_STATUS_WRITE_ENABLED"){return fail(503,DOWN);}
+    if !enabled(env,"LITE_ADMIN_ENABLED")&&!enabled(env,"DIGITAL_ORDERS_ENABLED"){
+        return fail(403,"Acesso restrito à administração.");
+    }
+    let actor=match actor(req,env,site).await? {Ok(actor)=>actor,Err(response)=>return Ok(response)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Acesso restrito à administração.");}
+    let (Some(actor_id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else {return fail(503,DOWN);};
+    if body.to_string().len()>30000{return fail(400,"Dados inválidos ou muito extensos.");}
+    let Some((order_id,next,confirmed,expected_status,expected_fee))=transition_args(body) else {
+        return fail(400,"Dados de pedido inválidos.");
+    };
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_STATUS_WRITE_DATABASE_URL").await else {return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_status.transition($1,$2,$3,$4,$5,$6,$7)",
+        &[&actor_id,&owner,&order_id,&next,&confirmed,&expected_status,&expected_fee]).await else {return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else {return fail(503,DOWN);};
+    match result["status"].as_u64(){
+        Some(200) if result["order"]["request_id"].as_str().is_some_and(|id|id.eq_ignore_ascii_case(order_id))
+            && result["order"]["status"].as_str()==Some(next)
+            =>reads::reply(200,json!({"order":result["order"]})),
+        Some(400)=>fail(400,result["error"].as_str().unwrap_or("Transição de pedido inválida.")),
+        Some(403)=>fail(403,"Acesso restrito à administração."),
+        Some(404)=>fail(404,"Pedido não encontrado."),
+        Some(409)=>fail(409,"O pedido mudou. Abra a fila e confira antes de confirmar."),
+        _=>fail(503,DOWN),
+    }
+}
+
 async fn change_catalog(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
     if !enabled(env,"XTL_PANEL_CATALOG_WRITE_ENABLED") {return fail(503,DOWN);}
     if !env.var("CATALOG_SOURCE").is_ok_and(|v|v.to_string()=="neon"){return fail(409,"Cardápio não vinculado ao banco.");}
@@ -544,6 +586,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         let Some(body)=reads::bounded(stream,120000).await else {return fail(400,"Dados inválidos.");};
         if body["action"]=="logout" {return logout(&req,env,&site).await;}
         if body["action"]=="order_fee" {return change_fee(&req,env,&site,&body).await;}
+        if body["action"]=="order_status" {return transition_order(&req,env,&site,&body).await;}
         if body["action"]=="store_operations_save" {return panel_store(&req,env,&site,Some(&body)).await;}
         if matches!(body["action"].as_str(),Some("catalog_price"|"catalog_availability")) {return change_catalog(&req,env,&site,&body).await;}
         return staff_auth(env,&site,body).await;
@@ -573,6 +616,19 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn transition_input_checks_id_state_and_snapshot() {
+        let id="12345678-1234-4123-8123-123456789abc";
+        let body=json!({"id":id,"next":"accepted"});
+        assert_eq!(transition_args(&body),Some((id,"accepted",false,None,None)));
+        let body=json!({"id":id,"next":"preparing","expectedStatus":"accepted","expectedFee":1000});
+        assert_eq!(transition_args(&body),Some((id,"preparing",true,Some("accepted"),Some(1000))));
+        for bad in [json!({"id":"bad","next":"accepted"}),json!({"id":id,"next":"paid"}),
+            json!({"id":id,"next":"accepted","expectedStatus":"awaiting_acceptance"}),
+            json!({"id":id,"next":"accepted","expectedStatus":"awaiting_acceptance","expectedFee":-1})] {
+            assert!(transition_args(&bad).is_none());
+        }
+    }
     #[test]
     fn fee_input_preserves_legacy_bounds_and_confirmation() {
         let id="12345678-1234-4123-8123-123456789abc";

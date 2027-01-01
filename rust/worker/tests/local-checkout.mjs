@@ -8,7 +8,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL) {
+async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL, statusURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -178,6 +178,8 @@ export default worker`,
               XTL_PANEL_LITE_READ_DATABASE_URL: liteReadURL,
               XTL_PANEL_FEE_WRITE_ENABLED: "true",
               XTL_PANEL_FEE_WRITE_DATABASE_URL: feeURL,
+              XTL_PANEL_STATUS_WRITE_ENABLED: "true",
+              XTL_PANEL_STATUS_WRITE_DATABASE_URL: statusURL,
               XTL_PANEL_STORE_READ_ENABLED: "true",
               XTL_PANEL_STORE_WRITE_ENABLED: "true",
               XTL_PANEL_STORE_READ_DATABASE_URL: storeReadURL,
@@ -704,6 +706,40 @@ export default worker`,
       "SELECT subtotal_cents,delivery_fee_cents,account_subject FROM dp.orders WHERE request_id=$1",
       [pickup.requestId])).rows,[{subtotal_cents:1050,delivery_fee_cents:null,account_subject:null}]);
     console.log("PASS guest pickup, no freight, duplicate prevention, notification and tracking after acceptance");
+    // Verify native web transitions on synthetic orders only, including audit and stale confirmation.
+    const advance=(id,next,extra={},cookie=staff)=>mutate({action:"order_status",id,next,...extra},cookie);
+    await c.query("UPDATE dp.staff SET active=true WHERE user_id='staff-fixture'");
+    assert.equal((await advance(pickup.requestId,"accepted",{},"__Host-dpc_0102=customer")).status,401);
+    assert.equal((await advance("bad","accepted")).status,400);
+    assert.equal((await advance("11111111-1111-4111-8111-111111111111","accepted")).status,404);
+    assert.equal((await advance(delivery.requestId,"cancelled")).status,400); // paid
+    assert.equal((await advance(delivery.requestId,"delivered")).status,400); // must dispatch first
+    assert.equal((await advance(delivery.requestId,"preparing",{expectedStatus:"accepted",expectedFee:999})).status,409);
+    const accepted=await Promise.all([advance(pickup.requestId,"accepted",{expectedStatus:"awaiting_acceptance",expectedFee:null}),advance(pickup.requestId,"accepted",{expectedStatus:"awaiting_acceptance",expectedFee:null})]);
+    assert.deepEqual(accepted.map(x=>x.status).sort(),[200,409]);
+    assert.equal((await accepted.find(x=>x.status===200).json()).order.payload_sha256,undefined);
+    assert.equal((await advance(pickup.requestId,"completed")).status,200);
+    assert.equal((await advance(pickup.requestId,"delivered")).status,200);
+    for(const next of ["preparing","completed","out_for_delivery","delivered"])assert.equal((await advance(delivery.requestId,next)).status,200);
+    assert.equal((await c.query("SELECT COUNT(*)::int AS n FROM dp.order_events WHERE request_id=$1 AND next_status='delivered' AND actor_id='staff-fixture'",[delivery.requestId])).rows[0].n,1);
+    // A rolled-back synthetic row covers prepaid cities and missing freight without affecting queue counts.
+    await c.query("BEGIN");
+    try {
+      const testId="ab123456-1111-4111-8111-111111111111";
+      await c.query("INSERT INTO dp.orders(request_id,ref_code,customer_id,origin,status,telegram_state,items,fulfillment,note,subtotal_cents,delivery_fee_cents,payload_sha256) SELECT $1,'AB123456',customer_id,'site','awaiting_acceptance','not_applicable',items,jsonb_build_object('type','delivery','city','Parobé'),'',subtotal_cents,NULL,payload_sha256 FROM dp.orders WHERE request_id=$2",[testId,pickup.requestId]);
+      const step=async next=>(await c.query("SELECT xtl_panel_status.transition('staff-fixture','owner@example.test',$1,$2,false,NULL,NULL) AS r",[testId,next])).rows[0].r.status;
+      assert.equal(await step("accepted"),400);
+      await c.query("UPDATE dp.orders SET delivery_fee_cents=3500 WHERE request_id=$1",[testId]);
+      assert.equal(await step("accepted"),200);
+      assert.equal(await step("preparing"),400);
+      await c.query("UPDATE dp.orders SET payment_status='paid',payment_method='cash' WHERE request_id=$1",[testId]);
+      assert.equal(await step("preparing"),400);
+      await c.query("UPDATE dp.orders SET payment_method='pix' WHERE request_id=$1",[testId]);
+      assert.equal(await step("preparing"),200);
+    } finally { await c.query("ROLLBACK"); }
+    await c.query("UPDATE dp.staff SET active=false WHERE user_id='staff-fixture'");
+    assert.equal((await advance(delivery.requestId,"cancelled")).status,403);
+    console.log("PASS native order transitions, payment guard, stale confirmation, role revocation and audit");
     // Fresh orders for the independent SQL concurrency/expiry contract.
     for (const prefix of ["dddd1122","eeee1122"])
       assert.equal(await post({requestId:prefix+"-1111-4111-8111-111111111111"}),201);
@@ -828,6 +864,10 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("rust/worker/hml/122_panel_dashboard.sql"));
     await c.query(read("rust/worker/hml/123_panel_lite_read.sql"));
     await c.query(read("rust/worker/hml/124_panel_fee.sql"));
+    const statusSql=read("rust/worker/hml/125_panel_order_status.sql");
+    const cities=JSON.parse(read("delivery-areas.json")).prepaidPixCities;
+    assert.deepEqual([...statusSql.match(/existing\.fulfillment->>'city' IN \(([^)]+)\)/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]),cities);
+    await c.query(statusSql);
     await c.query("INSERT INTO dp.staff(user_id,email,role) VALUES('staff-fixture','owner@example.test','manager')");
     await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,amount_cents,state,headline,description,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,100,'active','Fixture','Synthetic ad','fixture','fixture')");
     const panelPass=randomBytes(16).toString("hex"), playlistPass=randomBytes(16).toString("hex"), catalogPass=randomBytes(16).toString("hex");
@@ -879,6 +919,15 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query("UPDATE dp.staff SET role='manager' WHERE user_id='staff-fixture'");
     assert.equal((await feeClient.query("SELECT xtl_panel_fee.change_fee('staff-fixture','owner@example.test','12345678-1234-4123-8123-123456789abc',10001,false,NULL,NULL) AS result")).rows[0].result.status,400);
     await feeClient.end();
+    const statusPass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE status_fixture LOGIN PASSWORD '"+statusPass+"'; GRANT USAGE ON SCHEMA xtl_panel_status TO status_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_status.transition(text,text,text,text,boolean,text,integer) TO status_fixture");
+    const statusClient=await db(database,"status_fixture",statusPass);
+    await assert.rejects(statusClient.query("SELECT * FROM dp.orders"),denied);
+    await assert.rejects(statusClient.query("UPDATE dp.orders SET status='accepted'"),denied);
+    await assert.rejects(statusClient.query("SELECT * FROM dp.staff"),denied);
+    assert.equal((await statusClient.query("SELECT xtl_panel_status.transition('missing','owner@example.test','12345678-1234-4123-8123-123456789abc','accepted',false,NULL,NULL) AS result")).rows[0].result.status,403);
+    await statusClient.end();
+
 
     const dataPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE data_fixture LOGIN PASSWORD '"+dataPass+"'; GRANT USAGE ON SCHEMA xtl_panel_data TO data_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_data.read(text,text,text,jsonb,boolean) TO data_fixture");
@@ -932,6 +981,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       "postgres://dashboard_fixture:" + dashPass + "@127.0.0.1:55433/" + database,
       "postgres://lite_read_fixture:" + liteReadPass + "@127.0.0.1:55433/" + database,
       "postgres://fee_fixture:" + feePass + "@127.0.0.1:55433/" + database,
+      "postgres://status_fixture:" + statusPass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);

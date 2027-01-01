@@ -63,3 +63,14 @@ const feeRouted=await operations(new Request(origin+'/api/backoffice',feeRequest
 assert.equal(feeRouted.status,200);
 assert.equal(nativeFee,true);
 console.log('PASS native order fee dispatch');
+const statusRequest=post(JSON.stringify({action:'order_status',id:'12345678-1234-4123-8123-123456789abc',next:'accepted'}));
+let nativeStatus=false;
+const statusRouted=await operations(new Request(origin+'/api/backoffice',statusRequest),env,async request=>{
+  nativeStatus=true;
+  assert.equal((await request.json()).next,'accepted');
+  return Response.json({order:{status:'accepted'}});
+});
+assert.equal(statusRouted.status,200);
+assert.equal(nativeStatus,true);
+assert.equal((await operations(new Request(origin+'/api/backoffice',statusRequest),env)).status,503);
+console.log('PASS native order status dispatch and fail closed');
