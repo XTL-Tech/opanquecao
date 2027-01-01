@@ -38,6 +38,7 @@
             s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s);
         })(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
         if (typeof window.fbq !== 'function') return;
+        window.fbq('set', 'autoConfig', false, PIXEL_ID);
         window.fbq('init', PIXEL_ID);
         initialized = true;
         if (!pageTracked) {
@@ -60,14 +61,14 @@
         notice.setAttribute('role','region');
         notice.setAttribute('aria-label','Preferências de privacidade');
         const content = document.createElement('p');
-        content.textContent = 'Usamos dados necessários para abrir o cardápio. Com sua autorização, o Pixel da Meta ajuda a medir visitas e pedidos. ';
+        content.textContent = 'Autoriza o Pixel da Meta para medir visitas e publicidade? ';
         const privacy = document.createElement('a');
         privacy.href='/privacidade.html';
         privacy.textContent='Privacidade';
         content.append(privacy);
         const actions = document.createElement('div');
         actions.className='xtl-consent-actions';
-        for (const [id,label] of [['analyticsReject','Somente essenciais'],['analyticsAccept','Aceitar análise']]) {
+        for (const [id,label] of [['analyticsReject','Só essenciais'],['analyticsAccept','Aceitar']]) {
             const button=document.createElement('button');
             button.type='button';button.id=id;button.textContent=label;
             actions.append(button);

@@ -17,6 +17,9 @@ for name in first second; do
   test ! -e "$dir/.dev.vars"
   test ! -e "$dir/.wrangler"
   test ! -e "$dir/tests"
+  test -s "$dir/termos.html"
+  test -s "$dir/privacidade.html"
+  grep -q "https://opanquecao.com.br/termos.html" "$dir/sitemap.xml"
   test -s "$dir/img/cardapio-small/c02-p01.webp"
   for photo in cidade panquecao-fachada portal cascata; do
     test -s "$dir/img/nova-hartz-small/$photo.webp"

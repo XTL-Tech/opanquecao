@@ -1,5 +1,5 @@
 const fs=require('node:fs'),{JSDOM}=require('jsdom');
-const files=['index.html','minha-conta.html','privacidade.html','turismo-nova-hartz.html','franquias.html',...fs.readdirSync('categorias').filter(f=>f.endsWith('.html')).map(f=>'categorias/'+f)];
+const files=['index.html','minha-conta.html','privacidade.html','termos.html','turismo-nova-hartz.html','franquias.html',...fs.readdirSync('categorias').filter(f=>f.endsWith('.html')).map(f=>'categorias/'+f)];
 const catalog=require('../cardapio.json'),base='https://opanquecao.com.br',byPath={};
 for(const f of files){byPath[f==='index.html'?'/':'/'+f]=new JSDOM(fs.readFileSync(f,'utf8'),{url:base+'/'+f}).window.document;}
 const a=new Map(),x=new Map(),bad=[];let total=0;

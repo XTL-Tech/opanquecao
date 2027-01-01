@@ -21,7 +21,7 @@ test -d "$parent"
 git cat-file -e "$ref^{commit}"
 tmp=$(mktemp -d -- "$parent/.xtl-storefront.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
-git archive "$ref" ai categorias favicons img accessibility.css cardapio.json cart.mjs category-page.css category-page.js customer-account-client.mjs customer-account.css customer-account.mjs customer-club.mjs customer-wallet.mjs delivery-areas.json franquias.html fulfillment.mjs gourmet-slider.js gourmet.css index.html llms-full.txt llms.txt local-icon.svg local-order.css local-worker.js local.webmanifest meta-pixel.js minha-conta.html order-catalog.mjs partners-config.mjs partners.mjs payment.mjs privacidade.html robots.txt sitemap.xml store-hours-client.mjs turismo-nova-hartz.css turismo-nova-hartz.html visual-release.css whatsapp-order.mjs | tar -x -C "$tmp"
+git archive "$ref" ai categorias favicons img accessibility.css cardapio.json cart.mjs category-page.css category-page.js customer-account-client.mjs customer-account.css customer-account.mjs customer-club.mjs customer-wallet.mjs delivery-areas.json franquias.html fulfillment.mjs gourmet-slider.js gourmet.css index.html llms-full.txt llms.txt local-icon.svg local-order.css local-worker.js local.webmanifest meta-pixel.js minha-conta.html order-catalog.mjs partners-config.mjs partners.mjs payment.mjs privacidade.html termos.html robots.txt sitemap.xml store-hours-client.mjs turismo-nova-hartz.css turismo-nova-hartz.html visual-release.css whatsapp-order.mjs | tar -x -C "$tmp"
 test -s "$tmp/index.html"
 test -z "$(find "$tmp" -type l -print -quit)"
 if [[ $mode == optimized ]]; then

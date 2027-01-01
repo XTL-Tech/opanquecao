@@ -5,7 +5,7 @@ import {join} from 'node:path';
 const root = process.argv[2];
 assert.ok(root, 'diretório dos assets obrigatório');
 const read = file => readFileSync(join(root,file),'utf8');
-const pages = ['index.html','minha-conta.html','franquias.html','turismo-nova-hartz.html',
+const pages = ['index.html','minha-conta.html','franquias.html','turismo-nova-hartz.html','privacidade.html','termos.html',
   ...readdirSync(join(root,'categorias')).filter(file=>file.endsWith('.html')).map(file=>'categorias/'+file)];
 for (const file of pages) {
   const html = read(file);

@@ -76,3 +76,6 @@ tráfego comercial nem pedidos.
   ocorreu nesta etapa. O build Worker local não estava disponível; M32
   requer execução da CI e revalidação do artefato exato antes da promoção.
   Os testes anteriores de outras versões não autorizam o corte.
+
+## M33 — SEO e políticas de 2027
+Fonte pública congelada em 593146791489f82cadf6647282ca2d4a8c60b45d. Inclui URLs canônicas oficiais, documentos para buscadores/IA, política de privacidade e termos de atendimento. Termos e privacidade entram na lista explícita de assets; nenhum dado operacional ou administrativo entra na montagem. A implementação Node de referência recebe a correção do domínio oficial do cadastro e teste negativo, mas a conta nativa mantém origem exata por ambiente. Sem alteração de configuração de produção, preço, pagamento ou pedido no Worker.
