@@ -132,3 +132,12 @@ const purchaseVoidResponse=await operations(new Request(origin+'/api/backoffice'
 assert.equal(purchaseVoidResponse.status,200);assert.equal(nativePurchaseVoid,true);
 assert.equal((await operations(new Request(origin+'/api/backoffice',purchaseVoidRequest),env)).status,503);
 console.log('PASS native purchase void dispatch and fail closed');
+const costsUrl=origin+'/api/backoffice?action=operating_costs&month=2027-01';
+let costsNative=false;
+const costsResponse=await operations(new Request(costsUrl),env,async request=>{
+ costsNative=true;assert.equal(new URL(request.url).searchParams.get('month'),'2027-01');return Response.json({rows:[]});
+});
+assert.equal(costsResponse.status,200);assert.equal(costsNative,true);
+assert.equal((await operations(new Request(costsUrl),env)).status,503);
+assert.equal((await operations(new Request(costsUrl+'&month=2027-02'),env,async()=>Response.json({}))).status,400);
+console.log('PASS native operating costs GET dispatch and fail closed');

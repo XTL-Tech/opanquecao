@@ -616,6 +616,40 @@ async fn ingredient_purchase_void(req:&Request,env:&Env,site:&str,body:&Value)->
     }
 }
 
+fn costs_projection(result:&Value,requested:Option<&str>)->Option<Value>{
+    let month=result["month"].as_str().filter(|m|purchase_month_valid(m)&&requested.is_none_or(|s|s==*m))?;
+    let records=result["records"].as_u64()?;
+    let rows=result["rows"].as_array().filter(|r|r.len()<=200)?;
+    let mut projected=Vec::with_capacity(rows.len());
+    for row in rows{
+        if !row["id"].as_str().is_some_and(valid_panel_uuid)||!row["amount_cents"].as_u64().is_some_and(|n|(1..=100000000).contains(&n))
+           ||!matches!(row["payment_status"].as_str(),Some("paid"|"pending"|"not_applicable")){return None;}
+        let mut out=serde_json::Map::new();
+        for field in ["id","occurred_on","category","description","counterparty","buyer_cnpj","amount_cents","payment_status","paid_on","due_on","document_ref","note","void_reason"]{
+            out.insert(field.into(),row.get(field)?.clone());
+        }
+        projected.push(Value::Object(out));
+    }
+    let mut out=serde_json::Map::new();out.insert("month".into(),json!(month));out.insert("records".into(),json!(records));out.insert("rows".into(),json!(projected));
+    for field in ["expenses_cents","equipment_cents","losses_cents","lost_sales_cents"]{
+        let value=result[field].as_str().filter(|v|!v.is_empty()&&v.bytes().all(|b|b.is_ascii_digit())&&v.parse::<u64>().is_ok())?;
+        out.insert(field.into(),json!(value));
+    }
+    Some(Value::Object(out))
+}
+async fn operating_costs(req:&Request,env:&Env,site:&str)->Result<Response>{
+    if !enabled(env,"XTL_PANEL_COSTS_READ_ENABLED"){return fail(503,DOWN);}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(r)=>return Ok(r)};
+    if !(enabled(env,"LITE_ADMIN_ENABLED")||enabled(env,"DIGITAL_ORDERS_ENABLED"))||!matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Acesso restrito à gestão.");}
+    let url=req.url()?;let month=url.query_pairs().find(|(k,_)|k=="month").map(|(_,v)|v.into_owned()).filter(|v|!v.is_empty());
+    if month.as_deref().is_some_and(|s|!purchase_month_valid(s)){return fail(400,"Mês inválido.");}
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_COSTS_READ_DATABASE_URL").await else{return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_costs.list($1,$2,$3)",&[&id,&owner,&month]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    match result["status"].as_u64(){Some(200)=>match costs_projection(&result,month.as_deref()){Some(v)=>reads::reply(200,v),None=>fail(503,DOWN)},Some(400)=>fail(400,"Mês inválido."),Some(403)=>fail(403,"Acesso restrito à gestão."),_=>fail(503,DOWN)}
+}
+
 async fn change_catalog(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
     if !enabled(env,"XTL_PANEL_CATALOG_WRITE_ENABLED") {return fail(503,DOWN);}
     if !env.var("CATALOG_SOURCE").is_ok_and(|v|v.to_string()=="neon"){return fail(409,"Cardápio não vinculado ao banco.");}
@@ -875,6 +909,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         "store_operations"=>panel_store(&req,env,&site,None).await,
         "delivery_map"|"account_history"=>panel_lite_read(&req,env,&site,actions[0].as_str()).await,
         "ingredient_purchases"=>ingredient_purchases(&req,env,&site).await,
+        "operating_costs"=>operating_costs(&req,env,&site).await,
         "customers"|"orders"|"events"=>panel_data(&req,env,&site,actions[0].as_str()).await,
         "ad_playlist"=>ads(env).await,
         _=>fail(404,"Recurso não encontrado."),
@@ -884,6 +919,14 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cost_projection_preserves_void_history_and_decimal_totals() {
+        let result=json!({"status":200,"month":"2027-01","records":0,"expenses_cents":"0","equipment_cents":"0","losses_cents":"0","lost_sales_cents":"0","rows":[{"id":"12345678-1234-4123-8123-123456789abc","occurred_on":"2027-01-03","category":"water","description":"Conta QA","counterparty":"", "buyer_cnpj":null,"amount_cents":100,"payment_status":"paid","paid_on":"2027-01-04","due_on":null,"document_ref":"","note":"","void_reason":"Erro QA","payload_hash":"should-not-return"}]});
+        let out=costs_projection(&result,Some("2027-01")).unwrap();assert_eq!(out["records"],0);assert_eq!(out["rows"][0]["void_reason"],"Erro QA");assert!(out["rows"][0].get("payload_hash").is_none());assert_eq!(out["expenses_cents"],"0");
+        assert!(costs_projection(&result,Some("2027-02")).is_none());
+        let mut invalid=result.clone();invalid["expenses_cents"]=json!("-1");assert!(costs_projection(&invalid,None).is_none());
+        invalid=result.clone();invalid["rows"]=json!(vec![result["rows"][0].clone();201]);assert!(costs_projection(&invalid,None).is_none());
+    }
     #[test]
     fn purchase_void_requires_valid_id_and_normalized_reason() {
         let id="12345678-1234-4123-8123-123456789abc";
