@@ -17,12 +17,7 @@ if [[ -n ${XTL_HML_OUTPUT:-} ]]; then
   bash rust/worker/tests/storefront-assembly.sh "$tmp/public"
 fi
 # Static comparison only. Keep backend code and configuration outside public.
-main_ref=$ref
-git cat-file -e "$main_ref^{commit}"
-mkdir "$tmp/public/baseline"
-git archive "$main_ref" img favicons index.html cardapio.json delivery-areas.json \
-  partners.mjs partners-config.mjs accessibility.css local-order.css gourmet.css cart.mjs customer-account-client.mjs fulfillment.mjs order-catalog.mjs payment.mjs store-hours-client.mjs whatsapp-order.mjs gourmet-slider.js meta-pixel.js local-icon.svg local.webmanifest \
-  | tar -x -C "$tmp/public/baseline"
+cp -a "$tmp/source" "$tmp/public/baseline"
 cat >"$tmp/public/_headers" <<'HEADERS'
 /*
   X-Robots-Tag: noindex, nofollow

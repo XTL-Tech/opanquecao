@@ -48,7 +48,7 @@ const html=fs.readFileSync('index.html','utf8'),catalog=require('../cardapio.jso
  await page.locator('.category-card[href="#bebidas"]').click();await page.locator('#bebidas .quick-add').first().click();await page.locator('#openCart').click();await page.locator('#startCheckout').click();
  await page.locator('input[name=fulfillmentType][value=table]').check();await page.waitForFunction(()=>document.querySelector('#customerName').value==='Cliente Fictício');
  assert.equal(await page.locator('.restaurant-logo .brand-stars').textContent(),'★★★★★');
- assert.match(await page.locator('#checkoutLoyaltyBenefit').textContent(),/5% em PanqueCoins/);
+ assert.equal(await page.locator('#checkoutLoyaltyBenefit').count(),0);
  assert.equal(await page.locator('#accountJoinLink').getAttribute('target'),'_blank');
  assert.equal(await page.locator('#tableIdentifier').isVisible(),false);assert.equal(await page.locator('#customerName').isVisible(),true);
  await page.locator('#sendOrder').click();await page.locator('#digitalOrderReceipt').waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('#digitalOrderMessage').textContent.includes('Pedido aceito'));

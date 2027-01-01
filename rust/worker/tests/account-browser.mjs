@@ -9,9 +9,12 @@ import assert from "node:assert/strict";
 import chrome from "@sparticuz/chromium";
 import {chromium} from "playwright-core";
 
-const release = "d1a4c756e31a02a3de106cdca0d9fa38a71d741b";
+const release = readFileSync("rust/worker/hml/storefront-source.ref","utf8").trim();
+assert.match(release,/^[a-f0-9]{40}$/);
 const assets = new Map([
   ["minha-conta.html","text/html"],
+  ["img/logo-disk-panquecao.webp","image/webp"],
+  ["favicons/oficial/favicon.ico","image/x-icon"],
   ["customer-account.css","text/css"],
   ["customer-account.mjs","text/javascript"],
   ["customer-account-client.mjs","text/javascript"],

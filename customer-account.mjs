@@ -1,7 +1,5 @@
 import {accountRequest} from './customer-account-client.mjs';
 import {normalizeFulfillment} from './fulfillment.mjs';
-import {showClub,hideClub} from './customer-club.mjs';
-import {showWallet,hideWallet} from './customer-wallet.mjs';
 const $=id=>document.getElementById(id);
 const login=$('accountLogin'),dashboard=$('accountDashboard'),profile=$('profileForm'),address=$('addressForm');
 const demo=document.body.dataset.premiumPreview==='true';
@@ -54,17 +52,11 @@ async function loadAddresses(more=false){
 }
 async function showAccount(state){
  if($('accountOrdersPanel'))$('accountOrdersPanel').hidden=!config?.cpfRequired;
- login.hidden=true;dashboard.hidden=false;$('accountEmail').textContent=state.email;profile.elements.name.value=state.profile?.name||'';profile.elements.phone.value=state.profile?.phone||'';const cpf=profile.elements.cpf;if(cpf){const required=config?.cpfRequired===true;const linked=state.profile?.hasCpf===true;$('cpfField').hidden=!required;cpf.disabled=!required||linked;cpf.required=required&&!linked;cpf.value='';$('cpfHint').textContent=linked?'CPF vinculado · final '+state.profile.cpfLast2:(config?.enrollmentEnabled?'Necessário para o PanqueCoins. Não é sua senha.':'Necessário para vincular a comanda ou pedidos que exigem conta. Não é sua senha.');}
- const enrollment=config?.enrollmentEnabled===true,p=state.profile||{},birth=profile.elements.birthDate;
- if(birth){$('profileStep').hidden=!enrollment;$('birthField').hidden=!enrollment;birth.disabled=!enrollment;birth.required=false;birth.value=p.birthDate||'';birth.max=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
- $('panqueCoinsMembership').hidden=!enrollment;
- $('panqueCoinsMembershipStatus').textContent=p.hasCpf===true?(config?.issuanceEnabled?'Você já participa do PanqueCoins! Acumule 5% em compras elegíveis. Resgate em breve.':'Você já participa do PanqueCoins! O acúmulo está em preparação.'):'Informe seu CPF e salve seus dados para participar automaticamente.';
- void showClub(config?.clubEnabled===true,state.profile?.hasCpf===true,config?.rankingEnabled===true);
- void showWallet(config?.walletEnabled===true&&state.profile?.hasCpf===true);
+ login.hidden=true;dashboard.hidden=false;$('accountEmail').textContent=state.email;profile.elements.name.value=state.profile?.name||'';profile.elements.phone.value=state.profile?.phone||'';const cpf=profile.elements.cpf;if(cpf){const required=config?.cpfRequired===true;const linked=state.profile?.hasCpf===true;$('cpfField').hidden=!required;cpf.disabled=!required||linked;cpf.required=required&&!linked;cpf.value='';$('cpfHint').textContent=linked?'CPF vinculado · final '+state.profile.cpfLast2:'Necessário para vincular a comanda ou pedidos que exigem conta. Não é sua senha.';}
  clearAddress();await loadAddresses();
 }
 async function showLogin(){
- hideClub();hideWallet();dashboard.hidden=true;login.hidden=false;$('otpRequest').hidden=false;$('otpVerify').hidden=true;
+ dashboard.hidden=true;login.hidden=false;$('otpRequest').hidden=false;$('otpVerify').hidden=true;
  if(demo){$('otpRequest').elements.email.value='cliente@example.test';return;}
  if(!config?.siteKey)throw new Error('Cadastro temporariamente indisponível.');
  if(!window.turnstile){
@@ -76,12 +68,12 @@ async function showLogin(){
 $('otpRequest').onsubmit=e=>{e.preventDefault();void busy(async()=>{email=$('otpRequest').elements.email.value.trim().toLowerCase();if(!demo&&!challenge)throw new Error('Conclua a verificação de segurança.');try{await accountRequest('otp_request',{email,challenge:demo?'demo':challenge});}finally{challenge='';if(widget!==null)window.turnstile.reset(widget);}$('otpRequest').hidden=true;$('otpVerify').hidden=false;if(demo)$('otpVerify').elements.otp.value='123456';status(demo?'Código de teste: 123456. Nenhum e-mail enviado.':'Confira sua caixa de entrada.');$('otpVerify').elements.otp.focus();});};
 $('otpVerify').onsubmit=e=>{e.preventDefault();void busy(async()=>{const state=await accountRequest('otp_verify',{email,otp:$('otpVerify').elements.otp.value});$('otpVerify').reset();signalSession('login');await showAccount(state);status('Bem-vindo!');});};
 $('changeEmail').onclick=()=>busy(async()=>{await showLogin();status('');});
-$('accountLogout').onclick=()=>busy(async()=>{if($('accountOrders'))$('accountOrders').replaceChildren();await accountRequest('logout',{});signalSession('logout');hideClub();hideWallet();records=[];next=null;profile.reset();$('panqueCoinsMembership').hidden=true;$('panqueCoinsMembershipStatus').textContent='';clearAddress();$('accountEmail').textContent='';$('addressList').replaceChildren();await showLogin();status('Você saiu da conta.');});
-profile.onsubmit=e=>{e.preventDefault();void busy(async()=>{await accountRequest('profile_save',{name:profile.elements.name.value,phone:profile.elements.phone.value,...(config?.enrollmentEnabled?{birthDate:profile.elements.birthDate.value}:{}),...(config?.cpfRequired&&profile.elements.cpf&&!profile.elements.cpf.disabled?{cpf:profile.elements.cpf.value}:{})});signalSession('profile');await showAccount(await accountRequest('state'));status(config?.enrollmentEnabled?'Dados salvos. Com o CPF vinculado, você já participa do PanqueCoins.':'Seus dados foram salvos.');});};
+$('accountLogout').onclick=()=>busy(async()=>{if($('accountOrders'))$('accountOrders').replaceChildren();await accountRequest('logout',{});signalSession('logout');records=[];next=null;profile.reset();clearAddress();$('accountEmail').textContent='';$('addressList').replaceChildren();await showLogin();status('Você saiu da conta.');});
+profile.onsubmit=e=>{e.preventDefault();void busy(async()=>{await accountRequest('profile_save',{name:profile.elements.name.value,phone:profile.elements.phone.value,...(config?.cpfRequired&&profile.elements.cpf&&!profile.elements.cpf.disabled?{cpf:profile.elements.cpf.value}:{})});signalSession('profile');await showAccount(await accountRequest('state'));status('Seus dados foram salvos.');});};
 $('addAddress').onclick=()=>busy(()=>openAddress(null));
 $('cancelAddress').onclick=()=>{clearAddress();status('Edição cancelada.');};
 $('moreAddresses').onclick=()=>busy(()=>loadAddresses(true));
 address.elements.city.onchange=()=>{void neighborhoods().catch(report);};address.elements.neighborhood.onchange=other;
 address.onsubmit=e=>{e.preventDefault();void busy(async()=>{const data={};for(const key of ['city','neighborhood','otherNeighborhood','street','number','complement','reference'])data[key]=address.elements[key].value;normalizeFulfillment({...data,type:'delivery'},await getAreas());await accountRequest('address_save',{...(editing?{id:editing.id,revision:editing.revision}:{}),label:address.elements.label.value,address:data});clearAddress();await loadAddresses();status('Endereço salvo.');});};
 if($('accountOrdersRefresh'))$('accountOrdersRefresh').onclick=()=>busy(async()=>{const root=$('accountOrders');root.replaceChildren();const result=await accountRequest('orders');if(!result.orders.length){const p=document.createElement('p');p.textContent='Nenhum pedido vinculado à sua conta.';root.append(p);}for(const o of result.orders){const row=document.createElement('article');const h=document.createElement('h3');h.textContent='#'+o.ref_code+' · '+({awaiting_acceptance:'Aguardando aceite',accepted:'Aceito',preparing:'Em preparo',completed:'Pronto',out_for_delivery:'Em entrega',delivered:'Concluído',cancelled:'Cancelado'}[o.status]||o.status);const p=document.createElement('p');p.textContent=(o.items||[]).map(i=>i.quantity+'× '+i.product).join(' · ');row.append(h,p);root.append(row);}});
-void busy(async()=>{config=await accountRequest('config');if(config.issuanceEnabled){if($('accountLoyaltyEyebrow'))$('accountLoyaltyEyebrow').textContent='PANQUECOINS · ACÚMULO ATIVO';if($('accountLoyaltyBenefit'))$('accountLoyaltyBenefit').textContent='Ganhe 5% em PanqueCoins sobre produtos elegíveis pagos e concluídos. R$ 100 em produtos = 50 PanqueCoins (R$ 5 em créditos promocionais). Vincule o CPF antes de pedir.';}try{await showAccount(await accountRequest('state'));}catch(e){if(e.status!==401)throw e;await showLogin();}});
+void busy(async()=>{config=await accountRequest('config');try{await showAccount(await accountRequest('state'));}catch(e){if(e.status!==401)throw e;await showLogin();}});

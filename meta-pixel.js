@@ -84,10 +84,14 @@
         createCategoryConsentUI();
         const notice=document.getElementById('analyticsNotice');
         if (!notice) return;
+        const manage=document.getElementById('analyticsManage');
+        let fromPreferences=false;
         function choose(value) {
             consent=value;
             try { window.localStorage.setItem(CONSENT_KEY,value); } catch {}
             notice.hidden=true;
+            if (fromPreferences) manage?.focus();
+            fromPreferences=false;
             if (value==='accepted') enableAnalytics();
             else if (initialized) {
                 try { window.fbq('consent','revoke'); } catch {}
@@ -95,7 +99,12 @@
         }
         document.getElementById('analyticsAccept')?.addEventListener('click',()=>choose('accepted'));
         document.getElementById('analyticsReject')?.addEventListener('click',()=>choose('rejected'));
-        document.getElementById('analyticsManage')?.addEventListener('click',()=>{notice.hidden=false;});
+        manage?.addEventListener('click',()=>{
+            fromPreferences=true;
+            notice.hidden=false;
+            notice.tabIndex=-1;
+            notice.focus();
+        });
         document.addEventListener('click',event=>{
             if (event.target.closest('a.whatsapp-float')) {
                 track('Contact',{content_category:'pedido_whatsapp',content_name:'Botão Flutuante WhatsApp'});

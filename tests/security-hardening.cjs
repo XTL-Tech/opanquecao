@@ -47,5 +47,5 @@ poisoned.observacoes = ['<img src=x onerror=alert(1)>'];
 w.renderMenu(poisoned);
 assert.equal(d.querySelectorAll('img[src="x"],svg[onload]').length, 0, 'Catalog data became active HTML');
 assert.ok(d.querySelector('#menuContent').textContent.includes('Produto "><img src=x onerror=alert(1)>'));
-assert.ok(d.querySelector('#observationsList').textContent.includes('<img src=x onerror=alert(1)>'));
+assert.equal(d.querySelector('#observationsList'), null);
 console.log('PASS: security headers, privacy consent controls and catalog HTML injection regression.');

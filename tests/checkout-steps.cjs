@@ -17,7 +17,8 @@ for(const name of ['deliveryCity','deliveryNeighborhood','deliveryStreet','deliv
   'deliveryLocationPreview','tableIdentifier']){
   assert.ok(html.includes('id="'+name+'"'),'Campo ausente: '+name);
 }
-assert.match(html, /Tele-entrega a partir de R\$ 10,00/);
+assert.match(html, /<details class="delivery-reference">[\s\S]*?Nova Hartz: R\$ 10,00/);
+assert.match(html, /id="deliveryStandardFee" role="status"/);
 assert.match(html, /comanda é identificada pelo cadastro com CPF/);
 assert.match(html, /id="sendOrder" disabled>Abrir WhatsApp/);
 assert.match(html, /id="whatsappOrderLink"/);

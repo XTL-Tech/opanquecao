@@ -5,16 +5,18 @@ import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 // Run from the repository root with visual-preview.sh already listening.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+const release = readFileSync("rust/worker/hml/storefront-source.ref","utf8").trim();
+assert.match(release,/^[a-f0-9]{40}$/);
 const legacy = mkdtempSync(path.join(tmpdir(), "panquecao-js-"));
 process.on("exit", () => rmSync(legacy, { recursive: true, force: true }));
 const files = execFileSync(
   "git",
   [
     "archive",
-    "f4fe6d6f96deb9b0e1d68b3daaf560a289aeb32d",
+    release,
     "api/catalog.js",
 
     "lib",
@@ -52,6 +54,10 @@ const proxy = http.createServer(async (req,res)=>{
     res.writeHead(403);
     res.end();
     return;
+  }
+  if (req.url === "/api/store-status") {
+    res.writeHead(200,{"content-type":"application/json","cache-control":"no-store"});
+    return res.end(JSON.stringify({enabled:true,open:true,reason:"scheduled_open",date:"2027-01-01",weeklySchedule:Object.fromEntries(Array.from({length:7},(_,i)=>[i,[{start:"19:00",end:"23:00"}]]))}));
   }
   const upstream = js && req.url === "/api/catalog" ? legacyOrigin : origin;
   const prefix = js && !req.url.startsWith("/api/") ? "/baseline" : "";
@@ -95,7 +101,7 @@ const b = await chromium.launch({
 });
 try {
   const samples = [];
-  console.log("Baseline main f4fe6d6 vs optimized d1a4c75 + Rust. Non-catalog APIs shared.");
+  console.log("Baseline",release,"vs optimized source + Rust. Store opening synthetic; remaining non-catalog APIs shared.");
   for (const profile of ["desktop","mobile","mobile-limited"]) {
     const width = profile === "desktop" ? 1366 : 360;
     for (js of [true, false, false, true, true, false, false, true, true, false]) {
@@ -167,13 +173,8 @@ try {
       metrics.imageKiB = imageBytes/1024;
       assert.ok(bytes > 150*1024,"Incomplete network capture");
       assert.equal(metrics.overflow,0);
-      const dismiss = p.locator("#storeClosedDialog[open] #dismissStoreClosed");
-      metrics.closedNotice = Number(await dismiss.isVisible());
-      if (metrics.closedNotice) {
-        if (width === 360) await dismiss.tap();
-        else await dismiss.click();
-        await dismiss.waitFor({state:"hidden"});
-      }
+      assert.equal(await p.locator("#storeClosedDialog").count(),0);
+      await p.waitForFunction(()=>window.storeOperationStatus?.open===true);
       await p.locator("#premiumSearch").fill("panquetudo");
       assert.equal(await p.locator("#premiumSearch").inputValue(),"panquetudo");
       const result = p.locator("#premiumResults").getByText(/panquetudo/i).first();
@@ -201,7 +202,6 @@ try {
         const values = rows.map(x=>x.metrics[key]).sort((a,b)=>a-b);
         median[key] = Number(values[2].toFixed(3));
       }
-      console.log("DISMISSED",profile,engine,rows.reduce((n,r)=>n+r.metrics.closedNotice,0));
       console.log("MEDIAN",profile,engine,JSON.stringify(median));
     }
   }

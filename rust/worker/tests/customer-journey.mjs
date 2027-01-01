@@ -80,13 +80,18 @@ try {
       assert.equal((await p.request.get(href)).status(), 200, href);
     }
     console.log("links", links.length);
+    await p.waitForFunction(()=>document.documentElement.classList.contains("store-lights-off"));
+    assert.equal(await p.locator("#storeClosedDialog").count(),0);
     await p.locator("#premiumSearch").fill("panquetudo");
     await p
       .locator("#premiumResults")
       .getByText(/panquetudo/i)
       .first()
       .click();
-    await p.locator("#productDialogContent").waitFor();
+    assert.equal(await p.locator("#productDialog").isVisible(),false);
+    assert.equal(await p.locator(".product-details:visible").count(),0);
+    assert.ok(await p.locator(".menu-item:visible").count()>0);
+    console.log("PASS closed/unknown store search without purchase dialog",width);
     await check();
     await p.goto(origin + "/categorias/acai.html");
     await check();
@@ -114,6 +119,12 @@ try {
     await p.waitForSelector("body.digital-order-mode");
     await p.waitForFunction(()=>window.storeOperationStatus?.open===true);
     const act = async loc=>width<=480 ? loc.tap() : loc.click();
+    await p.locator("#premiumSearch").fill("panquetudo");
+    await act(p.locator("#premiumResults").getByText(/panquetudo/i).first());
+    await p.locator("#productDialogContent").waitFor({state:"visible"});
+    await p.goto(origin);
+    await p.waitForSelector("body.digital-order-mode");
+    await p.waitForFunction(()=>window.storeOperationStatus?.open===true);
     await act(p.locator('#categoryCards a[href="#bebidas"]'));
     await act(p.locator(".quick-add:visible").first());
     await act(p.locator("#cartFeedbackCart"));

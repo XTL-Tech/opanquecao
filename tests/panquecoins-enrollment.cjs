@@ -51,11 +51,11 @@ db.run=async(sql,params)=>{
  await api({method:'POST',body:{action:'phone_challenge'}},response);
  assert.equal(response.code,410);assert.equal(queries.length,before);
  const html=fs.readFileSync('minha-conta.html','utf8'),doc=new JSDOM(html).window.document,js=fs.readFileSync('customer-account.mjs','utf8');
- assert.ok(doc.querySelector('#panqueCoinsMembershipStatus'));
+ assert.equal(doc.querySelector('#panqueCoinsMembershipStatus'),null);
  assert.equal(doc.querySelector('#phoneVerification'),null);
  assert.equal(doc.querySelector('#phoneSendCode'),null);
  assert.equal(doc.querySelector('#termsField'),null);
- assert.equal(doc.querySelector('[name=birthDate]').required,false);
+ assert.equal(doc.querySelector('[name=birthDate]'),null);
  assert.doesNotMatch(js,/phone_challenge|phoneCodeRequest|phoneCheckStatus|wa\.me/);
  console.log('PASS automatic membership from CPF, old account eligibility, optional birthday, no phone challenge, no invented consent, no WhatsApp action');
 })().catch(e=>{console.error(e);process.exitCode=1});

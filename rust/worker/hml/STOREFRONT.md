@@ -38,3 +38,41 @@ exige a comparação determinística antes de empacotar. Os arquivos públicos n
 são uma candidata de produção; continuam faltando a jornada completa de conta,
 identidade isolada de Neon e a integração das rotas operacionais. Esta etapa
 não autoriza publicação ou troca de tráfego.
+
+## M32 — reconciliação da release pública de 01/01/2027
+
+A fonte congelada passa a ser `9331f957dd8bd41b6e1a74dc659b80f7687c3e56`.
+O checkout legado de desenvolvimento também recebe os arquivos públicos e
+testes de interface dessa revisão, sem trocar backend, integrações
+operacionais, esquemas, catálogo, preços, área de entrega, adaptadores Rust,
+webhooks ou credenciais. O baseline comparativo deriva da mesma fonte
+pristine completa, em vez de outra revisão ou de uma seleção incompleta de
+assets. O benchmark utiliza estado aberto sintético compartilhado, sem
+tráfego comercial nem pedidos.
+
+- Hero estático e slogan original, navegação de categorias, horários semanais,
+  loja fechada sem modal/acesso de compra, identidade independente, histórico
+  e turismo com fotos/atribuições preservadas e ícone simplificado.
+- Controles de privacidade e consentimento permanecem. Conta segue contrato
+  de login existente; a futura troca deve configurar a origem oficial
+  exata, previamente homologada (não wildcard).
+- Transformação adicional das quatro fotos de história/turismo, utilizando
+  dimensões decodificadas reais. As fotos originais permanecem para telas
+  maiores e o zoom. Resposta de teste continua sem limpar carrinho, enviar
+  pedido ou persistir rastreamento.
+- Local: suíte `npm test` integral passou; Chromium responsivo passou em nove
+  tamanhos (320 a 2560 px), com 83 cards, 83 fotos, duas consultas e 12 páginas
+  de categoria. Duas montagens independentes geraram 357 arquivos com hashes
+  idênticos; 86 imagens, de 2.127.472 para 1.334.546 bytes na geração de
+  variantes (-37,27%). Não equivale à economia na transferência completa
+  da página, pois originais são preservadas.
+- Montagem edge aprovada no teste de marca independente em 16 páginas +
+  painel e TV. Jornada 360/1366 em Chromium contra servidor fixture local:
+  status desconhecido sem compra/modal, pesquisa, carrinho, retirada/mesa/
+  entrega, recibo sintético sem persistência nem venda. A checagem dos
+  endpoints indisponíveis nesse fixture não comprova sua implementação
+  Rust: execução do Worker real, conta e PostgreSQL permanecem gate de CI.
+- Nenhum deploy, merge, alteração de DNS, produção, dados reais ou segredos
+  ocorreu nesta etapa. O build Worker local não estava disponível; M32
+  requer execução da CI e revalidação do artefato exato antes da promoção.
+  Os testes anteriores de outras versões não autorizam o corte.

@@ -7,7 +7,7 @@ const path=require('node:path');
 const {JSDOM}=require('jsdom');
 const read=p=>fs.readFileSync(path.resolve(p),'utf8');
 const catalog=JSON.parse(read('cardapio.json'));
-const site='https://opanquecao.com.br';
+const site='https://opanquecao.vercel.app';
 const home=read('index.html');
 const homeDoc=new JSDOM(home).window.document;
 const profile=JSON.parse(read('ai/business.json'));
@@ -31,18 +31,18 @@ assert.equal(homeDoc.querySelectorAll('#nossa-historia').length,1);
 assert.equal(familyStory.getAttribute('aria-labelledby'),'familyStoryTitle');
 assert.match(familyStory.textContent,/família dos Santos/i);
 assert.match(familyStory.textContent,/R\$ 500/);
-assert.match(familyStory.textContent,/\+5 mil/);
-assert.match(familyStory.textContent,/10 anos/);
+assert.match(familyStory.textContent,/O primeiro cardápio/);
+assert.match(familyStory.textContent,/Praça do Trabalhador/);
 assert.ok(homeDoc.querySelector('.site-tabs a[href="#nossa-historia"]'));
 assert.match(home,/infoSections = new Set\(\[[^\]]*'nossa-historia'/);
 
 assert.equal(homeDoc.querySelector('#shareCategory')?.hidden,true);
 const siteMap=read('sitemap.xml');
 assert.equal((siteMap.match(/<loc>/g)||[]).length,15,'Homepage + 12 categorias + turismo e franquias');
-for(const name of ['turismo-nova-hartz.html','franquias.html']){assert.ok(siteMap.includes('<loc>https://opanquecao.com.br/'+name+'</loc>'));assert.ok(read(name).includes('O Panquecão')||read(name).includes('Panquecão'));}
+for(const name of ['turismo-nova-hartz.html','franquias.html']){assert.ok(siteMap.includes('<loc>https://opanquecao.vercel.app/'+name+'</loc>'));assert.ok(read(name).includes('O Panquecão')||read(name).includes('Panquecão'));}
 assert.equal(new Set([...siteMap.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1])).size,15);
 assert.match(read('robots.txt'),/Disallow: \/api\/whatsapp-intent/);
-assert.match(read('robots.txt'),/Sitemap: https:\/\/opanquecao\.com\.br\/sitemap\.xml/);
+assert.match(read('robots.txt'),/Sitemap: https:\/\/opanquecao\.vercel\.app\/sitemap\.xml/);
 assert.equal(profile.delivery.cities.length,2);
 for(const city of profile.delivery.cities)assert.equal(city.standard_fee_brl,undefined,'Não anunciar taxa de entrega antiga');
 assert.match(profile.delivery.fee_policy,/NÃO é calculada/i);
@@ -65,6 +65,18 @@ for(const category of catalog.categorias){
  assert.ok(doc.querySelector('meta[property="og:image"]')?.content.includes('/img/cardapio/'),'Imagem da categoria: '+slug);
  assert.ok(doc.querySelector('meta[name="twitter:card"]'),'Twitter card ausente: '+slug);
  assert.equal(doc.querySelectorAll('h1').length,1,'H1 exclusivo: '+slug);
+ assert.deepEqual([...doc.querySelectorAll('header.gourmet-header .site-tabs a')].map(a=>a.textContent),
+    [...homeDoc.querySelectorAll('header.gourmet-header .site-tabs a')].map(a=>a.textContent),
+    'Abas do cardápio devem seguir a home: '+slug);
+ for(const style of ['/gourmet.css','/visual-release.css','/accessibility.css']){
+    assert.ok(doc.querySelector('link[rel="stylesheet"][href="'+style+'"]'),'Estilo compartilhado ausente: '+slug);
+ }
+ assert.equal(doc.querySelectorAll('#categoryDisclosure .category-nav a').length,12);
+ assert.equal(doc.querySelector('#categoryDisclosure [aria-current="page"]').getAttribute('href'),'/'+file);
+ assert.equal(doc.querySelectorAll('.menu-grid > .menu-item').length,category.itens.length);
+ assert.equal(doc.querySelector('main #analyticsNotice'),null,'Consentimento não deve interromper o cardápio');
+ assert.ok(doc.querySelector('footer.gourmet-footer #analyticsManage'),'Preferências de privacidade ausentes');
+
  assert.equal(doc.querySelectorAll('.category-nav a').length,12,'Links internos das categorias: '+slug);
  assert.equal(doc.querySelectorAll('li.product').length,category.itens.length,
     'Quantidade e produtos reais no HTML inicial: '+slug);

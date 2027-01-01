@@ -9,10 +9,11 @@ const root = process.argv[2];
 const original = join(root,"img/cardapio-lite");
 const target = join(root,"img/cardapio-small");
 mkdirSync(target);
-const stories = ["cidade.webp","panquecao-fachada.webp","cascata.webp"];
+const stories = ["cidade.webp","panquecao-fachada.webp","portal.webp","cascata.webp"];
 const storyTarget = join(root,"img/nova-hartz-small");
 mkdirSync(storyTarget);
 const browser = await chromium.launch({args:chrome.args,executablePath:await chrome.executablePath()});
+const dimensions = new Map();
 let before = 0, after = 0, count = 0;
 try {
   const page = await browser.newPage();
@@ -29,12 +30,13 @@ try {
       const ctx = canvas.getContext("2d");
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img,0,0,canvas.width,canvas.height);
-      return canvas.toDataURL("image/webp",0.81);
+      return {url:canvas.toDataURL("image/webp",0.81), full:img.naturalWidth, resized:canvas.width};
     },{base64:source.toString("base64"),width});
-    assert.ok(data.startsWith("data:image/webp;base64,"));
-    const small = Buffer.from(data.split(",")[1],"base64");
+    assert.ok(data.url.startsWith("data:image/webp;base64,"));
+    const small = Buffer.from(data.url.split(",")[1],"base64");
     const chosen = small.length < source.length ? small : source;
     writeFileSync(join(target,file),chosen);
+    dimensions.set(file,{full:data.full,small:chosen===small ? data.resized : data.full});
     before += source.length;
     after += chosen.length;
     count++;
@@ -54,11 +56,12 @@ for (const file of stories) {
   const source = '/img/nova-hartz/'+file;
   const attr = 'src="'+source+'"';
   assert.ok(html.includes(attr));
-  const full = file === "panquecao-fachada.webp" ? 1000 : 880;
-  const sizes = file === "cascata.webp" ? "(min-width: 1024px) 480px, 100vw" :
+  const {full,small}=dimensions.get(file);
+  const sizes = ["portal.webp","cascata.webp"].includes(file) ? "(min-width: 1024px) 480px, 100vw" :
     "(min-width: 1024px) 32vw, 100vw";
+  if (small>=full) continue;
   html = html.replaceAll(attr,'sizes="'+sizes+'" srcset="/img/nova-hartz-small/'+file+
-    ' 480w, '+source+' '+full+'w" '+attr);
+    ' '+small+'w, '+source+' '+full+'w" '+attr);
 }
 const src = 'src="img/cardapio-lite/${photo.split(\'/\').pop()}"';
 assert.equal(html.split(src).length,2);

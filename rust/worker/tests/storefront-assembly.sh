@@ -18,7 +18,9 @@ for name in first second; do
   test ! -e "$dir/.wrangler"
   test ! -e "$dir/tests"
   test -s "$dir/img/cardapio-small/c02-p01.webp"
-  test -s "$dir/img/nova-hartz-small/cidade.webp"
+  for photo in cidade panquecao-fachada portal cascata; do
+    test -s "$dir/img/nova-hartz-small/$photo.webp"
+  done
 done
 cmp "$tmp/first.sha" "$tmp/second.sha"
 # Do not overwrite an output, including a symlink to an absent path.

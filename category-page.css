@@ -1,0 +1,67 @@
+/* Direct category links share the storefront shell and card design.
+   Prices and ordering stay in the live menu, not in these indexed snapshots. */
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Open Sans',sans-serif; line-height:1.6; }
+[hidden] { display:none!important; }
+a { color:inherit; }
+:focus-visible { outline:3px solid #852638; outline-offset:3px; }
+.container { width:100%; max-width:1240px; margin-inline:auto; padding-inline:clamp(12px,3vw,32px); }
+.site-tabs a { text-decoration:none; text-align:center; }
+.site-tabs a[href="/minha-conta.html"] { color:#852638!important; }
+.category-page { padding-bottom:clamp(24px,5vw,52px); }
+.category-page .breadcrumb { font-size:.875rem; color:#665c60; margin:12px 0 4px; }
+.category-page .breadcrumb a { color:#852638; }
+.category-page .section-header { padding-block:10px 16px; }
+.category-page .section-header h1 {
+ font-family:Montserrat,'Open Sans',sans-serif; font-weight:800;
+ font-size:clamp(1.5rem,3.1vw,2.5rem); line-height:1.12; letter-spacing:-.045em;
+}
+.category-page .section-header p { margin-top:8px; color:#665c60; max-width:62ch; }
+.category-page .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.category-page .actions a,.category-page .actions button {
+ display:inline-flex; align-items:center; justify-content:center; min-height:44px; max-width:100%;
+ padding:7px 12px; border:1px solid #e5dbd7; border-radius:9px; background:#fff;
+ color:#852638; font:700 .9rem/1.35 'Open Sans',sans-serif; text-decoration:none; cursor:pointer;
+}
+.category-page .actions a:hover,.category-page .actions button:hover { text-decoration:underline; }
+.category-page #categoryDisclosure { width:min(100%,48rem); margin-bottom:4px; }
+.category-page .category-switcher a {
+ display:flex; align-items:center; justify-content:center; min-height:44px;
+ padding:6px 8px; border:1px solid #e5dbd7; background:#fff;
+ text-decoration:none; font-size:.9rem; line-height:1.3;
+}
+.category-page .category-switcher a[aria-current=page] { background:#852638; color:#fff; border-color:#852638; }
+.category-page .menu-grid { display:grid; grid-template-columns:minmax(0,1fr); list-style:none; }
+.category-page .menu-item {
+ min-width:0; display:flex; flex-direction:column; align-items:stretch; text-align:left;
+ padding:clamp(12px,1.6vw,18px);
+}
+.category-page .item-photo { width:100%; margin:0 0 12px; }
+.category-page .item-photo img {
+ display:block; width:100%; height:auto; aspect-ratio:16/10; object-fit:cover;
+}
+.category-page .item-title {
+ display:block; font-size:clamp(1.02rem,1.65vw,1.2rem); line-height:1.32; overflow-wrap:anywhere;
+}
+.category-page .item-desc { display:block; margin-top:4px; font-size:.88rem; line-height:1.52; overflow-wrap:anywhere; }
+.category-page .card-primary-action {
+ display:flex; align-items:center; justify-content:center; min-height:48px;
+ padding:8px 10px; margin-top:12px; text-align:center; text-decoration:none;
+}
+.category-page .item-copy { flex:1 0 auto; }
+.category-page .menu-availability { max-width:70ch; }
+body.category-layout > footer.gourmet-footer { padding-block:24px max(24px,env(safe-area-inset-bottom)); }
+body.category-layout .analytics-notice { background:#fffaf3; color:#381d20; }
+body.category-layout .analytics-notice a { color:#741c2d; text-decoration:underline; }
+body.category-layout .analytics-actions button { cursor:pointer; border-radius:9px; }
+@media(min-width:600px) { .category-page .menu-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(min-width:1040px) { .category-page .menu-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media(min-width:1320px) { .category-page .menu-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@media(max-width:700px) {
+ body.category-layout .category-page .menu-item { grid-template-columns:minmax(0,1fr); align-items:start; }
+ body.category-layout .category-page .item-photo { margin-bottom:0; }
+ body.category-layout .category-page .item-copy,body.category-layout .category-page .card-primary-action { grid-row:auto; grid-column:1/-1; }
+ body.category-layout .category-page .card-primary-action { margin:0; }
+}
+body.category-layout .site-tabs a[href="/minha-conta.html"] { color:var(--g-wine)!important; }
+.category-page .actions a { background:var(--g-wine); color:#fff; border-color:var(--g-wine); }
