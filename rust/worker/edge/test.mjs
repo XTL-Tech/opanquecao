@@ -141,3 +141,9 @@ assert.equal(costsResponse.status,200);assert.equal(costsNative,true);
 assert.equal((await operations(new Request(costsUrl),env)).status,503);
 assert.equal((await operations(new Request(costsUrl+'&month=2027-02'),env,async()=>Response.json({}))).status,400);
 console.log('PASS native operating costs GET dispatch and fail closed');
+const costSaveRequest=post(JSON.stringify({action:'operating_cost_save',id:'12345678-1234-4123-8123-123456789abc'}));
+const costSaveResponse=await operations(new Request(origin+'/api/backoffice',costSaveRequest),env,async request=>{
+ assert.equal((await request.json()).action,'operating_cost_save');return Response.json({id:'12345678-1234-4123-8123-123456789abc'});
+});
+assert.equal(costSaveResponse.status,200);
+assert.equal((await operations(new Request(origin+'/api/backoffice',costSaveRequest),env)).status,503);

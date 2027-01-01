@@ -650,6 +650,53 @@ async fn operating_costs(req:&Request,env:&Env,site:&str)->Result<Response>{
     match result["status"].as_u64(){Some(200)=>match costs_projection(&result,month.as_deref()){Some(v)=>reads::reply(200,v),None=>fail(503,DOWN)},Some(400)=>fail(400,"Mês inválido."),Some(403)=>fail(403,"Acesso restrito à gestão."),_=>fail(503,DOWN)}
 }
 
+struct CostSave<'a>{id:&'a str,payload:Value}
+impl CostSave<'_>{
+    fn hash(&self)->String{
+        use sha2::Digest;
+        let keys=["category","occurredOn","description","amountCents","buyerCnpj","counterparty","documentRef","note","paymentStatus","paidOn","dueOn"];
+        let serialized=format!("{{{}}}",keys.iter().map(|k|format!("{}:{}",json!(k),self.payload[*k])).collect::<Vec<_>>().join(","));
+        format!("{:x}",sha2::Sha256::digest(serialized.as_bytes()))
+    }
+}
+fn cost_save_args(body:&Value)->Option<CostSave<'_>>{
+    let id=body["id"].as_str().filter(|s|valid_panel_uuid(s))?;
+    let category=body["category"].as_str()?;
+    let non_cash=match category{
+        "staff"|"staff_extra"|"water"|"electricity"|"rent"|"gas"|"internet"|"maintenance"|"cleaning"|"delivery"|"payment_fee"|"tax"|"marketing"|"equipment"|"other"=>false,
+        "spoilage"|"damage"|"theft"|"waste"|"lost_sale"=>true,_=>return None};
+    let date=body["date"].as_str().filter(|s|purchase_date_valid(s))?;
+    let description=customer_text(&body["description"],2,200)?;
+    let amount=body["amountCents"].as_u64().or_else(||body["amountCents"].as_f64().filter(|v|v.fract()==0.0&&(1.0..=100000000.0).contains(v)).map(|v|v as u64)).filter(|v|(1..=100000000).contains(v))?;
+    let buyer_raw=if body["buyerCnpj"].is_null(){String::new()}else if let Some(s)=body["buyerCnpj"].as_str(){s.into()}else if let Some(n)=body["buyerCnpj"].as_number(){n.to_string()}else{return None;};
+    let buyer:String=buyer_raw.chars().filter(|c|!matches!(c,'.'|'/'|'-'|'\u{0009}'..='\u{000d}'|'\u{0020}'|'\u{00a0}'|'\u{1680}'|'\u{2000}'..='\u{200a}'|'\u{2028}'|'\u{2029}'|'\u{202f}'|'\u{205f}'|'\u{3000}'|'\u{feff}')).collect();
+    let buyer_cnpj=if buyer.is_empty(){None}else if buyer.len()==14&&buyer.bytes().all(|b|b.is_ascii_digit()){Some(buyer)}else{return None;};
+    let status=if non_cash{"not_applicable"}else{body["paymentStatus"].as_str().filter(|s|matches!(*s,"paid"|"pending"))?};
+    let paid=if status=="paid"{Some(body["paidOn"].as_str().filter(|s|purchase_date_valid(s))?)}else{None};
+    let due=if non_cash||body["dueOn"].is_null()||body["dueOn"]==""{None}else{Some(body["dueOn"].as_str().filter(|s|purchase_date_valid(s))?)};
+    let counterparty=customer_text(&body["counterparty"],0,120)?;
+    let document=customer_text(&body["documentRef"],0,100)?;
+    let note=customer_text(&body["note"],0,500)?;
+    Some(CostSave{id,payload:json!({"category":category,"occurredOn":date,"description":description,"amountCents":amount,"buyerCnpj":buyer_cnpj,"counterparty":counterparty,"documentRef":document,"note":note,"paymentStatus":status,"paidOn":paid,"dueOn":due})})
+}
+async fn operating_cost_save(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response>{
+    if !enabled(env,"XTL_PANEL_COST_SAVE_ENABLED"){return fail(503,DOWN);}
+    if !enabled(env,"LITE_ADMIN_ENABLED")&&!enabled(env,"DIGITAL_ORDERS_ENABLED"){return fail(403,"Acesso restrito à gestão.");}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(r)=>return Ok(r)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Acesso restrito à gestão.");}
+    if body.to_string().encode_utf16().count()>30000{return fail(400,"Dados inválidos ou muito extensos.");}
+    let Some(v)=cost_save_args(body) else{return fail(400,"Confira os dados do custo.");};
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_COST_SAVE_DATABASE_URL").await else{return fail(503,DOWN);};
+    let hash=v.hash();
+    let Ok(row)=db.query_one("SELECT xtl_panel_cost_save.save($1,$2,$3,$4,$5)",&[&id,&owner,&v.id,&v.payload,&hash]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    match result["status"].as_u64(){
+      Some(200) if result["id"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(v.id))=>reads::reply(200,json!({"id":result["id"]})),
+      Some(400)=>fail(400,"Confira os dados do custo e suas datas."),Some(403)=>fail(403,"Acesso restrito à gestão."),Some(409)=>fail(409,"Identificador já utilizado com dados diferentes."),_=>fail(503,DOWN),
+    }
+}
+
 async fn change_catalog(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
     if !enabled(env,"XTL_PANEL_CATALOG_WRITE_ENABLED") {return fail(503,DOWN);}
     if !env.var("CATALOG_SOURCE").is_ok_and(|v|v.to_string()=="neon"){return fail(409,"Cardápio não vinculado ao banco.");}
@@ -885,6 +932,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         if body["action"]=="order_status" {return transition_order(&req,env,&site,&body).await;}
         if body["action"]=="order_paid" {return register_paid(&req,env,&site,&body).await;}
         if body["action"]=="customer_save" {return save_customer(&req,env,&site,&body).await;}
+        if body["action"]=="operating_cost_save" {return operating_cost_save(&req,env,&site,&body).await;}
         if body["action"]=="ingredient_purchase_save" {return ingredient_purchase_save(&req,env,&site,&body).await;}
         if body["action"]=="ingredient_purchase_void" {return ingredient_purchase_void(&req,env,&site,&body).await;}
         if matches!(body["action"].as_str(),Some("account_search"|"account_verify_phone")){return account_search(&req,env,&site,&body).await;}
@@ -933,6 +981,14 @@ mod tests {
         assert_eq!(purchase_void_args(&json!({"id":id,"reason":"  Erro\n \u{00a0}QA  "})),Some((id,"Erro QA".into())));
         for bad in [json!({"id":"bad","reason":"Erro QA"}),json!({"id":id,"reason":"x"}),json!({"id":id,"reason":" ".repeat(301)}),json!({"id":id,"reason":"😀".repeat(151)}),json!({"id":id,"reason":null})]{assert!(purchase_void_args(&bad).is_none());}
         assert_eq!(purchase_void_args(&json!({"id":id,"reason":"a".repeat(300)})).unwrap().1.len(),300);
+    }
+    #[test]
+    fn cost_save_hash_matches_node_and_rejects_invalid() {
+        let b=json!({"id":"62345678-1234-4123-8123-123456789abc","category":"equipment","date":"2000-05-03","description":"  Equipamento\n QA ","amountCents":7500,"buyerCnpj":"00.000.000/0000-00","counterparty":" Loja QA ","documentRef":"NF 1","note":" teste  QA ","paymentStatus":"paid","paidOn":"2000-05-04","dueOn":"2099-01-01"});
+        let v=cost_save_args(&b).unwrap();
+        assert_eq!(v.hash(),"78f9f3eae0c747022ffbef21ce65a42f5e746b71e72f5bf5e900ac0b0074dfde");
+        for (key,value) in [("category",json!("unknown")),("date",json!("2027-02-29")),("amountCents",json!(0)),("amountCents",json!(1.1)),("buyerCnpj",json!("123")),("paymentStatus",json!("unknown")),("paidOn",json!(null)),("description",json!("x"))]{let mut bad=b.clone();bad[key]=value;assert!(cost_save_args(&bad).is_none(),"{key}");}
+        let mut loss=b.clone();loss["category"]=json!("lost_sale");let v=cost_save_args(&loss).unwrap();assert_eq!(v.payload["paymentStatus"],"not_applicable");assert!(v.payload["paidOn"].is_null()&&v.payload["dueOn"].is_null());
     }
     #[test]
     fn purchase_save_normalizes_exactly_and_hash_matches_node() {
