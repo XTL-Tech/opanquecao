@@ -253,7 +253,7 @@ impl From<identity::Rejection> for Failure {
         match error {
             identity::Rejection::Forbidden => Self::Forbidden,
             identity::Rejection::Unauthenticated => Self::Login,
-            identity::Rejection::Unavailable => Self::Unavailable,
+            identity::Rejection::Unavailable | identity::Rejection::RateLimited => Self::Unavailable,
         }
     }
 }
@@ -338,3 +338,4 @@ pub(super) async fn response(req: Request, env: &Env) -> worker::Result<Response
         .set("X-Robots-Tag", "noindex, nofollow, noarchive")?;
     Ok(response)
 }
+

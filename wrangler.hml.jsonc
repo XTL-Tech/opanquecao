@@ -22,7 +22,8 @@
     "DIGITAL_ORDERS_ENABLED": "true",
     "VERCEL_ENV": "preview",
     "XTL_EDGE_RUNTIME": "true",
-    "XTL_PUBLIC_PLAYLIST_ENABLED": "false"
+    "XTL_PUBLIC_PLAYLIST_ENABLED": "false",
+    "XTL_STAFF_AUTH_ENABLED": "false"
   },
   "compatibility_flags": [
     "nodejs_compat"

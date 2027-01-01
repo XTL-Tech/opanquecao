@@ -17,7 +17,7 @@ fn rejection(e: id::Rejection) -> u16 {
     match e {
         id::Rejection::Forbidden => DENIED,
         id::Rejection::Unauthenticated => LOGIN,
-        id::Rejection::Unavailable => DOWN,
+        id::Rejection::Unavailable | id::Rejection::RateLimited => DOWN,
     }
 }
 
@@ -264,3 +264,4 @@ mod tests {
         assert!(v.get("latitude").is_none() && v.get("owner").is_none());
     }
 }
+

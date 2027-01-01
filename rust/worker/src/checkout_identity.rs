@@ -10,7 +10,7 @@ use worker::{
 };
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
-pub enum Rejection { Forbidden, Unauthenticated, Unavailable }
+pub enum Rejection { Forbidden, Unauthenticated, Unavailable, RateLimited }
 #[derive(Debug)]
 pub(super) struct Actor { subject: String, pub(super) email: Option<String> }
 impl Actor { pub(super) fn subject(&self)->&str {&self.subject} }
@@ -82,6 +82,7 @@ pub(super) async fn exchange(
         match response.status_code() {
             200..=299 => {}
             401 | 403 => return Err(Rejection::Unauthenticated),
+            429 => return Err(Rejection::RateLimited),
             _ => return Err(Rejection::Unavailable),
         }
 
@@ -295,3 +296,4 @@ mod tests{
         assert!(https_url("https://example.com/?token=x").is_none());
     }
 }
+

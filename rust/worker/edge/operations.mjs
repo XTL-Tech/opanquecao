@@ -67,7 +67,7 @@ export async function operations(request, env, native) {
       request.headers.get('origin') !== url.origin) return error(403, 'Origem inválida.');
   const body = method === 'POST' ? await readBody(request, handler === telegram ? 262144 : 120000) : undefined;
   if (body instanceof Response) return body;
-  if (native && handler === panel && method === 'POST' && body.action === 'logout') {
+  if (native && handler === panel && method === 'POST' && ['logout','login','request_otp','login_otp'].includes(body.action)) {
     const headers=new Headers(request.headers);
     headers.delete('content-length');
     return native(new Request(request.url,{method,headers,body:JSON.stringify(body)}));

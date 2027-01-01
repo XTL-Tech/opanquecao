@@ -75,6 +75,10 @@ async fn actor(req: &Request, env: &Env, site: &str) -> Result<std::result::Resu
         Err(_)=>return Ok(Err(fail(503,DOWN)?)),
     };
     let Some((id,email))=session_actor(&value) else { return Ok(Err(fail(403,"Acesso não autorizado.")?)); };
+    staff_record(env,id,email,value["user"]["name"].as_str()).await
+}
+
+async fn staff_record(env: &Env,id: &str,email: &str,name: Option<&str>) -> Result<std::result::Result<Value, Response>> {
     let Ok(db)=postgres::connect(env,"XTL_SESSION_DATABASE_URL").await else { return Ok(Err(fail(503,DOWN)?)); };
     let row=match db.query_opt("SELECT email,role FROM dp.staff WHERE user_id=$1 AND active=true LIMIT 1",&[&id]).await {
         Ok(Some(row))=>row,
@@ -86,7 +90,7 @@ async fn actor(req: &Request, env: &Env, site: &str) -> Result<std::result::Resu
     if !stored.eq_ignore_ascii_case(OWNER) || !owner_role(&role,enabled(env,"LITE_ADMIN_ENABLED")||enabled(env,"DIGITAL_ORDERS_ENABLED")) {
         return Ok(Err(fail(403,"Acesso não autorizado.")?));
     }
-    let name=value["user"]["name"].as_str().filter(|n|!n.is_empty()).unwrap_or("Atendente");
+    let name=name.filter(|n|!n.is_empty()).unwrap_or("Atendente");
     Ok(Ok(json!({"id":id,"role":role,"email":email,"name":name})))
 }
 
@@ -158,6 +162,96 @@ async fn logout(req: &Request, env: &Env, site: &str) -> Result<Response> {
     Ok(response)
 }
 
+fn auth_base(env: &Env) -> Option<Url> {
+    let base=identity::https_url(&env.var("NEON_AUTH_BASE_URL").ok()?.to_string())?;
+    let customer=identity::https_url(&env.var("CUSTOMER_AUTH_BASE_URL").ok()?.to_string())?;
+    (base.path()!="/" && base.as_str().trim_end_matches('/')!=customer.as_str().trim_end_matches('/')).then_some(base)
+}
+
+fn email_input(body:&Value)->Option<String> {
+    let email=body["email"].as_str()?.trim().to_ascii_lowercase();
+    let (local,domain)=email.split_once('@')?;
+    (!local.is_empty() && !domain.is_empty() && domain.contains('.') && !domain.contains('@') &&
+     email.encode_utf16().count()<=254 && !email.chars().any(|c|c.is_whitespace()||c.is_control())).then_some(email)
+}
+
+fn staff_response_cookies(raw:&[String])->Option<Vec<String>> {
+    if raw.len()>32 {return None;}
+    let mut used=std::collections::BTreeSet::new();
+    let mut result=Vec::new();
+    for line in raw {
+        let mut parts=line.split(';');
+        let Some((name,value))=parts.next().and_then(|p|p.trim().split_once('=')) else {continue;};
+        if !identity::auth_cookie_name(name) {continue;}
+        if name.len()>256 || value.is_empty() || value.len()>3900 || !value.bytes().all(|b|matches!(b,0x21|0x23..=0x2b|0x2d..=0x3a|0x3c..=0x5b|0x5d..=0x7e)) || !used.insert(name.to_ascii_lowercase()) {return None;}
+        let age=parts.filter_map(|part|{
+            let (key,v)=part.trim().split_once('=')?;
+            if !key.eq_ignore_ascii_case("max-age") {return None;}
+            v.parse::<i64>().ok()
+        }).next();
+        if age.is_some_and(|v|v<=0) {continue;}
+        let mut cookie=format!("{name}={value}; Path=/; Secure; HttpOnly; SameSite=Strict");
+        if let Some(max)=age {cookie.push_str(&format!("; Max-Age={}",max.min(604800)));}
+        result.push(cookie);
+    }
+    (!result.is_empty()).then_some(result)
+}
+
+async fn staff_auth(env:&Env,site:&str,body:Value)->Result<Response> {
+    if !enabled(env,"XTL_STAFF_AUTH_ENABLED") || !enabled(env,"BACKOFFICE_ENABLED") ||
+        !env.var("BACKOFFICE_PROVIDER").is_ok_and(|v|v.to_string()=="neon") {
+        return fail(503,DOWN);
+    }
+    let Some(base)=auth_base(env) else {return fail(503,DOWN);};
+    let action=body["action"].as_str().unwrap_or("");
+    let Some(email)=email_input(&body) else {return fail(400,"E-mail inválido.");};
+    let (endpoint,payload)=match action {
+        "request_otp"=>{
+            // No enumeration or upstream delivery for an unapproved address.
+            if email!=OWNER {return reads::reply(200,json!({"requested":true}));}
+            let Ok(db)=postgres::connect(env,"XTL_STAFF_OTP_DATABASE_URL").await else {return fail(503,DOWN);};
+            let Ok(row)=db.query_one("SELECT xtl_staff_auth.claim_otp($1)",&[&email]).await else {return fail(503,DOWN);};
+            let Ok(claimed)=row.try_get::<_,bool>(0) else {return fail(503,DOWN);};
+            if !claimed {return reads::reply(200,json!({"requested":true}));}
+            ("email-otp/send-verification-otp",json!({"email":email,"type":"sign-in"}))
+        },
+        "login"=>{
+            let Some(password)=body["password"].as_str().filter(|p|(8..=256).contains(&p.encode_utf16().count())) else {return fail(400,"Informe e-mail e senha válidos.");};
+            if email!=OWNER {return fail(403,"Acesso restrito ao titular.");}
+            ("sign-in/email",json!({"email":email,"password":password}))
+        },
+        "login_otp"=>{
+            let Some(otp)=body["otp"].as_str().map(str::trim).filter(|s|(6..=8).contains(&s.len())&&s.bytes().all(|b|b.is_ascii_digit())) else {return fail(400,"Informe e-mail e código de acesso válidos.");};
+            if email!=OWNER {return fail(403,"Acesso restrito ao titular.");}
+            ("sign-in/email-otp",json!({"email":email,"otp":otp}))
+        },
+        _=>return fail(404,"Recurso não encontrado."),
+    };
+    let headers=Headers::new();
+    headers.set("accept","application/json")?;
+    headers.set("content-type","application/json")?;
+    headers.set("origin",site)?;
+    let url=format!("{}/{}",base.as_str().trim_end_matches('/'),endpoint);
+    let (value,cookies)=match identity::exchange(&url,Method::Post,headers,Some(payload)).await {
+        Ok((v,c)) if v.get("error").is_none_or(Value::is_null)=>(v,c),
+        Err(identity::Rejection::RateLimited)=>return fail(429,"Muitas tentativas. Tente mais tarde."),
+        Err(identity::Rejection::Unauthenticated) if action!="request_otp"=>return fail(401,"Credenciais inválidas ou sessão expirada."),
+        _=>return fail(503,DOWN),
+    };
+    // Never release the claim on uncertain provider failure; a code may have been sent.
+    if action=="request_otp" {return reads::reply(200,json!({"requested":true}));}
+    let user=&value["user"];
+    let Some(id)=user["id"].as_str().filter(|s|(4..=150).contains(&s.len())) else {return fail(401,"Sessão inválida.");};
+    if user["emailVerified"]!=true || !user["email"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(OWNER)) {return fail(403,"Acesso não autorizado.");}
+    let actor=match staff_record(env,id,user["email"].as_str().unwrap_or(""),user["name"].as_str()).await? {
+        Ok(actor)=>actor,Err(response)=>return Ok(response),
+    };
+    let Some(cookies)=staff_response_cookies(&cookies) else {return fail(503,"Sessão não recebida do provedor.");};
+    let mut response=reads::reply(200,json!({"actor":actor}))?;
+    for cookie in cookies {response.headers_mut().append("Set-Cookie",&cookie)?;}
+    Ok(response)
+}
+
 fn safe_destination(value: &str) -> Option<String> {
     if value.is_empty() { return Some(String::new()); }
     if value.encode_utf16().count()>500 { return None; }
@@ -217,7 +311,7 @@ fn status(env: &Env) -> Result<Response> {
     let staff=env.secret("XTL_STAFF_DATABASE_URL").ok().map(|v|v.to_string()).unwrap_or_default();
     let public=env.secret("DATABASE_URL").ok().map(|v|v.to_string()).unwrap_or_default();
     let auth=env.var("NEON_AUTH_BASE_URL").ok().map(|v|v.to_string()).unwrap_or_default();
-    let enabled=enabled(env,"XTL_PANEL_ENABLED") && enabled(env,"BACKOFFICE_ENABLED")
+    let enabled=enabled(env,"XTL_PANEL_ENABLED") && enabled(env,"XTL_STAFF_AUTH_ENABLED") && enabled(env,"BACKOFFICE_ENABLED")
         && env.var("BACKOFFICE_PROVIDER").is_ok_and(|v|v.to_string()=="neon")
         && status_configured(&staff,&public,&auth);
     reads::reply(200,json!({"enabled":enabled,"provider":"neon"}))
@@ -239,8 +333,8 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         if !req.headers().get("content-type")?.is_some_and(|v|v.split(';').next().is_some_and(|x|x.trim().eq_ignore_ascii_case("application/json"))) {return fail(415,"Envie JSON.");}
         let Ok(stream)=req.stream() else {return fail(400,"Dados inválidos.");};
         let Some(body)=reads::bounded(stream,120000).await else {return fail(400,"Dados inválidos.");};
-        if body["action"]!= "logout" {return fail(404,"Recurso não encontrado.");}
-        return logout(&req,env,&site).await;
+        if body["action"]=="logout" {return logout(&req,env,&site).await;}
+        return staff_auth(env,&site,body).await;
     }
     if req.method()!=Method::Get { return fail(405,"Método inválido."); }
     if actions.is_empty() || actions[0].is_empty() || actions[0]=="status" {
@@ -263,6 +357,15 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn staff_login_cookie_projection() {
+        assert_eq!(email_input(&json!({"email":" FIXTURE@EXAMPLE.TEST "})).as_deref(),Some("fixture@example.test"));
+        assert!(email_input(&json!({"email":"a@b@c.test"})).is_none());
+        let cookies=staff_response_cookies(&["better-auth.session_token=fixture; Domain=evil.test; Max-Age=999999; SameSite=None".into(),"unrelated=private".into()]).unwrap();
+        assert_eq!(cookies,vec!["better-auth.session_token=fixture; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=604800"]);
+        assert!(staff_response_cookies(&["better-auth.session_token=a".into(),"Better-auth.session_token=b".into()]).is_none());
+        assert!(staff_response_cookies(&["better-auth.session_token=; Max-Age=0".into()]).is_none());
+    }
     #[test]
     fn catalog_and_logout_projection() {
         assert!(catalog_role("manager"));

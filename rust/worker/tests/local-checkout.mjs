@@ -8,7 +8,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL) {
+async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -102,6 +102,16 @@ globalThis.fetch=async req=>{
    return new Response('invalid JSON',{status:200})
  }
  if(req.url==='https://api.local.neon.tech/sql')return localFetch('${localSQL}',{method:req.method,headers:req.headers,body:await req.text(),redirect:'manual'})
+ if(req.url.startsWith('https://staff.example/auth/') && req.method==='POST' && !req.url.endsWith('/sign-out')){
+   if(req.headers.get('origin')!=='https://checkout.example'||req.headers.has('cookie')) throw Error('staff login cookie isolation');
+   const data=await req.json();
+   if(data.email!=='opedrososamuel@gmail.com') throw Error('unexpected staff email');
+   if(req.url.endsWith('/send-verification-otp') && data.type==='sign-in') return Response.json({success:true});
+   if(data.otp==='999999') return Response.json({}, {status:429});
+   if((req.url.endsWith('/sign-in/email')&&data.password==='fixture-pass') || (req.url.endsWith('/sign-in/email-otp')&&data.otp==='123456'))
+     return Response.json({user:{id:'staff-fixture',email:data.email,emailVerified:true,name:'Fixture'}},{headers:{'Set-Cookie':'better-auth.session_token=staff; Domain=staff.example; Max-Age=900'}});
+   return Response.json({}, {status:401});
+ }
  if(req.url==='https://staff.example/auth/sign-out'){
    if(req.method!=='POST'||req.headers.get('origin')!=='https://checkout.example'||req.headers.get('cookie')!=='better-auth.session_token=staff') throw Error('staff sign-out isolation');
    return Response.json({success:true});
@@ -158,6 +168,8 @@ export default worker`,
               XTL_SESSION_DATABASE_URL: panelURL,
               XTL_PLAYLIST_DATABASE_URL: playlistURL,
               XTL_PANEL_CATALOG_DATABASE_URL: catalogURL,
+              XTL_STAFF_AUTH_ENABLED: "true",
+              XTL_STAFF_OTP_DATABASE_URL: otpURL,
               XTL_ACCOUNT_DATABASE_URL: accountURL,
               XTL_ASAAS_TEST_DATABASE_URL: paymentURL,
               XTL_TEST_HOOK_TOKEN: hookToken,
@@ -206,6 +218,29 @@ export default worker`,
     assert.ok(Array.isArray(model.catalog.categorias));
     assert.ok(Number.isInteger(model.revision));
     assert.match(model.updated_at,/Z$/);
+    const auth=(body,site=origin)=>mf.dispatchFetch(origin+"/api/backoffice",{method:"POST",headers:{origin:site,"content-type":"application/json","cookie":"__Host-dpc_0102=customer"},body:JSON.stringify(body)});
+    const staffEmail="opedrososamuel@gmail.com";
+    assert.equal((await auth({action:"login",email:staffEmail,password:"fixture-pass"},"https://other.invalid")).status,403);
+    assert.equal((await auth({action:"login",email:"other@example.test",password:"fixture-pass"})).status,403);
+    assert.equal((await auth({action:"login",email:staffEmail,password:"incorrect"})).status,401);
+    const staffLogin=await auth({action:"login",email:staffEmail,password:"fixture-pass"});
+    assert.equal(staffLogin.status,200);
+    assert.equal((await staffLogin.json()).actor.role,"manager");
+    assert.match(staffLogin.headers.get("set-cookie"),/better-auth.session_token=staff; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=900/);
+    assert.doesNotMatch(staffLogin.headers.get("set-cookie"),/Domain=/i);
+    const unknown=await auth({action:"request_otp",email:"other@example.test"});
+    assert.deepEqual(await unknown.json(),{requested:true});
+    const requested=await auth({action:"request_otp",email:staffEmail});
+    assert.equal(requested.status,200);assert.deepEqual(await requested.json(),{requested:true});
+    const stamp=(await c.query("SELECT otp_requested_at::text AS t FROM dp.staff WHERE user_id='staff-fixture'")).rows[0].t;
+    assert.ok(stamp);
+    assert.equal((await auth({action:"request_otp",email:staffEmail})).status,200);
+    assert.equal((await c.query("SELECT otp_requested_at::text AS t FROM dp.staff WHERE user_id='staff-fixture'")).rows[0].t,stamp);
+    assert.equal((await auth({action:"login_otp",email:staffEmail,otp:"bad"})).status,400);
+    assert.equal((await auth({action:"login_otp",email:staffEmail,otp:"999999"})).status,429);
+    const otpLogin=await auth({action:"login_otp",email:staffEmail,otp:"123456"});
+    assert.equal(otpLogin.status,200);
+    assert.equal((await otpLogin.json()).actor.role,"manager");
     const logout=(cookie,site=origin)=>mf.dispatchFetch(origin+"/api/backoffice",{method:"POST",headers:{cookie,origin:site,"content-type":"application/json"},body:JSON.stringify({action:"logout"})});
     assert.equal((await logout("better-auth.session_token=staff","https://other.invalid")).status,403);
     const signedOut=await logout("better-auth.session_token=staff; __Host-dpc_0102=customer");
@@ -216,6 +251,7 @@ export default worker`,
     await c.query("UPDATE dp.staff SET active=false WHERE user_id='staff-fixture'");
     assert.equal((await panel("session","better-auth.session_token=staff")).status,403);
     assert.equal((await panel("catalog","better-auth.session_token=staff")).status,403);
+    assert.equal((await auth({action:"login",email:staffEmail,password:"fixture-pass"})).status,403);
     const ads=await panel("ad_playlist");
     assert.equal(ads.status,200);
     const playlist=await ads.json();
@@ -641,12 +677,20 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     );
     await c.query(read("neon/migrations/011_ad_contracts.sql"));
     await c.query(read("rust/worker/hml/117_panel_reads.sql"));
+    await c.query(read("rust/worker/hml/118_staff_otp.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role) VALUES('staff-fixture','opedrososamuel@gmail.com','manager')");
     await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,amount_cents,state,headline,description,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,100,'active','Fixture','Synthetic ad','fixture','fixture')");
     const panelPass=randomBytes(16).toString("hex"), playlistPass=randomBytes(16).toString("hex"), catalogPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE session_fixture LOGIN PASSWORD '"+panelPass+"'; CREATE ROLE playlist_fixture LOGIN PASSWORD '"+playlistPass+"'");
     await c.query("GRANT USAGE ON SCHEMA dp TO session_fixture; GRANT SELECT(user_id,email,role,active) ON dp.staff TO session_fixture; GRANT USAGE ON SCHEMA xtl_public TO playlist_fixture; GRANT EXECUTE ON FUNCTION xtl_public.ad_playlist() TO playlist_fixture");
     await c.query("CREATE ROLE catalog_fixture LOGIN PASSWORD '"+catalogPass+"'; GRANT USAGE ON SCHEMA dp TO catalog_fixture; GRANT SELECT(id,data,revision,updated_at) ON dp.catalog TO catalog_fixture");
+    const otpPass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE otp_fixture LOGIN PASSWORD '"+otpPass+"'; GRANT USAGE ON SCHEMA xtl_staff_auth TO otp_fixture; GRANT EXECUTE ON FUNCTION xtl_staff_auth.claim_otp(text) TO otp_fixture");
+    const otpClient=await db(database,"otp_fixture",otpPass);
+    await assert.rejects(otpClient.query("SELECT email FROM dp.staff"),denied);
+    await assert.rejects(otpClient.query("UPDATE dp.staff SET active=false"),denied);
+    await assert.rejects(otpClient.query("SELECT * FROM dp.orders"),denied);
+    await otpClient.end();
     const catalogClient=await db(database,"catalog_fixture",catalogPass);
     await assert.rejects(catalogClient.query("SELECT * FROM dp.orders"),denied);
     await assert.rejects(catalogClient.query("SELECT email FROM dp.staff"),denied);
@@ -670,6 +714,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       "postgres://session_fixture:" + panelPass + "@127.0.0.1:55433/" + database,
       "postgres://playlist_fixture:" + playlistPass + "@127.0.0.1:55433/" + database,
       "postgres://catalog_fixture:" + catalogPass + "@127.0.0.1:55433/" + database,
+      "postgres://otp_fixture:" + otpPass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);
