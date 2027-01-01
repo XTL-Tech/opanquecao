@@ -8,6 +8,7 @@ mod reads;
 mod store;
 mod store_notice;
 mod sandbox_hook;
+mod asaas_console;
 mod telegram;
 mod telegram_callback;
 mod telegram_render;
@@ -45,6 +46,9 @@ pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     }
     if req.path() == "/api/backoffice" {
         return panel_reads::response(req, &env).await;
+    }
+    if req.path() == "/api/asaas-sandbox" {
+        return asaas_console::response(req,&env).await;
     }
     if req.path() == "/api/asaas-sandbox-webhook" {
         return sandbox_hook::webhook(req, &env).await;

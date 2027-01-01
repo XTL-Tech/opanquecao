@@ -77,6 +77,18 @@ const groupReplies=[]
 const storeNotices=[]
 const localFetch=globalThis.fetch.bind(globalThis)
 globalThis.fetch=async req=>{
+ if(req.url==='https://asaas-console.invalid/v3/myAccount/status/'){
+   if(req.method!=='GET'||req.headers.get('access_token')!=='fixture-console-only') return Response.json({errors:[{code:'bad_key'}]},{status:403})
+   return Response.json({status:'APPROVED'})
+ }
+ if(req.url==='https://asaas-console.invalid/v3/checkouts'){
+   const b=await req.json()
+   if(req.method!=='POST'||req.headers.get('access_token')!=='fixture-console-only'||b.items.length!==1||
+     b.items[0].value!==5||b.items[0].quantity!==1||b.minutesToExpire!==30||b.chargeTypes.join()!=='DETACHED'||
+     !b.externalReference.startsWith('dp-sandbox-')||!Object.values(b.callback).every(x=>x.startsWith('https://checkout.example/'))) return Response.json({errors:[{code:'bad_payload'}]},{status:400})
+   if(b.billingTypes.join()==='CREDIT_CARD') return Response.json({errors:[{code:'fixture_declined'}]},{status:409})
+   return Response.json({id:'console_'+b.externalReference})
+ }
  if(req.url==='https://asaas.invalid/v3/checkouts'){
    const b=await req.json()
    if(req.method!=='POST'||req.headers.get('access_token')!=='fixture-only'||b.items.length!==1||
@@ -1146,7 +1158,7 @@ export default class extends worker {
   }
   return options;
 }
-async function testCompatibility(c, options, callbackURL, groupURL, noticeURL) {
+async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, consoleURL) {
   const worker = options.workers[0];
   // Miniflare v5 keeps bindings under worker.config.env. Preserve the
   // original options and build a distinct compatibility fixture.
@@ -1158,7 +1170,8 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL) {
     XTL_TELEGRAM_CALLBACK_SECRET:"q".repeat(48),XTL_TELEGRAM_CALLBACK_DATABASE_URL:callbackURL,
     XTL_TELEGRAM_GROUP_SANDBOX:"true",XTL_TELEGRAM_GROUP_DATABASE_URL:groupURL,XTL_TELEGRAM_BOT_USERNAME:"Panquecao_Bot",
     XTL_CRON_OWNER:"cloudflare",XTL_STORE_NOTICE_ENABLED:"true",XTL_STORE_NOTICE_SANDBOX:"true",
-    XTL_STORE_NOTICE_DATABASE_URL:noticeURL,XTL_STORE_NOTICE_CHAT_ID:"-1001234567890",XTL_STORE_NOTICE_BOT_TOKEN:"1:"+"a".repeat(35)
+    XTL_STORE_NOTICE_DATABASE_URL:noticeURL,XTL_STORE_NOTICE_CHAT_ID:"-1001234567890",XTL_STORE_NOTICE_BOT_TOKEN:"1:"+"a".repeat(35),
+    XTL_ASAAS_CONSOLE_ENABLED:"true",XTL_ASAAS_CONSOLE_NATIVE_SANDBOX:"true",XTL_ASAAS_CONSOLE_DATABASE_URL:consoleURL,ASAAS_SANDBOX_API_KEY:"fixture-console-only"
   }).map(([key,value])=>[key,{type:"text",value}]))};
   const compatOptions={...options,workers:[{...worker,config:{...worker.config,env}}]};
   const mf=new Miniflare(compatOptions);
@@ -1291,6 +1304,38 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL) {
     assert.equal((await notices()).length,3);
     assert.deepEqual((await c.query("SELECT state FROM dp.xtl_store_notice_events ORDER BY id")).rows.map(x=>x.state),["sent","sent","uncertain"]);
     console.log("PASS store notice Worker baseline, transition, concurrent ticks, uncertainty and no duplicate");
+    // The existing production constraint restricts admin to the actual owner.
+    // Substitute a synthetic owner only in this disposable test database.
+    await c.query("UPDATE dp.staff SET active=true,role='manager' WHERE user_id='staff-fixture'");
+    const consoleCall=(body,query="",session="better-auth.session_token=staff",from=origin)=>mf.dispatchFetch(origin+"/api/asaas-sandbox"+query,{
+      method:body?"POST":"GET",headers:{origin:from,cookie:session,"content-type":"application/json"},body:body?JSON.stringify(body):undefined
+    });
+    assert.equal((await consoleCall(null,"","")).status,401);
+    assert.equal((await consoleCall(null)).status,403);
+    await c.query("ALTER TABLE dp.staff DROP CONSTRAINT staff_role_check; ALTER TABLE dp.staff ADD CONSTRAINT staff_role_check CHECK (role IN ('admin','manager','attendant','kitchen','courier') AND (role<>'admin' OR lower(email)='owner@example.test')); UPDATE dp.staff SET role='admin' WHERE user_id='staff-fixture'");
+    assert.equal((await consoleCall(null)).status,200);
+    assert.equal((await consoleCall({action:"check_sandbox_connection"}, "", "better-auth.session_token=staff","https://other.invalid")).status,403);
+    const check=await (await consoleCall({action:"check_sandbox_connection"})).json();
+    assert.deepEqual(check,{connected:true,httpStatus:200,providerCode:"OK",environment:"sandbox"});
+    const checkout=await consoleCall({action:"create_sandbox_checkout",scenario:"pix"});
+    assert.equal(checkout.status,201);const created=await checkout.json();
+    assert.equal(created.amountCents,500);assert.match(created.link,/^https:\/\/sandbox\.asaas\.com\/000\/checkoutSession\/show\/console_dp-sandbox-/);
+    const reused=await consoleCall({action:"create_sandbox_checkout",scenario:"pix"});
+    assert.equal(reused.status,200);assert.equal((await reused.json()).link,created.link);
+    const deniedCheckout=await consoleCall({action:"create_sandbox_checkout",scenario:"credit_card"});
+    assert.equal(deniedCheckout.status,503);assert.equal((await deniedCheckout.json()).providerCode,"fixture_declined");
+    const uncertainRecord=(await c.query("SELECT id::text FROM dp.asaas_sandbox WHERE created_by='staff-fixture' AND scenario='credit_card' AND status='uncertain'")).rows[0].id;
+    const review={action:"confirm_absent_sandbox_checkout",recordId:uncertainRecord,confirmation:"CONFIRMO_AUSENCIA_NO_ASAAS"};
+    assert.equal((await consoleCall(review)).status,409);
+    await c.query("UPDATE dp.asaas_sandbox SET created_at=now()-interval '3 minutes' WHERE id=$1",[uncertainRecord]);
+    assert.equal((await consoleCall({...review,confirmation:"bad"})).status,400);
+    assert.equal((await consoleCall(review)).status,200);
+    assert.equal((await consoleCall(review)).status,409);
+    const history=await (await consoleCall(null,"?view=history")).json();
+    assert.equal(history.checkouts.length,2);
+    assert.ok(history.checkouts.every(x=>x.provider_checkout_id===undefined&&x.id===undefined));
+    await c.query("UPDATE dp.staff SET role='manager',active=false WHERE user_id='staff-fixture'");
+    console.log("PASS Asaas console native admin auth, sandbox provider, fixed amount, reuse, uncertain review, scoped history");
     console.log("PASS compatibility Worker: WhatsApp confirmation/uncertainty, guest delivery, scoped CPF registration, replay and closed store");
   } finally { await mf.dispose(); }
 }
@@ -1821,6 +1866,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("rust/worker/hml/143_nightly_cash.sql"));
     await c.query(read("rust/worker/hml/146_telegram_group_commands.sql"));
     await c.query(read("rust/worker/hml/147_store_notice.sql"));
+    await c.query(read("rust/worker/hml/148_asaas_sandbox_console.sql"));
     await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint),xtl_notify.order_message(uuid) TO xtl_notify_access");
     const callbackPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE telegram_callback_fixture LOGIN PASSWORD '"+callbackPass+"'; GRANT USAGE ON SCHEMA xtl_telegram TO telegram_callback_fixture; GRANT EXECUTE ON FUNCTION xtl_telegram.order_action(uuid,bigint,bigint,bigint,text),xtl_telegram.order_message(uuid,bigint,bigint) TO telegram_callback_fixture");
@@ -1848,7 +1894,15 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       await assert.rejects(noticeRestricted.query("SELECT * FROM dp.xtl_store_notice_events"),denied);
       assert.ok((await noticeRestricted.query("SELECT xtl_notice.snapshot() AS s")).rows[0].s);
     } finally {await noticeRestricted.end();}
-    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database,"postgres://store_notice_fixture:"+noticePass+"@127.0.0.1:55433/"+database);
+    const consolePass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE asaas_console_fixture LOGIN PASSWORD '"+consolePass+"'; GRANT USAGE ON SCHEMA xtl_asaas_console TO asaas_console_fixture; GRANT EXECUTE ON FUNCTION xtl_asaas_console.history(text,text),xtl_asaas_console.claim(text,text,text),xtl_asaas_console.finish(text,text,uuid,text,text),xtl_asaas_console.confirm_absent(text,text,uuid,text) TO asaas_console_fixture");
+    const consoleRestricted=await db(database,"asaas_console_fixture",consolePass);
+    try {
+      await assert.rejects(consoleRestricted.query("SELECT * FROM dp.asaas_sandbox"),denied);
+      await assert.rejects(consoleRestricted.query("SELECT * FROM dp.orders"),denied);
+      assert.equal((await consoleRestricted.query("SELECT xtl_asaas_console.history('staff-fixture','owner@example.test') AS r")).rows[0].r.status,403);
+    } finally {await consoleRestricted.end();}
+    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database,"postgres://store_notice_fixture:"+noticePass+"@127.0.0.1:55433/"+database,"postgres://asaas_console_fixture:"+consolePass+"@127.0.0.1:55433/"+database);
     await testNightly(c,database);
     await reader.end();
   } else

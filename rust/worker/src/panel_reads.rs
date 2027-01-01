@@ -13,7 +13,7 @@ fn fail(status: u16, message: &str) -> Result<Response> {
     reads::reply(status, json!({"error":message}))
 }
 
-fn origin(req: &Request, env: &Env) -> Option<String> {
+pub(super) fn origin(req: &Request, env: &Env) -> Option<String> {
     let raw = env.var("XTL_PUBLIC_ORIGIN").ok()?.to_string();
     let url = identity::https_url(&raw)?;
     if url.path() != "/" || url.port().is_some() || raw != url.origin().ascii_serialization()
@@ -59,7 +59,7 @@ fn session_actor<'a>(value: &'a Value, owner:&str) -> Option<(&'a str,&'a str)> 
     Some((id,email))
 }
 
-async fn actor(req: &Request, env: &Env, site: &str) -> Result<std::result::Result<Value, Response>> {
+pub(super) async fn actor(req: &Request, env: &Env, site: &str) -> Result<std::result::Result<Value, Response>> {
     let Some(cookie) = req.headers().get("cookie")?.as_deref().and_then(staff_cookie) else {
         return Ok(Err(fail(401,"Faça login para continuar.")?));
     };
