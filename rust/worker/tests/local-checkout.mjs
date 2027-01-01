@@ -95,7 +95,7 @@ globalThis.fetch=async req=>{
    const b=await req.json()
    if(method==='answerCallbackQuery')return Response.json({ok:true,result:true})
    if(method==='deleteMessage'){
-     if(b.chat_id!==-1001234567890||b.message_id!==92)return Response.json({ok:false},{status:400})
+     if(b.chat_id!==-1001234567890||![92,93].includes(b.message_id))return Response.json({ok:false},{status:400})
      qaCalls.push({method,message_id:b.message_id})
      return Response.json({ok:true,result:true})
    }
@@ -1437,14 +1437,14 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     assert.equal(qaMessages.at(-1).method,"editMessageText");assert.match(qaMessages.at(-1).text,/Concluído/);
     assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.orders")).rows[0].n,orderCountBeforeQA);
     console.log("PASS synthetic QA launch and receipt bound transitions, no commercial order or charge");
-    await c.query("INSERT INTO dp.telegram_qa_removals(id,message_id,created_at) VALUES(gen_random_uuid(),92,now()),(gen_random_uuid(),999,now())");
+    await c.query("INSERT INTO dp.telegram_qa_removals(id,message_id,created_at) VALUES(gen_random_uuid(),92,now()),(gen_random_uuid(),93,now()),(gen_random_uuid(),999,now())");
     assert.equal((await setup({action:"clean_qa"})).status,400);
     const cleaned=await setup({action:"clean_qa",confirmed:true});assert.equal(cleaned.status,200);
-    assert.deepEqual(await cleaned.json(),{removed:1,uncertain:0});
+    assert.deepEqual(await cleaned.json(),{removed:2,uncertain:0});
     assert.deepEqual(await (await setup({action:"clean_qa",confirmed:true})).json(),{removed:0,uncertain:0});
     const deletions=(await (await mf.dispatchFetch(origin+"/__qa/qa-calls")).json()).filter(x=>x.method==="deleteMessage");
-    assert.deepEqual(deletions,[{method:"deleteMessage",message_id:92}]);
-    assert.deepEqual((await c.query("SELECT message_id::int,removed_at IS NOT NULL AS removed FROM dp.telegram_qa_removals ORDER BY message_id")).rows,[{message_id:92,removed:true},{message_id:999,removed:false}]);
+    assert.deepEqual(deletions.sort((a,b)=>a.message_id-b.message_id),[{method:"deleteMessage",message_id:92},{method:"deleteMessage",message_id:93}]);
+    assert.deepEqual((await c.query("SELECT message_id::int,removed_at IS NOT NULL AS removed FROM dp.telegram_qa_removals ORDER BY message_id")).rows,[{message_id:92,removed:true},{message_id:93,removed:true},{message_id:999,removed:false}]);
     console.log("PASS cleanup only queued QA with verified receipt, exact Telegram confirmation and no duplicate");
     assert.equal((await redeem()).status,200);
     assert.equal((await setup({action:"revoke"})).status,400);
@@ -2032,6 +2032,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("neon/migrations/130_telegram_panel.sql"));
     await c.query(read("rust/worker/hml/153_telegram_qa_cleanup.sql"));
     await c.query(read("rust/worker/hml/154_telegram_qa_image.sql"));
+    await c.query(read("rust/worker/hml/155_telegram_qa_image_cleanup.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role,active) VALUES('service:telegram-group','telegram-group@service.invalid','manager',true) ON CONFLICT DO NOTHING");
     await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint),xtl_notify.order_message(uuid) TO xtl_notify_access");
     const callbackPass=randomBytes(16).toString("hex");
