@@ -17,7 +17,7 @@ export default {
     });
   },
   async scheduled(event,env,ctx) {
-    if (event.cron === '* * * * *' && env.XTL_NOTIFY_ENABLED === 'true')
+    if (event.cron === '* * * * *' && (env.XTL_NOTIFY_ENABLED === 'true' || env.XTL_STORE_NOTICE_ENABLED === 'true'))
       return new RustWorker(ctx,env).scheduled(event);
     if (event.cron === '5 2 * * *' && env.XTL_NIGHTLY_ENABLED === 'true')
       return new RustWorker(ctx,env).scheduled(event);

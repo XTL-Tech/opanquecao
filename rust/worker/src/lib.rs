@@ -6,6 +6,7 @@ mod order_config;
 mod postgres;
 mod reads;
 mod store;
+mod store_notice;
 mod sandbox_hook;
 mod telegram;
 mod telegram_callback;
@@ -22,11 +23,14 @@ pub async fn scheduled(event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
         if nightly::process(&env).await.is_err() {console_error!("nightly_reconciliation_required");}
         return;
     }
-    if event.cron()=="* * * * *" && env.var("XTL_CRON_OWNER").is_ok_and(|v| v.to_string() == "cloudflare")
-        && env.var("XTL_NOTIFY_ENABLED").is_ok_and(|v| v.to_string() == "true")
-    {
-        if !matches!(telegram::process(&env).await, Ok(r) if r.status_code() == 200) {
+    if event.cron()=="* * * * *" && env.var("XTL_CRON_OWNER").is_ok_and(|v| v.to_string() == "cloudflare") {
+        if env.var("XTL_NOTIFY_ENABLED").is_ok_and(|v|v.to_string()=="true") &&
+            !matches!(telegram::process(&env).await,Ok(r) if r.status_code()==200){
             console_error!("notification_reconciliation_required");
+        }
+        if env.var("XTL_STORE_NOTICE_ENABLED").is_ok_and(|v|v.to_string()=="true") &&
+            store_notice::process(&env).await.is_err(){
+            console_error!("store_notice_reconciliation_required");
         }
     }
 }

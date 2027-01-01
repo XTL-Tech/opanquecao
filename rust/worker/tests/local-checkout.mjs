@@ -74,6 +74,7 @@ async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL,
 import worker from './worker/shim.mjs'
 const edits=[]
 const groupReplies=[]
+const storeNotices=[]
 const localFetch=globalThis.fetch.bind(globalThis)
 globalThis.fetch=async req=>{
  if(req.url==='https://asaas.invalid/v3/checkouts'){
@@ -98,6 +99,13 @@ globalThis.fetch=async req=>{
       !body.text.includes('Suco')||!body.text.includes('🧪 TESTE')||/cpf|hash/i.test(body.text)) return Response.json({ok:false})
    edits.push({text:body.text,keyboard:body.reply_markup.inline_keyboard})
    return Response.json({ok:true,result:{message_id:body.message_id,chat:{id:body.chat_id}}})
+ }
+ if(req.url==='https://telegram.invalid/botfixture/storeNotice'){
+   const body=await req.json()
+   if(req.method!=='POST'||body.chat_id!==-1001234567890||typeof body.text!=='string'||!body.text.startsWith('🧪 TESTE')||
+      !(/Panquecão aberto|Panquecão fechado/.test(body.text))) return Response.json({ok:false})
+   storeNotices.push(body.text)
+   return Response.json({ok:true,result:{message_id:200+storeNotices.length,chat:{id:storeNotices.length===3?-1:body.chat_id}}})
  }
  if(req.url==='https://telegram.invalid/botfixture/sendMessage'){
    const body=await req.json()
@@ -177,6 +185,7 @@ export default class extends worker {
  async fetch(req) {
    if(new URL(req.url).pathname==='/__qa/telegram-edits') return Response.json(edits);
    if(new URL(req.url).pathname==='/__qa/telegram-group-replies') return Response.json(groupReplies);
+   if(new URL(req.url).pathname==='/__qa/store-notices') return Response.json(storeNotices);
    return super.fetch(req);
  }
 }`,
@@ -1137,7 +1146,7 @@ export default class extends worker {
   }
   return options;
 }
-async function testCompatibility(c, options, callbackURL, groupURL) {
+async function testCompatibility(c, options, callbackURL, groupURL, noticeURL) {
   const worker = options.workers[0];
   // Miniflare v5 keeps bindings under worker.config.env. Preserve the
   // original options and build a distinct compatibility fixture.
@@ -1147,7 +1156,9 @@ async function testCompatibility(c, options, callbackURL, groupURL) {
     DELIVERY_ACCOUNT_REQUIRED:"false",PANQUECOINS_CLUB_ENABLED:"true",
     XTL_TELEGRAM_RECEIPTS_SANDBOX:"true",XTL_TELEGRAM_CALLBACK_SANDBOX:"true",XTL_TELEGRAM_DETAIL_SANDBOX:"true",
     XTL_TELEGRAM_CALLBACK_SECRET:"q".repeat(48),XTL_TELEGRAM_CALLBACK_DATABASE_URL:callbackURL,
-    XTL_TELEGRAM_GROUP_SANDBOX:"true",XTL_TELEGRAM_GROUP_DATABASE_URL:groupURL,XTL_TELEGRAM_BOT_USERNAME:"Panquecao_Bot"
+    XTL_TELEGRAM_GROUP_SANDBOX:"true",XTL_TELEGRAM_GROUP_DATABASE_URL:groupURL,XTL_TELEGRAM_BOT_USERNAME:"Panquecao_Bot",
+    XTL_CRON_OWNER:"cloudflare",XTL_STORE_NOTICE_ENABLED:"true",XTL_STORE_NOTICE_SANDBOX:"true",
+    XTL_STORE_NOTICE_DATABASE_URL:noticeURL,XTL_STORE_NOTICE_CHAT_ID:"-1001234567890",XTL_STORE_NOTICE_BOT_TOKEN:"1:"+"a".repeat(35)
   }).map(([key,value])=>[key,{type:"text",value}]))};
   const compatOptions={...options,workers:[{...worker,config:{...worker.config,env}}]};
   const mf=new Miniflare(compatOptions);
@@ -1262,6 +1273,24 @@ async function testCompatibility(c, options, callbackURL, groupURL) {
     await c.query("UPDATE dp.store_operations SET manual_state='closed' WHERE restaurant_id='opanquecao'");
     assert.equal((await submit(payload("ac1234a6",{phone:"51900000014"}))).status,423);
     assert.equal(await row("ac1234a6-1111-4111-8111-111111111111"),undefined);
+    const notice=async()=>mf.dispatchFetch(origin+"/__qa/store-notice");
+    const notices=async()=>(await (await mf.dispatchFetch(origin+"/__qa/store-notices")).json());
+    assert.equal((await notice()).status,200);assert.equal((await notice()).status,200);assert.deepEqual(await notices(),[]);
+    const setState=async state=>c.query("UPDATE dp.store_operations SET manual_state=$1,revision=revision+1,manual_override_until=now()+interval '1 hour' WHERE restaurant_id='opanquecao'",[state]);
+    await setState("open");
+    const ticks=await Promise.all([notice(),notice()]);
+    assert.ok(ticks.every(r=>r.status===200));
+    await notice(); // a boundary-stale observation is safe to check again
+    assert.equal((await notices()).length,1);assert.match((await notices())[0],/Panquecão aberto/);
+    await setState("closed");assert.equal((await notice()).status,200);await notice();
+    assert.equal((await notices()).length,2);assert.match((await notices())[1],/Panquecão fechado/);
+    await setState("open");
+    let uncertainTick=await notice();
+    if(uncertainTick.status===200&&(await notices()).length===2)uncertainTick=await notice();
+    assert.equal(uncertainTick.status,503);assert.equal((await notice()).status,200);
+    assert.equal((await notices()).length,3);
+    assert.deepEqual((await c.query("SELECT state FROM dp.xtl_store_notice_events ORDER BY id")).rows.map(x=>x.state),["sent","sent","uncertain"]);
+    console.log("PASS store notice Worker baseline, transition, concurrent ticks, uncertainty and no duplicate");
     console.log("PASS compatibility Worker: WhatsApp confirmation/uncertainty, guest delivery, scoped CPF registration, replay and closed store");
   } finally { await mf.dispose(); }
 }
@@ -1791,6 +1820,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("neon/migrations/119_telegram_nightly_reports.sql"));
     await c.query(read("rust/worker/hml/143_nightly_cash.sql"));
     await c.query(read("rust/worker/hml/146_telegram_group_commands.sql"));
+    await c.query(read("rust/worker/hml/147_store_notice.sql"));
     await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint),xtl_notify.order_message(uuid) TO xtl_notify_access");
     const callbackPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE telegram_callback_fixture LOGIN PASSWORD '"+callbackPass+"'; GRANT USAGE ON SCHEMA xtl_telegram TO telegram_callback_fixture; GRANT EXECUTE ON FUNCTION xtl_telegram.order_action(uuid,bigint,bigint,bigint,text),xtl_telegram.order_message(uuid,bigint,bigint) TO telegram_callback_fixture");
@@ -1810,7 +1840,15 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       await assert.rejects(groupRestricted.query("SELECT xtl_telegram.order_action($1,$2,$3,$4,$5)",[qa,-1001234567890,99,1234,"accept"]),denied);
       await assert.rejects(groupRestricted.query("SELECT xtl_nightly.snapshot($1)",["2030-01-01"]),denied);
     } finally {await groupRestricted.end();}
-    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database);
+    const noticePass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE store_notice_fixture LOGIN PASSWORD '"+noticePass+"'; GRANT USAGE ON SCHEMA xtl_notice TO store_notice_fixture; GRANT EXECUTE ON FUNCTION xtl_notice.snapshot(),xtl_notice.claim(boolean,integer,bigint),xtl_notice.finish(bigint,text,bigint) TO store_notice_fixture");
+    const noticeRestricted=await db(database,"store_notice_fixture",noticePass);
+    try {
+      await assert.rejects(noticeRestricted.query("SELECT * FROM dp.store_operations"),denied);
+      await assert.rejects(noticeRestricted.query("SELECT * FROM dp.xtl_store_notice_events"),denied);
+      assert.ok((await noticeRestricted.query("SELECT xtl_notice.snapshot() AS s")).rows[0].s);
+    } finally {await noticeRestricted.end();}
+    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database,"postgres://store_notice_fixture:"+noticePass+"@127.0.0.1:55433/"+database);
     await testNightly(c,database);
     await reader.end();
   } else
