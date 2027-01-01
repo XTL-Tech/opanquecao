@@ -138,6 +138,15 @@ async fn catalog(req: &Request, env: &Env, site: &str) -> Result<Response> {
     }
 }
 
+async fn panel_store(req:&Request,env:&Env,site:&str,body:Option<&Value>)->Result<Response>{
+    let flag=if body.is_some(){"XTL_PANEL_STORE_WRITE_ENABLED"}else{"XTL_PANEL_STORE_READ_ENABLED"};
+    if !enabled(env,flag){return fail(503,DOWN);}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(response)=>return Ok(response)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Horários restritos à administração.");}
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    match body{Some(body)=>super::panel_store::save(env,id,&owner,body).await,None=>super::panel_store::get(env,id,&owner).await}
+}
+
 fn valid_panel_uuid(s:&str)->bool {
     let b=s.as_bytes();
     b.len()==36 && matches!(b[14],b'1'..=b'8') && matches!(b[19],b'8'|b'9'|b'a'|b'A'|b'b'|b'B') &&
@@ -421,6 +430,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         let Ok(stream)=req.stream() else {return fail(400,"Dados inválidos.");};
         let Some(body)=reads::bounded(stream,120000).await else {return fail(400,"Dados inválidos.");};
         if body["action"]=="logout" {return logout(&req,env,&site).await;}
+        if body["action"]=="store_operations_save" {return panel_store(&req,env,&site,Some(&body)).await;}
         if matches!(body["action"].as_str(),Some("catalog_price"|"catalog_availability")) {return change_catalog(&req,env,&site,&body).await;}
         return staff_auth(env,&site,body).await;
     }
@@ -437,6 +447,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
     match actions[0].as_str() {
         "session"=>session(&req,env,&site).await,
         "catalog"=>catalog(&req,env,&site).await,
+        "store_operations"=>panel_store(&req,env,&site,None).await,
         "customers"|"orders"|"events"=>panel_data(&req,env,&site,actions[0].as_str()).await,
         "ad_playlist"=>ads(env).await,
         _=>fail(404,"Recurso não encontrado."),

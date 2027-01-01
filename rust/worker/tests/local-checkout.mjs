@@ -8,7 +8,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL) {
+async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -172,6 +172,12 @@ export default worker`,
               XTL_PANEL_CATALOG_WRITE_ENABLED: "true",
               XTL_PANEL_DATA_ENABLED: "true",
               XTL_PANEL_DATA_DATABASE_URL: dataURL,
+              XTL_PANEL_STORE_READ_ENABLED: "true",
+              XTL_PANEL_STORE_WRITE_ENABLED: "true",
+              XTL_PANEL_STORE_READ_DATABASE_URL: storeReadURL,
+              XTL_PANEL_STORE_WRITE_DATABASE_URL: storeWriteURL,
+              STORE_HOURS_MODE: "required",
+              STORE_HOURS_SOURCE: "neon",
               CATALOG_SOURCE: "neon",
               XTL_STAFF_AUTH_ENABLED: "true",
               XTL_STAFF_OWNER_EMAIL: "owner@example.test",
@@ -255,6 +261,21 @@ export default worker`,
     assert.equal(Number((await c.query("SELECT count(*) FROM dp.price_changes WHERE actor_id='staff-fixture'")).rows[0].count),2);
     assert.equal(Number((await c.query("SELECT count(*) FROM dp.catalog_availability_events WHERE actor_id='staff-fixture'")).rows[0].count),2);
 
+    const storeRead=await panel("store_operations","better-auth.session_token=staff");
+    assert.equal(storeRead.status,200);
+    const shop=await storeRead.json();
+    assert.equal(shop.status.open,true);assert.equal(shop.integrated,true);
+    assert.ok(shop.holidays.some(x=>x.name==="Páscoa"));
+    const saveStore=(fields)=>mf.dispatchFetch(origin+"/api/backoffice",{method:"POST",headers:{origin,cookie:"better-auth.session_token=staff","content-type":"application/json"},body:JSON.stringify({action:"store_operations_save",weeklySchedule:shop.config.weekly_schedule,acceptingOrders:true,manualState:"closed",overrideMinutes:60,revision:shop.config.revision,...fields})});
+    assert.equal((await saveStore({weeklySchedule:{}})).status,400);
+    const closedStore=await saveStore({});
+    assert.equal(closedStore.status,200);
+    const storeRev=(await closedStore.json()).revision;
+    assert.equal((await panel("store_operations","better-auth.session_token=staff").then(r=>r.json())).status.open,false);
+    assert.equal((await saveStore({})).status,409);
+    const openedStore=await saveStore({revision:storeRev,manualState:"open"});
+    assert.equal(openedStore.status,200);
+    assert.equal((await panel("store_operations","better-auth.session_token=staff").then(r=>r.json())).status.open,true);
     const auth=(body,site=origin)=>mf.dispatchFetch(origin+"/api/backoffice",{method:"POST",headers:{origin:site,"content-type":"application/json","cookie":"__Host-dpc_0102=customer"},body:JSON.stringify(body)});
     const staffEmail="owner@example.test";
     assert.equal((await auth({action:"login",email:staffEmail,password:"fixture-pass"},"https://other.invalid")).status,403);
@@ -732,12 +753,25 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("rust/worker/hml/118_staff_otp.sql"));
     await c.query(read("rust/worker/hml/119_catalog_write.sql"));
     await c.query(read("rust/worker/hml/120_panel_data.sql"));
+    await c.query(read("rust/worker/hml/121_panel_store.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role) VALUES('staff-fixture','owner@example.test','manager')");
     await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,amount_cents,state,headline,description,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,100,'active','Fixture','Synthetic ad','fixture','fixture')");
     const panelPass=randomBytes(16).toString("hex"), playlistPass=randomBytes(16).toString("hex"), catalogPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE session_fixture LOGIN PASSWORD '"+panelPass+"'; CREATE ROLE playlist_fixture LOGIN PASSWORD '"+playlistPass+"'");
     await c.query("GRANT USAGE ON SCHEMA dp TO session_fixture; GRANT SELECT(user_id,email,role,active) ON dp.staff TO session_fixture; GRANT USAGE ON SCHEMA xtl_public TO playlist_fixture; GRANT EXECUTE ON FUNCTION xtl_public.ad_playlist() TO playlist_fixture");
     await c.query("CREATE ROLE catalog_fixture LOGIN PASSWORD '"+catalogPass+"'; GRANT USAGE ON SCHEMA dp TO catalog_fixture; GRANT SELECT(id,data,revision,updated_at) ON dp.catalog TO catalog_fixture");
+    const storeReadPass=randomBytes(16).toString("hex"),storeWritePass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE store_reader_fixture LOGIN PASSWORD '"+storeReadPass+"'; GRANT USAGE ON SCHEMA xtl_panel_store TO store_reader_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_store.get(text,text) TO store_reader_fixture");
+    await c.query("CREATE ROLE store_writer_fixture LOGIN PASSWORD '"+storeWritePass+"'; GRANT USAGE ON SCHEMA xtl_panel_store TO store_writer_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_store.save(text,text,integer,jsonb,boolean,text,integer,jsonb) TO store_writer_fixture");
+    const sr=await db(database,"store_reader_fixture",storeReadPass);
+    await assert.rejects(sr.query("SELECT * FROM dp.orders"),denied);
+    await assert.rejects(sr.query("UPDATE dp.store_operations SET accepting_orders=true"),denied);
+    await assert.rejects(sr.query("SELECT xtl_panel_store.save(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)"),denied);
+    await sr.end();
+    const sw=await db(database,"store_writer_fixture",storeWritePass);
+    await assert.rejects(sw.query("SELECT * FROM dp.customers"),denied);
+    await assert.rejects(sw.query("UPDATE dp.store_operations SET accepting_orders=true"),denied);
+    await sw.end();
     const dataPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE data_fixture LOGIN PASSWORD '"+dataPass+"'; GRANT USAGE ON SCHEMA xtl_panel_data TO data_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_data.read(text,text,text,jsonb,boolean) TO data_fixture");
     const dataClient=await db(database,"data_fixture",dataPass);
@@ -785,6 +819,8 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       "postgres://otp_fixture:" + otpPass + "@127.0.0.1:55433/" + database,
       "postgres://catalog_writer_fixture:" + catalogWritePass + "@127.0.0.1:55433/" + database,
       "postgres://data_fixture:" + dataPass + "@127.0.0.1:55433/" + database,
+      "postgres://store_reader_fixture:" + storeReadPass + "@127.0.0.1:55433/" + database,
+      "postgres://store_writer_fixture:" + storeWritePass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);

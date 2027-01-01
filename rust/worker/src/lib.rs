@@ -9,6 +9,7 @@ mod store;
 mod sandbox_hook;
 mod telegram;
 mod panel_reads;
+mod panel_store;
 
 #[event(scheduled)]
 pub async fn scheduled(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
