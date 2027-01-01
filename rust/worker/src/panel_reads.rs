@@ -138,6 +138,53 @@ async fn catalog(req: &Request, env: &Env, site: &str) -> Result<Response> {
     }
 }
 
+fn valid_panel_uuid(s:&str)->bool {
+    let b=s.as_bytes();
+    b.len()==36 && matches!(b[14],b'1'..=b'8') && matches!(b[19],b'8'|b'9'|b'a'|b'A'|b'b'|b'B') &&
+      b.iter().enumerate().all(|(i,c)|if matches!(i,8|13|18|23){*c==b'-'}else{c.is_ascii_hexdigit()})
+}
+
+fn panel_term(s:&str,max:usize)->String {
+    s.split(|c:char|c.is_whitespace()||c.is_control()).filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" ")
+      .to_lowercase().chars().take(max).filter(|c|!matches!(*c,'%'|'_'|'\\')).collect()
+}
+
+fn panel_data_args(url:&Url,action:&str)->Option<Value> {
+    let params:std::collections::BTreeMap<String,String>=url.query_pairs().map(|(k,v)|(k.into_owned(),v.into_owned())).collect();
+    let get=|key:&str|params.get(key).map(String::as_str).unwrap_or("");
+    match action {
+        "customers"=>Some(json!({"term":panel_term(get("term"),71),"cursor":get("cursor").parse::<i64>().unwrap_or(0).clamp(0,10000)})),
+        "events"=>valid_panel_uuid(get("id")).then(||json!({"id":get("id")})),
+        "orders"=>{
+            let channel=get("channel");let status=get("status");
+            let before=get("before");let before_id=get("beforeId");
+            let cursor=valid_panel_uuid(before_id)&&before.len()<=40&&before.contains('T')&&before.ends_with('Z');
+            Some(json!({"term":panel_term(get("term"),66),"channel":if matches!(channel,"delivery"|"pickup"|"table"){channel}else{""},
+              "status":if matches!(status,"pending_customer"|"awaiting_acceptance"|"accepted"|"preparing"|"returned_to_attendant"|"completed"|"out_for_delivery"|"delivered"|"cancelled"){status}else{""},
+              "before":cursor.then_some(before),"beforeId":cursor.then_some(before_id)}))
+        },
+        _=>None
+    }
+}
+
+async fn panel_data(req:&Request,env:&Env,site:&str,action:&str)->Result<Response> {
+    if !enabled(env,"XTL_PANEL_DATA_ENABLED"){return fail(503,DOWN);}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(response)=>return Ok(response)};
+    if !actor["role"].as_str().is_some_and(catalog_role){return fail(403,"Acesso não autorizado para este perfil.");}
+    let Some(args)=panel_data_args(&req.url()?,action) else {return fail(400,"Identificador de pedido inválido.");};
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else {return fail(503,DOWN);};
+    let digital=enabled(env,"DIGITAL_ORDERS_ENABLED")||enabled(env,"UNIFIED_CPF_COMANDA_ENABLED");
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_DATA_DATABASE_URL").await else {return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_data.read($1,$2,$3,$4,$5)",&[&id,&owner,&action,&args,&digital]).await else {return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else {return fail(503,DOWN);};
+    match result["status"].as_u64(){
+        Some(200) if result["data"].is_array()=>{let mut out=serde_json::Map::new();out.insert(action.to_string(),result["data"].clone());reads::reply(200,Value::Object(out))},
+        Some(400)=>fail(400,"Identificador de pedido inválido."),
+        Some(403)=>fail(403,"Acesso não autorizado."),
+        _=>fail(503,DOWN),
+    }
+}
+
 fn formatted_price(raw:&Value)->Option<String>{
     let cents=raw.as_u64().filter(|v|(1..=1_000_000).contains(v))?;
     Some(format!("R$ {},{:02}",cents/100,cents%100))
@@ -390,6 +437,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
     match actions[0].as_str() {
         "session"=>session(&req,env,&site).await,
         "catalog"=>catalog(&req,env,&site).await,
+        "customers"|"orders"|"events"=>panel_data(&req,env,&site,actions[0].as_str()).await,
         "ad_playlist"=>ads(env).await,
         _=>fail(404,"Recurso não encontrado."),
     }
@@ -398,6 +446,15 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn panel_query_bounds() {
+        assert_eq!(panel_term("  BOB  %_\\  smith ",71),"bob  smith");
+        let url=Url::parse("https://hml.invalid/api/backoffice?action=orders&channel=invalid&status=bogus").unwrap();
+        let q=panel_data_args(&url,"orders").unwrap();
+        assert_eq!(q["status"],"");assert_eq!(q["channel"],"");assert!(q["before"].is_null());
+        assert!(!valid_panel_uuid("invalid"));
+        assert!(valid_panel_uuid("12345678-1234-4123-8123-123456789abc"));
+    }
     #[test]
     fn catalog_cents_are_integer_and_bounded() {
         assert_eq!(formatted_price(&json!(1150)).as_deref(),Some("R$ 11,50"));
