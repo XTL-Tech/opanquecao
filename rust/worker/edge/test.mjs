@@ -192,3 +192,30 @@ const treasurySnapshotResponse=await operations(new Request(origin+'/api/backoff
 });
 assert.equal(treasurySnapshotResponse.status,200);
 assert.equal((await operations(new Request(origin+'/api/backoffice',treasurySnapshotRequest),env)).status,503);
+
+// A selected native operation must never invoke the legacy provider when it fails.
+const nativeEnv={...env,XTL_ASAAS_CONSOLE_NATIVE_SANDBOX:'true',XTL_TELEGRAM_CALLBACK_SANDBOX:'true'};
+const routedNative=[];
+const nativeOnly=async request=>{
+  routedNative.push(new URL(request.url).pathname+new URL(request.url).search);
+  if(request.method==='POST')assert.deepEqual(await request.json(),{action:'fixture'});
+  return Response.json({error:'fixture failure'},{status:503});
+};
+for(const [path,options] of [
+  ['asaas-sandbox',{}],
+  ['asaas-sandbox?view=history',{}],
+  ['asaas-sandbox',post('{"action":"fixture"}')],
+  ['telegram-approval?setup=1',{}],
+  ['telegram-approval?setup=1',post('{"action":"fixture"}')],
+  ['telegram-approval',post('{"action":"fixture"}')],
+]){
+  assert.equal((await operations(new Request(origin+'/api/'+path,options),nativeEnv,nativeOnly)).status,503);
+}
+assert.deepEqual(routedNative,['/api/asaas-sandbox','/api/asaas-sandbox?view=history','/api/asaas-sandbox','/api/telegram-approval?setup=1','/api/telegram-approval?setup=1','/api/telegram-approval']);
+assert.equal((await operations(new Request(origin+'/api/telegram-approval?sector=bad',post('{}')),nativeEnv,nativeOnly)).status,503);
+assert.equal((await operations(new Request(origin+'/api/telegram-approval?setup=1',post('{}','https://else.invalid')),nativeEnv,nativeOnly)).status,403);
+assert.equal((await operations(new Request(origin+'/api/asaas-sandbox',post('{}','https://else.invalid')),nativeEnv,nativeOnly)).status,403);
+assert.equal((await operations(new Request(origin+'/api/asaas-sandbox'),nativeEnv)).status,503);
+assert.equal((await operations(new Request(origin+'/api/telegram-approval?setup=1'),nativeEnv)).status,503);
+assert.equal(routedNative.length,6);
+console.log('PASS selected native Asaas and Telegram routes; no fallback or unsupported sector');
