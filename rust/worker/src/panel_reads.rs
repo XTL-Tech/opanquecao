@@ -531,6 +531,67 @@ async fn ingredient_purchases(req:&Request,env:&Env,site:&str)->Result<Response>
     match result["status"].as_u64(){Some(200)=>match purchases_projection(&result,month.as_deref()){Some(v)=>reads::reply(200,v),None=>fail(503,DOWN)},Some(400)=>fail(400,"Mês inválido."),Some(403)=>fail(403,"Somente a gestão pode acessar compras."),_=>fail(503,DOWN)}
 }
 
+struct PurchaseSave<'a>{id:&'a str,name:String,name_key:String,supplier:String,unit:&'a str,quantity:u64,total:u64,date:&'a str,buyer_cnpj:Option<String>,document:String}
+impl PurchaseSave<'_>{
+    fn payload(&self)->Value{json!({"name":self.name,"nameKey":self.name_key,"supplier":self.supplier,"baseUnit":self.unit,"quantityBase":self.quantity,"totalCents":self.total,"purchasedOn":self.date,"buyerCnpj":self.buyer_cnpj,"documentRef":self.document})}
+    fn hash(&self)->String{
+        use sha2::Digest;
+        // Legacy JSON.stringify uses insertion order; a sorted serde_json map would change stored hashes.
+        let serialized=format!("{{\"name\":{},\"nameKey\":{},\"supplier\":{},\"baseUnit\":{},\"quantityBase\":{},\"totalCents\":{},\"purchasedOn\":{},\"buyerCnpj\":{},\"documentRef\":{}}}",
+            json!(self.name),json!(self.name_key),json!(self.supplier),json!(self.unit),self.quantity,self.total,json!(self.date),json!(self.buyer_cnpj),json!(self.document));
+        format!("{:x}",sha2::Sha256::digest(serialized.as_bytes()))
+    }
+}
+fn purchase_date_valid(s:&str)->bool{
+    let b=s.as_bytes();if b.len()!=10||b[4]!=b'-'||b[7]!=b'-'||!b.iter().enumerate().all(|(i,c)|matches!(i,4|7)||c.is_ascii_digit()){return false;}
+    let (Ok(y),Ok(m),Ok(d))=(s[..4].parse::<u32>(),s[5..7].parse::<u32>(),s[8..].parse::<u32>()) else{return false;};
+    let max=match m{1|3|5|7|8|10|12=>31,4|6|9|11=>30,2 if y%4==0&&(y%100!=0||y%400==0)=>29,2=>28,_=>0};
+    y>0&&d>0&&d<=max
+}
+fn purchase_save_args(body:&Value)->Option<PurchaseSave<'_>>{
+    use unicode_normalization::UnicodeNormalization;
+    let id=body["id"].as_str().filter(|s|valid_panel_uuid(s))?;
+    let name=customer_text(&body["name"],2,100)?;let name_key=name.nfc().collect::<String>().to_lowercase();
+    if !(2..=100).contains(&name_key.chars().count()){return None;}
+    let supplier=customer_text(&body["supplier"],2,120)?;
+    let (unit,scale)=match body["unit"].as_str()?{"g"=>("g",1),"kg"=>("g",1000),"ml"=>("ml",1),"l"=>("ml",1000),"un"=>("un",1),_=>return None};
+    let raw=match &body["quantity"]{Value::String(v)=>v.clone(),Value::Number(v)=>v.to_string(),_=>return None};
+    let q=raw.trim().replacen(',',".",1);let (whole,frac)=match q.split_once('.') {Some((w,f)) if !f.is_empty()=>(w,f),Some(_)=>return None,None=>(q.as_str(),"")};
+    if !(1..=9).contains(&whole.len())||frac.len()>3||!whole.bytes().chain(frac.bytes()).all(|b|b.is_ascii_digit()){return None;}
+    let whole=whole.parse::<u64>().ok()?;let fractional=if frac.is_empty(){0}else{frac.parse::<u64>().ok()?*10u64.pow(3-frac.len() as u32)};
+    let scaled=(whole*1000+fractional)*scale;if scaled%1000!=0||!(1000..=100000000000).contains(&scaled){return None;}
+    let quantity=scaled/1000;
+    let total=body["totalCents"].as_u64().or_else(||body["totalCents"].as_f64().filter(|v|v.fract()==0.0&&(1.0..=100000000.0).contains(v)).map(|v|v as u64)).filter(|v|(1..=100000000).contains(v))?;
+    let date=body["date"].as_str().filter(|s|purchase_date_valid(s))?;
+    let buyer_raw=if body["buyerCnpj"].is_null(){String::new()}else if let Some(s)=body["buyerCnpj"].as_str(){s.into()}else if let Some(n)=body["buyerCnpj"].as_number(){n.to_string()}else{return None;};
+    let buyer:String=buyer_raw.chars().filter(|c|!matches!(c,'.'|'/'|'-'|'\u{0009}'..='\u{000d}'|'\u{0020}'|'\u{00a0}'|'\u{1680}'|'\u{2000}'..='\u{200a}'|'\u{2028}'|'\u{2029}'|'\u{202f}'|'\u{205f}'|'\u{3000}'|'\u{feff}')).collect();
+    let buyer_cnpj=if buyer.is_empty(){None}else if buyer.len()==14&&buyer.bytes().all(|b|b.is_ascii_digit()){Some(buyer)}else{return None;};
+    let document=customer_text(&body["documentRef"],0,100)?;
+    Some(PurchaseSave{id,name,name_key,supplier,unit,quantity,total,date,buyer_cnpj,document})
+}
+async fn ingredient_purchase_save(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response>{
+    if !enabled(env,"XTL_PANEL_PURCHASES_WRITE_ENABLED"){return fail(503,DOWN);}
+    if !enabled(env,"LITE_ADMIN_ENABLED")&&!enabled(env,"DIGITAL_ORDERS_ENABLED"){return fail(403,"Somente a gestão pode acessar compras.");}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(r)=>return Ok(r)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Somente a gestão pode acessar compras.");}
+    if body.to_string().encode_utf16().count()>30000{return fail(400,"Dados inválidos ou muito extensos.");}
+    let Some(v)=purchase_save_args(body) else{return fail(400,"Confira os dados da compra.");};
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_PURCHASES_WRITE_DATABASE_URL").await else{return fail(503,DOWN);};
+    let payload=v.payload();let hash=v.hash();
+    let Ok(row)=db.query_one("SELECT xtl_panel_purchase_save.save($1,$2,$3,$4,$5)",&[&id,&owner,&v.id,&payload,&hash]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    match result["status"].as_u64(){
+       Some(200)=>{
+         let row=&result["purchase"];
+         if !row["id"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(v.id))||row["total_cents"].as_u64()!=Some(v.total)||row["quantity_base"].as_u64()!=Some(v.quantity)||row["base_unit"].as_str()!=Some(v.unit){return fail(503,DOWN);}
+         let Some(refs)=purchase_refs(v.total,v.quantity,v.unit)else{return fail(503,DOWN);};let mut out=serde_json::Map::new();
+         for field in ["id","ingredient_id","purchased_on","supplier","buyer_cnpj","document_ref","quantity_base","total_cents","created_by","created_at","name","base_unit"]{let Some(value)=row.get(field)else{return fail(503,DOWN);};out.insert(field.into(),value.clone());}
+         out.insert("references".into(),refs);reads::reply(200,json!({"purchase":out}))
+       },Some(400)=>fail(400,"Confira os dados da compra e a data."),Some(403)=>fail(403,"Somente a gestão pode acessar compras."),Some(409)=>fail(409,"Identificador de compra já utilizado com outros dados."),_=>fail(503,DOWN),
+    }
+}
+
 async fn change_catalog(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
     if !enabled(env,"XTL_PANEL_CATALOG_WRITE_ENABLED") {return fail(503,DOWN);}
     if !env.var("CATALOG_SOURCE").is_ok_and(|v|v.to_string()=="neon"){return fail(409,"Cardápio não vinculado ao banco.");}
@@ -766,6 +827,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         if body["action"]=="order_status" {return transition_order(&req,env,&site,&body).await;}
         if body["action"]=="order_paid" {return register_paid(&req,env,&site,&body).await;}
         if body["action"]=="customer_save" {return save_customer(&req,env,&site,&body).await;}
+        if body["action"]=="ingredient_purchase_save" {return ingredient_purchase_save(&req,env,&site,&body).await;}
         if matches!(body["action"].as_str(),Some("account_search"|"account_verify_phone")){return account_search(&req,env,&site,&body).await;}
         if body["action"]=="store_operations_save" {return panel_store(&req,env,&site,Some(&body)).await;}
         if matches!(body["action"].as_str(),Some("catalog_price"|"catalog_availability")) {return change_catalog(&req,env,&site,&body).await;}
@@ -797,6 +859,16 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn purchase_save_normalizes_exactly_and_hash_matches_node() {
+        let body=json!({"id":"12345678-1234-4123-8123-123456789abc","name":"  Ac\u{0327}u\u{0301}car   QA ","supplier":"Fornecedor\u{00a0}QA","unit":"kg","quantity":"0,125","totalCents":1300,"date":"2000-01-03","buyerCnpj":"00.000.000/0000-00","documentRef":" NF\n 1 "});
+        let v=purchase_save_args(&body).unwrap();
+        assert_eq!(v.name_key,"açúcar qa");assert_eq!(v.quantity,125);assert_eq!(v.total,1300);assert_eq!(v.buyer_cnpj.as_deref(),Some("00000000000000"));
+        assert_eq!(v.hash(),"e8591b3b2d076c300cdf9ded5c63e662b2444b9aabd100e3e207290c528a0a38");
+        let mut other=body.clone();other["unit"]=json!("g");other["quantity"]=json!("125");assert_eq!(purchase_save_args(&other).unwrap().hash(),v.hash());
+        for (key,value) in [("quantity",json!("0.0001")),("quantity",json!("0")),("quantity",json!("100000001")),("totalCents",json!(0)),("date",json!("2027-02-29")),("buyerCnpj",json!("123")),("id",json!("bad")),("unit",json!("__proto__"))]{let mut bad=body.clone();bad[key]=value;assert!(purchase_save_args(&bad).is_none(),"{key}");}
+        let mut bad=body.clone();bad["unit"]=json!("un");bad["quantity"]=json!("1,5");assert!(purchase_save_args(&bad).is_none());
+    }
     #[test]
     fn purchase_month_validation_and_exact_unit_references() {
         assert!(purchase_month_valid("2000-01"));assert!(purchase_month_valid("2100-12"));

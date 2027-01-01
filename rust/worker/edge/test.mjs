@@ -116,3 +116,11 @@ assert.equal(purchasesResponse.status,200);assert.equal(purchasesNative,true);
 assert.equal((await operations(new Request(purchasesUrl),env)).status,503);
 assert.equal((await operations(new Request(purchasesUrl+'&month=2027-02'),env,async()=>Response.json({}))).status,400);
 console.log('PASS native purchases GET dispatch and fail closed');
+const purchaseSaveRequest=post(JSON.stringify({action:'ingredient_purchase_save',id:'12345678-1234-4123-8123-123456789abc',name:'Insumo QA'}));
+let nativePurchaseSave=false;
+const purchaseSaveResponse=await operations(new Request(origin+'/api/backoffice',purchaseSaveRequest),env,async request=>{
+ nativePurchaseSave=true;assert.equal((await request.json()).action,'ingredient_purchase_save');return Response.json({purchase:{id:'12345678-1234-4123-8123-123456789abc'}});
+});
+assert.equal(purchaseSaveResponse.status,200);assert.equal(nativePurchaseSave,true);
+assert.equal((await operations(new Request(origin+'/api/backoffice',purchaseSaveRequest),env)).status,503);
+console.log('PASS native purchase save dispatch and fail closed');
