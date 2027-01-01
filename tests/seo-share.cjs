@@ -7,12 +7,30 @@ const path=require('node:path');
 const {JSDOM}=require('jsdom');
 const read=p=>fs.readFileSync(path.resolve(p),'utf8');
 const catalog=JSON.parse(read('cardapio.json'));
-const site='https://opanquecao.vercel.app';
+const site='https://opanquecao.com.br';
 const home=read('index.html');
 const homeDoc=new JSDOM(home).window.document;
 const profile=JSON.parse(read('ai/business.json'));
 const ld=JSON.parse(homeDoc.querySelector('script[type="application/ld+json"]').textContent);
 assert.equal(ld['@type'],'Restaurant');
+assert.equal(homeDoc.querySelector('link[rel=canonical]').href,site+'/');
+assert.equal(ld['@id'],site+'/#restaurante');
+assert.equal(homeDoc.querySelector('meta[property="og:url"]').content,site+'/');
+for(const name of ['privacidade.html','termos.html','franquias.html','turismo-nova-hartz.html']){
+ const doc=new JSDOM(read(name)).window.document;
+ assert.equal(doc.querySelector('link[rel=canonical]').href,site+'/'+name);
+}
+assert.match(read('privacidade.html'),/2027/);
+assert.match(read('privacidade.html'),/publicidade/);
+assert.match(read('termos.html'),/Parobé e Sapiranga/);
+assert.match(read('termos.html'),/direitos do consumidor/i);
+assert.ok(homeDoc.querySelector('footer a[href="/termos.html"]'));
+assert.match(read('robots.txt'),/Disallow: \/api\/customer-account/);
+for(const doc of ['llms.txt','llms-full.txt','ai/faq.md','ai/agents.md','ai/business.json']){
+ assert.doesNotMatch(read(doc),/opanquecao\.vercel\.app|restaurantguru|XTL-Tech|bot Telegram/i);
+ assert.match(read(doc),/api\/store-status/);
+}
+
 assert.equal(ld.name,'Disk Panquecão');
 assert.equal(ld.hasMenu,site+'/');
 assert.equal(ld.menu,site+'/');
@@ -38,15 +56,24 @@ assert.match(home,/infoSections = new Set\(\[[^\]]*'nossa-historia'/);
 
 assert.equal(homeDoc.querySelector('#shareCategory')?.hidden,true);
 const siteMap=read('sitemap.xml');
-assert.equal((siteMap.match(/<loc>/g)||[]).length,15,'Homepage + 12 categorias + turismo e franquias');
-for(const name of ['turismo-nova-hartz.html','franquias.html']){assert.ok(siteMap.includes('<loc>https://opanquecao.vercel.app/'+name+'</loc>'));assert.ok(read(name).includes('O Panquecão')||read(name).includes('Panquecão'));}
-assert.equal(new Set([...siteMap.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1])).size,15);
+assert.equal((siteMap.match(/<loc>/g)||[]).length,17,'Homepage + 12 categorias + turismo, franquias e políticas');
+for(const name of ['turismo-nova-hartz.html','franquias.html']){assert.ok(siteMap.includes('<loc>https://opanquecao.com.br/'+name+'</loc>'));assert.ok(read(name).includes('O Panquecão')||read(name).includes('Panquecão'));}
+const locations=[...siteMap.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1]);
+assert.equal(new Set(locations).size,17);
+for(const location of locations){
+ const url=new URL(location);
+ assert.equal(url.origin,site);
+ const localPath=url.pathname==='/'?'index.html':url.pathname.slice(1);
+ const page=new JSDOM(read(localPath)).window.document;
+ assert.equal(page.querySelector('link[rel=canonical]').href,location);
+ assert.doesNotMatch(page.querySelector('meta[name=robots]').content,/noindex/i);
+}
 assert.match(read('robots.txt'),/Disallow: \/api\/whatsapp-intent/);
-assert.match(read('robots.txt'),/Sitemap: https:\/\/opanquecao\.vercel\.app\/sitemap\.xml/);
-assert.equal(profile.delivery.cities.length,2);
+assert.match(read('robots.txt'),/Sitemap: https:\/\/opanquecao\.com\.br\/sitemap\.xml/);
+assert.equal(profile.delivery.cities.length,4);
 for(const city of profile.delivery.cities)assert.equal(city.standard_fee_brl,undefined,'Não anunciar taxa de entrega antiga');
-assert.match(profile.delivery.fee_policy,/NÃO é calculada/i);
-assert.equal(profile.orders.payment_method_collected_during_checkout,false);
+assert.match(profile.delivery.fee_policy,/confirma/i);
+assert.equal(profile.orders.online_payment_charged,false);
 assert.equal(profile.menu.category_pages.length,12);
 for(const doc of ['llms.txt','llms-full.txt','ai/faq.md','ai/agents.md']){
  assert.doesNotMatch(read(doc),/Taxas? (?:base|padrão|iniciais?) [^\n]{0,200}R\$\s*7|Nova Hartz R\$\s*7|Araricá R\$\s*10/i,doc+' taxas antigas');
@@ -123,5 +150,5 @@ assert.equal(total,82);
     'Deep-link abriu ficha errada');
  assert.match(d.querySelector('#productDialogContent form.order-form .order-primary').textContent,/30,00/,
     'Preço inicial do produto compartilhado não bate com catálogo');
- console.log('PASS SEO/COMPARTILHAMENTO: 12 páginas indexáveis, 82 produtos e links específicos, 15 URLs no sitemap, OG, Twitter, política comercial coerente e deep-link funcional.');
+ console.log('PASS SEO/COMPARTILHAMENTO: 12 páginas indexáveis, 82 produtos e links específicos, 17 URLs no sitemap, OG, Twitter, política comercial coerente e deep-link funcional.');
 })().catch(e=>{console.error(e);process.exitCode=1});

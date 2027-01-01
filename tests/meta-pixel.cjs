@@ -24,6 +24,8 @@ assert.equal(notice.hidden,false,'Preferência deve ser editável');
 d.getElementById('analyticsAccept').click();
 assert.equal(w.localStorage.getItem('disk-panquecao-analytics-consent-v1'),'accepted');
 assert.equal(typeof w.fbq,'function','Pixel precisa iniciar com consentimento');
+assert.ok(w.fbq.queue.some(args=>args[0]==='set' && args[1]==='autoConfig' && args[2]===false),'Não habilitar captura automática pelo SDK');
+assert.match(notice.textContent,/publicidade/);
 assert.equal(d.querySelectorAll('script[src*="fbevents.js"]').length,1,'Carregar SDK uma vez');
 const calls=()=>[...(w.fbq.queue||[])].filter(args=>args[0]==='track');
 assert.equal(calls().filter(args=>args[1]==='PageView').length,1);

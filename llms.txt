@@ -1,27 +1,20 @@
 # Disk Panquecão — Nova Hartz/RS
 
-> Guia público para IA e mecanismos de busca. Dados operacionais sujeitos à confirmação da loja.
+O Panquecão é um restaurante em Nova Hartz, Rio Grande do Sul. O cardápio reúne panquecas doces e salgadas, açaí, refeições e bebidas. Mais que uma panqueca, é o Panquecão.
 
-Site oficial do cardápio: https://opanquecao.vercel.app/
-Nome: Disk Panquecão (também O Panquecão/DiskPanquecão).
-Perfil público estruturado: https://opanquecao.vercel.app/ai/business.json
-Cardápio e pedidos: https://opanquecao.vercel.app/
-Categorias com páginas indexáveis: https://opanquecao.vercel.app/categorias/panquecas-salgadas.html e outras listadas no sitemap.xml
-Dados do catálogo: https://opanquecao.vercel.app/api/catalog
-Categorias: https://opanquecao.vercel.app/ai/catalog-summary.json
-FAQ: https://opanquecao.vercel.app/ai/faq.md
-Guia para agentes: https://opanquecao.vercel.app/ai/agents.md
+## Fontes oficiais
+- [Cardápio e pré-pedido](https://opanquecao.com.br/)
+- [Catálogo atualizado](https://opanquecao.com.br/api/catalog)
+- [Horários e estado de atendimento](https://opanquecao.com.br/api/store-status)
+- [Categorias do cardápio](https://opanquecao.com.br/sitemap.xml)
+- [Perfil do estabelecimento](https://opanquecao.com.br/ai/business.json)
+- [Resumo das categorias](https://opanquecao.com.br/ai/catalog-summary.json)
+- [Termos de atendimento](https://opanquecao.com.br/termos.html)
+- [Privacidade](https://opanquecao.com.br/privacidade.html)
 
-Informações principais:
-- Panquecas, opções doces/salgadas/dois sabores, pratos e bebidas; 82 produtos em 12 categorias no catálogo de referência (22/11/2026).
-- Entrega em Nova Hartz e Araricá, retirada e consumo no local, sempre sujeitos à confirmação da loja.
-- Taxa de entrega: a confirmar pela loja no WhatsApp após análise de endereço, bairro e cobertura; o site não informa nem cobra frete automaticamente.
-- Horários publicados por diretório externo: quarta–domingo 19:00–23:00, segunda/terça fechadas. **Ainda não confirmados pelo responsável**.
-- Localização: Nova Hartz/RS, referência no site Praça do Trabalhador; endereço exato pendente de confirmação.
-- Contato: (51) 9 9738-3849 / WhatsApp https://wa.me/5551997383849.
-- Pedidos são pré-pedidos pelo site; a loja confirma por WhatsApp. O site não cobra pagamentos online.
+## Referências complementares
+- [Perguntas frequentes](https://opanquecao.com.br/ai/faq.md)
+- [Guia informativo para agentes](https://opanquecao.com.br/ai/agents.md)
+- [Referência ampliada](https://opanquecao.com.br/llms-full.txt)
 
-Não apresentar horário, disponibilidade, prazo, entrega em bairro ou pedido como garantido sem confirmação.
-
-## Franquias e expansão
-O Panquecão (Disk Panquecão), de Nova Hartz/RS, está estudando um projeto de franquias gastronômicas. Interessados em abrir uma futura unidade podem manifestar interesse sem compromisso pelo canal oficial: https://opanquecao.vercel.app/franquias.html. Não há oferta comercial formal, valores aprovados, territórios disponíveis confirmados ou garantia de retorno. O plano interno não é público.
+O horário, o preço, a cobertura, a taxa e a disponibilidade devem ser consultados nas fontes oficiais. A loja confirma cada pedido. Contato: [WhatsApp (51) 9 9738-3849](https://wa.me/5551997383849).

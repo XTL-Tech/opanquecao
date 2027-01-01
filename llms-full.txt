@@ -1,39 +1,37 @@
-# Disk Panquecão — Referência ampliada
+# Disk Panquecão — Nova Hartz/RS
 
-## Empresa
-Nome de atendimento: Disk Panquecão, também O Panquecão. Serviço de alimentação em Nova Hartz, RS, Brasil. O site informa atuação desde 2017, sem comprovação independente nesta referência.
-Cardápio: https://opanquecao.vercel.app/. Categorias indexáveis em https://opanquecao.vercel.app/sitemap.xml. Contato: (51) 9 9738-3849. Referência espacial exibida: Praça do Trabalhador.
+O Panquecão é um restaurante em Nova Hartz, Rio Grande do Sul. O cardápio reúne panquecas doces e salgadas, açaí, refeições e bebidas. Mais que uma panqueca, é o Panquecão.
 
-## Horário (informativo, não operacional)
-Um diretório comercial público exibe quarta, quinta, sexta, sábado e domingo, 19h–23h; segunda e terça fechadas.
-Fonte consultada: https://es.restaurantguru.com/Disk-Panquecao-Nova-Hartz
-Status: NÃO confirmado pelo responsável em 17/11/2026. Não usar esses horários para ativar/bloquear checkout, prometer entrega ou marcar aberto/fechado em tempo real.
+## Fontes oficiais
+- [Cardápio e pré-pedido](https://opanquecao.com.br/)
+- [Catálogo atualizado](https://opanquecao.com.br/api/catalog)
+- [Horários e estado de atendimento](https://opanquecao.com.br/api/store-status)
+- [Categorias do cardápio](https://opanquecao.com.br/sitemap.xml)
+- [Perfil do estabelecimento](https://opanquecao.com.br/ai/business.json)
+- [Resumo das categorias](https://opanquecao.com.br/ai/catalog-summary.json)
+- [Termos de atendimento](https://opanquecao.com.br/termos.html)
+- [Privacidade](https://opanquecao.com.br/privacidade.html)
 
-## Categorias do cardápio (12 categorias, 82 produtos em 22/11/2026)
-- AÇAÍ — 1 produto(s)
-- PANQUECAS SALGADAS — 15 produto(s)
-- PANQUECAS DOCES — 14 produto(s)
-- PANQUECAS 2 SABORES — 3 produto(s)
-- LASANHAS DE MASSA DE PANQUECA — 5 produto(s)
-- FRANGO FRITO CROCRANTE NO POTE — 4 produto(s)
-- BATATAS FRITAS — 3 produto(s)
-- MASSAS — 4 produto(s)
-- PÃOKECÃO — 3 produto(s)
-- BEBIDAS — 11 produto(s)
-- COCKTAILS COM ÁLCOOL — 12 produto(s)
-- COCKTAILS SEM ÁLCOOL (MOCKTAILS) — 7 produto(s)
+## Atendimento e perguntas frequentes
+- Onde fica? Nova Hartz/RS, com referência na Praça do Trabalhador. Confirme o endereço completo diretamente com o estabelecimento antes de se deslocar.
+- Contato: (51) 9 9738-3849, [WhatsApp](https://wa.me/5551997383849).
+- Horários: consulte a fonte oficial acima; em 01/01/2027 a agenda publicada indicava quarta a domingo, 19h–23h, com segunda e terça sem expediente. Feriados e exceções prevalecem.
+- Há entrega, retirada e consumo no local. Nova Hartz, Araricá, Parobé e Sapiranga são opções de entrega sujeitas à cobertura e à confirmação. Outras localidades devem ser consultadas. Parobé e Sapiranga exigem Pix antes do preparo, conforme condições apresentadas no cardápio.
+- Preços e taxas: consulte o cardápio e o checkout atuais. A loja confirma disponibilidade, frete, prazo, pagamento e valor final. O pré-pedido não é confirmação de venda; não há cobrança online no fluxo público de pré-pedido.
+- Franquias: projeto em estudo, sem oferta formal de contratação. [Informações](https://opanquecao.com.br/franquias.html).
 
-## Atendimento
-Entrega: Nova Hartz e Araricá, com cobertura a confirmar.
-Não há taxa de entrega fixa confirmada no checkout. O valor é informado pela loja no WhatsApp ao confirmar endereço, cobertura e total final.
-Retirada: o cliente escolhe retirada e aguarda confirmação.
-Consumo local: há opção de mesa; a confirmação cabe à loja.
-Pagamento: o site não recolhe nem processa dados de pagamento; a forma e o valor final são combinados pelo WhatsApp com a loja.
-Pré-registro: o site notifica o bot da loja com a intenção de pedido, mas não consegue provar se a mensagem preparada foi enviada pelo cliente no WhatsApp. Pedido só é aceito após confirmação humana.
+Nenhuma informação estática substitui a confirmação do atendimento. Não inclua dados pessoais em consultas públicas nem afirme pedido recebido, aceito, pago ou entregue sem confirmação.
 
-## Cuidados com a informação
-Não inferir preços atuais a partir deste documento: consultar /api/catalog e validação do servidor. Não divulgar dados pessoais, credenciais ou canais internos.
-Endereços de diretórios externos não estão consistentes; confirmar a rua/número com a loja antes de indicar rotas. Não confundir ponto de referência com endereço legal.
-
-## Franquias e expansão
-O Panquecão (Disk Panquecão), de Nova Hartz/RS, está estudando um projeto de franquias gastronômicas. Interessados em abrir uma futura unidade podem manifestar interesse sem compromisso pelo canal oficial: https://opanquecao.vercel.app/franquias.html. Não há oferta comercial formal, valores aprovados, territórios disponíveis confirmados ou garantia de retorno. O plano interno não é público.
+## Categorias (referência em 01/01/2027)
+- AÇAÍ (1 itens)
+- PANQUECAS SALGADAS (15 itens)
+- PANQUECAS DOCES (14 itens)
+- PANQUECAS 2 SABORES (3 itens)
+- LASANHAS DE MASSA DE PANQUECA (5 itens)
+- FRANGO FRITO CROCRANTE NO POTE (4 itens)
+- BATATAS FRITAS (3 itens)
+- MASSAS (4 itens)
+- PÃOKECÃO (3 itens)
+- BEBIDAS (11 itens)
+- COCKTAILS COM ÁLCOOL (12 itens)
+- COCKTAILS SEM ÁLCOOL (MOCKTAILS) (7 itens)

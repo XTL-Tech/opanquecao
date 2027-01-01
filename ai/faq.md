@@ -1,31 +1,25 @@
 # Perguntas frequentes — Disk Panquecão
 
-### O que vende o Disk Panquecão?
-Panquecas doces, salgadas, opções de dois sabores, lanches, refeições, sobremesas, bebidas e complementos conforme cardápio disponível no site. A disponibilidade pode variar.
+## O que vende?
+Panquecas doces, salgadas, opções de dois sabores, açaí, lanches, refeições e bebidas, conforme [cardápio oficial](https://opanquecao.com.br/api/catalog).
 
-### Onde fica?
-Atua em Nova Hartz/RS, usando a Praça do Trabalhador como ponto de referência no site. O endereço de rua e número deve ser confirmado diretamente com a loja, pois diretórios externos divergem.
+## Onde fica?
+Em Nova Hartz/RS, com referência na Praça do Trabalhador. Confirme o endereço completo com a loja antes de se deslocar.
 
-### Qual é o horário?
-Um diretório de terceiros informa quarta a domingo, das 19h às 23h, e segunda e terça fechadas. O estabelecimento ainda não confirmou oficialmente esses horários para esta base. Não pressupor atendimento em feriados ou eventos.
+## Qual é o horário de atendimento?
+A agenda consultada em 01/01/2027 indicava quarta a domingo das 19h às 23h e segunda e terça sem atendimento. Feriados e exceções prevalecem. Consulte [horários e estado atual](https://opanquecao.com.br/api/store-status) e a loja.
 
-### Entrega em quais cidades?
-Nova Hartz e Araricá, sujeitas à cobertura e disponibilidade. A taxa de entrega não é calculada ou cobrada no checkout: a loja confirma o valor do frete e o total final pelo WhatsApp após receber o endereço. Não tratar taxas antigas como válidas.
+## Faz entrega e retirada?
+Sim, com opções de entrega, retirada e consumo no local sujeitas à confirmação. Nova Hartz, Araricá, Parobé e Sapiranga são opções cadastradas. Para Parobé e Sapiranga, a regra exige Pix antes do preparo e cobertura confirmada. Outras localidades devem ser consultadas. Consulte os valores de frete no checkout.
 
-### Posso retirar ou consumir no local?
-O site oferece pré-pedido para retirada e consumo no local com mesa identificada. A aceitação e o prazo são confirmados pela loja.
+## Como fazer um pedido?
+Confira os itens no [site oficial](https://opanquecao.com.br/), prepare o pré-pedido e envie a mensagem no WhatsApp quando solicitado. O registro da intenção não confirma o pedido; a loja confirma disponibilidade, prazo e valor final. O pré-pedido público não cobra pagamentos online.
 
-### Quais pagamentos são oferecidos?
-O checkout não pede forma de pagamento. A loja confirma diretamente pelo WhatsApp quais opções de pagamento estão disponíveis; não há cobrança online.
+## Como falar com a loja?
+[WhatsApp (51) 9 9738-3849](https://wa.me/5551997383849).
 
-### Quem confirma o pedido?
-O cliente prepara um pré-pedido pelo site; antes de abrir o WhatsApp, o sistema tenta registrar a intenção no bot da loja. O clique de registro não confirma que a mensagem foi de fato enviada pelo WhatsApp nem que o pedido foi aceito. A confirmação humana é obrigatória.
+## Onde consultar as condições?
+[Termos de atendimento](https://opanquecao.com.br/termos.html) e [Política de privacidade](https://opanquecao.com.br/privacidade.html).
 
-### Como falar com a loja?
-Telefone (51) 9 9738-3849; WhatsApp https://wa.me/5551997383849.
-
-### Como consultar preços atuais?
-Consultar o cardápio em https://opanquecao.vercel.app/ ou https://opanquecao.vercel.app/api/catalog. Preços e condições não devem ser inventados ou tratados como permanentes.
-
-### O Panquecão tem franquias?
-Existe um projeto de expansão em estudo, com captação de interessados sem compromisso. Consulte https://opanquecao.vercel.app/franquias.html. Não há confirmação de franquias em funcionamento nem de investimento, taxas, territórios ou condições comerciais aprovadas.
+## Existem franquias em funcionamento?
+O projeto está em estudo e não representa oferta formal de contratação. [Informações](https://opanquecao.com.br/franquias.html).
