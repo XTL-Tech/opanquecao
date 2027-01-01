@@ -15,6 +15,7 @@ fn observe(v:&Value)->Option<Observation>{
     if !matches!(status.reason,"emergency_closed"|"manual_open"|"manual_closed"|"scheduled_open"|"scheduled_closed"|"exception_open"|"exception_closed"){return None;}
     Some(Observation{open:status.open,minute,epoch_ms,revision})
 }
+pub(super) fn current_open(v:&Value)->Option<bool>{observe(v).map(|s|s.open)}
 fn message(open:bool,minute:u16)->Option<String>{
     if minute>=1440{return None;}
     let time=format!("{:02}:{:02}",minute/60,minute%60);
