@@ -120,7 +120,7 @@ body .local-photo figcaption a, .story-photo figcaption a { font-weight:400; tex
 #productDialogTitle .dialog-category-separator { display:none; }
 #productDialogTitle .dialog-product-name { display:block; font-size:clamp(1.3rem,3.5vw,1.7rem); }
 #productDialogContent > .item-photo { max-width:none; margin:0 0 12px; }
-#productDialogContent > .item-photo img { display:block; width:100%; height:clamp(130px,25dvh,230px); object-fit:cover; }
+#productDialogContent > .item-photo img { display:block; width:100%; height:clamp(130px,23dvh,210px); object-fit:cover; }
 body>header.gourmet-header .site-tabs .nav-compact { display:none; }
 @media(max-width:759px) {
   body>header.gourmet-header .site-tabs:has(.nav-compact) { display:grid!important; grid-template-columns:1.15fr 1fr 1fr .9fr .9fr; gap:0; }
@@ -232,3 +232,57 @@ body>footer.gourmet-footer .footer-categories>summary:focus-visible {
 }
 .gourmet-partners .xtl-wordmark,.gourmet-partners .xtl-visit { margin:0; min-height:0; }
 .gourmet-partners .xtl-wordmark img { width:92px; }
+
+/* Compact entry: one brand message, stable menu action and optional week view. */
+body .premium-hero .hero-section-label {
+  position:absolute; width:1px; height:1px; min-height:0; overflow:hidden;
+  clip-path:inset(50%); white-space:nowrap; margin:0; padding:0;
+}
+body .premium-hero { min-height:0; }
+body .premium-hero-copy { padding-block:18px; }
+body .premium-hero .premium-cta { width:100%; max-width:26rem; justify-content:space-between; min-height:44px; padding:8px 16px; }
+body .premium-hero .store-hours { margin-top:8px; }
+#storeWeek { margin-top:0; }
+#storeWeek[hidden] { display:none; }
+#storeWeekSummary {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  min-height:44px; list-style:none; cursor:pointer; color:#fff4dd;
+  font-size:.9rem; font-weight:600; line-height:1.35;
+}
+#storeWeekSummary::-webkit-details-marker { display:none; }
+#storeWeekSummary::after {
+  content:""; width:7px; height:7px; flex:none; margin:0 5px 4px 0;
+  border-right:2px solid currentColor; border-bottom:2px solid currentColor;
+  transform:rotate(45deg);
+}
+#storeWeek[open] #storeWeekSummary::after { transform:rotate(225deg); margin-bottom:0; }
+#storeWeekSummary:focus-visible { outline:2px solid #fff4dd; outline-offset:2px; }
+body .premium-hero .hero-toggle { top:8px; right:8px; }
+body .premium-hero-media > .photo-note { font-size:.65rem; bottom:7px; right:8px; }
+body .category-home { padding-top:14px!important; }
+@media(max-width:700px) {
+  body>header.gourmet-header .gourmet-header-inner.container { padding-top:6px; }
+  body>header.gourmet-header .restaurant-logo img { width:44px!important; }
+  body>header.gourmet-header .brand-caption { gap:1px; }
+  body>header.gourmet-header .brand-caption .brand-stars { display:none; }
+  body .premium-hero-media { height:clamp(105px,32vw,170px); }
+  body .premium-hero-copy { padding:8px 16px 6px; }
+  body .premium-hero-media::after { background:linear-gradient(0deg,var(--g-wine),transparent 21%); }
+  body .category-home h2 { margin:4px 0 10px; font-size:1.3rem; }
+}
+@media(min-width:701px) {
+  body .premium-hero { min-height:230px; grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr); }
+  body .premium-hero-media { height:100%; min-height:230px; max-height:300px; }
+  body .premium-hero-copy { padding:18px clamp(24px,5vw,80px); }
+}
+body .premium-hero { width:100%; }
+@media(min-width:701px) {
+  body .premium-hero { width:min(100%,1200px); margin:10px auto 0; border-radius:14px; }
+  body .premium-hero-copy { padding-inline:clamp(20px,4vw,64px); }
+}
+body #categoryHome #categoriesTitle:not(:focus-visible) {
+  position:absolute; width:1px; height:1px; overflow:hidden;
+  clip-path:inset(50%); white-space:nowrap; margin:0; padding:0;
+}
+body #categoryHome .premium-search { margin-block:0 14px; }
+body #categoryHome { padding-top:8px!important; }

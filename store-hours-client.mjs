@@ -3,6 +3,7 @@ const label = document.getElementById('storeOpenStatus');
 const today = document.getElementById('storeToday');
 const week = document.getElementById('storeWeek');
 const weekList = document.getElementById('storeWeekList');
+const weekSummary = document.getElementById('storeWeekSummary');
 const days = ['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
 const mondayFirst = [1,2,3,4,5,6,0];
 const shortDays = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
@@ -63,7 +64,7 @@ function renderSelectedDay() {
 function renderHours(data) {
   calendarHours=days.map((_,i)=>dayShift(data?.weeklySchedule?.[i]));
   if(calendarHours.includes(null)){
-    calendarHours=null;week.hidden=true;today.hidden=true;return;
+    calendarHours=null;week.hidden=true;week.open=false;today.hidden=true;return;
   }
   currentDay=dayIndex(data.date);
   if(data.date!==calendarDate){selectedDay=currentDay;calendarDate=data.date;}
@@ -80,6 +81,9 @@ function renderHours(data) {
     weekList.replaceChildren(...cells);
   }
   for(const btn of weekList.querySelectorAll('button'))btn.classList.toggle('regular-closed',!calendarHours[Number(btn.dataset.day)]);
+  const regular=['scheduled_open','scheduled_closed'].includes(data.reason);
+  const text=regular&&currentDay!==null?'Hoje: '+(calendarHours[currentDay]||'não abre'):'Horários da semana';
+  if(weekSummary.textContent!==text)weekSummary.textContent=text;
   week.hidden=false;
   renderSelectedDay();
 }

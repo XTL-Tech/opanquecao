@@ -37,7 +37,11 @@ assert.match(storySection, /Vista de Nova Hartz, com a cidade aos pés dos morro
 assert.match(storySection, /CC BY-SA 4\.0/);
 assert.doesNotMatch(storySection, /\+5 mil|10 anos/);
 assert.match(html, /<small>MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO<\/small>/);
-assert.match(html, /id="premiumTitle">MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO<\/h2>/);
+assert.match(html, /id="premiumTitle">Cardápio<\/h2>/);
+assert.equal((html.split('<div id="analyticsNotice"')[0].match(/MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO/g)||[]).length,1,"Uma única exibição do slogan na abertura");
+assert.doesNotMatch(html, /id="premiumHeroText"|class="premium-eyebrow"/);
+assert.doesNotMatch(slider, /cta\.href|cta\.textContent/,"A entrada do cardápio deve ser constante");
+assert.match(html, /<details id="storeWeek" hidden>/);
 assert.doesNotMatch(slider, /premiumTitle|slide\.title|slide\.closing/,'O título da marca não varia na rotação');
 assert.doesNotMatch(read('visual-release.css'), /\.brand-caption small\s*\{[^}]*display\s*:\s*none/,'O slogan deve estar visível no cabeçalho');
 assert.match(html, /<h2>MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO<span class="brand-stars"/);

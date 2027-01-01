@@ -20,12 +20,16 @@ async function check(request, expected, ok=true){
   assert.equal(get('storeOpenStatus').textContent,'Loja fechada agora');
   assert.equal(get('storeToday').textContent,'Hoje, domingo: 19h às 23h');
   assert.equal(get('storeWeek').hidden,false);
+  assert.equal(get('storeWeek').open,false,'Calendário recolhido por padrão');
+  assert.equal(get('storeWeekSummary').textContent,'Hoje: 19h às 23h');
+  get('storeWeek').open=true;
   const clickable=[...get('storeWeekList').querySelectorAll('button')];
   assert.equal(clickable.length,7);
   assert.equal(clickable[6].getAttribute('aria-current'),'date');
   assert.equal(clickable[6].getAttribute('aria-pressed'),'true');
   clickable[0].click();
   assert.equal(get('storeToday').textContent,'Segunda-feira: fechado');
+  assert.equal(get('storeWeekSummary').textContent,'Hoje: 19h às 23h','Dia escolhido não altera o resumo de hoje');
   assert.equal(clickable[0].getAttribute('aria-pressed'),'true');
   assert.equal(clickable[6].getAttribute('aria-pressed'),'false');
   clickable[2].click();
@@ -36,7 +40,7 @@ async function check(request, expected, ok=true){
  await check({...base,date:'2026-12-21'},(w,d,get)=>assert.equal(get('storeToday').textContent,'Hoje, segunda: não abre'));
  await check({...base,open:true,reason:'scheduled_open'},(w,d,get)=>assert.equal(get('storeOpenStatus').textContent,'Loja aberta agora'));
  await check({...base,reason:'exception_closed'},(w,d,get)=>{
-  assert.equal(get('storeToday').textContent,'Hoje, domingo: horário especial');assert.match(get('storeOpenStatus').textContent,/horário especial/);
+  assert.equal(get('storeToday').textContent,'Hoje, domingo: horário especial');assert.match(get('storeOpenStatus').textContent,/horário especial/);assert.equal(get('storeWeekSummary').textContent,'Horários da semana');
  });
  await check({...base,reason:'manual_closed'},(w,d,get)=>assert.equal(get('storeToday').textContent,'Hoje, domingo: veja a situação da loja acima'));
  await check({...base,reason:'emergency_closed'},(w,d,get)=>assert.equal(get('storeToday').textContent,'Hoje, domingo: veja a situação da loja acima'));
