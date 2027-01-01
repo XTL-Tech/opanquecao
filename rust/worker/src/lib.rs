@@ -10,6 +10,7 @@ mod sandbox_hook;
 mod telegram;
 mod telegram_callback;
 mod telegram_render;
+mod telegram_group;
 mod nightly;
 mod panel_reads;
 mod treasury;

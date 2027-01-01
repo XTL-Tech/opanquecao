@@ -15,7 +15,7 @@ fn integer(v:&Value) -> Option<u64> {
     })?;
     (n<=SAFE).then_some(n)
 }
-fn money(n:u64)->String {
+pub(super) fn money(n:u64)->String {
     let whole=(n/100).to_string();
     let mut grouped=String::new();
     for (i,ch) in whole.chars().enumerate() {
@@ -24,7 +24,7 @@ fn money(n:u64)->String {
     }
     format!("R$\u{a0}{grouped},{:02}",n%100)
 }
-fn render(s:&Value)->Option<String> {
+pub(super) fn render(s:&Value)->Option<String> {
     let date=s["date"].as_str()?;
     if date.len()!=10 || date.starts_with("0000") {return None;}
     let day=NaiveDate::parse_from_str(date,"%Y-%m-%d").ok()?;

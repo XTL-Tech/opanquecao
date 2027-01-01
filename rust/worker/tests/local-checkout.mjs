@@ -73,6 +73,7 @@ async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL,
                 contents: `
 import worker from './worker/shim.mjs'
 const edits=[]
+const groupReplies=[]
 const localFetch=globalThis.fetch.bind(globalThis)
 globalThis.fetch=async req=>{
  if(req.url==='https://asaas.invalid/v3/checkouts'){
@@ -102,6 +103,10 @@ globalThis.fetch=async req=>{
    const body=await req.json()
    const reject=()=>Response.json({ok:false})
    if(req.method!=='POST'||body.chat_id!==-1001234567890) return reject()
+   if(!body.reply_markup){
+     if(typeof body.text!=='string'||!body.text.startsWith('🧪 TESTE')||!(/Frete registrado|RESUMO DE CAIXA|Pedido não localizado|Comandos:|indisponível/.test(body.text)))return reject()
+     groupReplies.push(body.text);return Response.json({ok:true,result:{message_id:120+groupReplies.length,chat:{id:body.chat_id}}})
+   }
    const buttons=body.reply_markup.inline_keyboard[0]
    const id=buttons[0].callback_data.slice(7)
    if(buttons[0].callback_data!=='accept:'+id||buttons[1].callback_data!=='reject:'+id) return reject()
@@ -171,6 +176,7 @@ globalThis.fetch=async req=>{
 export default class extends worker {
  async fetch(req) {
    if(new URL(req.url).pathname==='/__qa/telegram-edits') return Response.json(edits);
+   if(new URL(req.url).pathname==='/__qa/telegram-group-replies') return Response.json(groupReplies);
    return super.fetch(req);
  }
 }`,
@@ -1131,7 +1137,7 @@ export default class extends worker {
   }
   return options;
 }
-async function testCompatibility(c, options, callbackURL) {
+async function testCompatibility(c, options, callbackURL, groupURL) {
   const worker = options.workers[0];
   // Miniflare v5 keeps bindings under worker.config.env. Preserve the
   // original options and build a distinct compatibility fixture.
@@ -1140,7 +1146,8 @@ async function testCompatibility(c, options, callbackURL) {
     XTL_CHECKOUT_COMPAT_SANDBOX:"true",DIGITAL_ORDERS_ENABLED:"false",UNIFIED_CPF_COMANDA_ENABLED:"true",
     DELIVERY_ACCOUNT_REQUIRED:"false",PANQUECOINS_CLUB_ENABLED:"true",
     XTL_TELEGRAM_RECEIPTS_SANDBOX:"true",XTL_TELEGRAM_CALLBACK_SANDBOX:"true",XTL_TELEGRAM_DETAIL_SANDBOX:"true",
-    XTL_TELEGRAM_CALLBACK_SECRET:"q".repeat(48),XTL_TELEGRAM_CALLBACK_DATABASE_URL:callbackURL
+    XTL_TELEGRAM_CALLBACK_SECRET:"q".repeat(48),XTL_TELEGRAM_CALLBACK_DATABASE_URL:callbackURL,
+    XTL_TELEGRAM_GROUP_SANDBOX:"true",XTL_TELEGRAM_GROUP_DATABASE_URL:groupURL,XTL_TELEGRAM_BOT_USERNAME:"Panquecao_Bot"
   }).map(([key,value])=>[key,{type:"text",value}]))};
   const compatOptions={...options,workers:[{...worker,config:{...worker.config,env}}]};
   const mf=new Miniflare(compatOptions);
@@ -1210,6 +1217,27 @@ async function testCompatibility(c, options, callbackURL) {
     const delivery=payload("ac1234a3",{phone:"51900000013",fulfillment:{type:"delivery",city:"Nova Hartz",neighborhood:"Centro",street:"Rua Sintética",number:"1",complement:"",reference:""}});
     assert.equal((await submit(delivery)).status,201);
     assert.equal((await row(delivery.requestId)).account_subject,null);
+    const group=async(message_id,text,patch={},secret="q".repeat(48))=>mf.dispatchFetch(origin+"/api/telegram-approval",{
+      method:"POST",headers:{"content-type":"application/json","x-telegram-bot-api-secret-token":secret},
+      body:JSON.stringify({message:{message_id,chat:{id:-1001234567890,type:"supergroup"},from:{id:1234,is_bot:false},text,...patch}})
+    });
+    const replies=async()=>(await (await mf.dispatchFetch(origin+"/__qa/telegram-group-replies")).json());
+    assert.equal((await group(99,"/frete AC1234A3 12,50",{},"wrong")).status,403);
+    assert.equal((await group(99,"/frete AC1234A3 99,99",{chat:{id:-1001234567891,type:"supergroup"}})).status,200);
+    assert.deepEqual(await replies(),[]);
+    assert.equal((await group(99,"/frete@Panquecao_Bot AC1234A3 12,50")).status,200);
+    assert.equal((await c.query("SELECT delivery_fee_cents FROM dp.orders WHERE request_id=$1",[delivery.requestId])).rows[0].delivery_fee_cents,1250);
+    assert.equal((await replies()).length,1);
+    assert.ok((await replies())[0].includes("12,50"));
+    assert.equal((await group(99,"/frete AC1234A3 99,99")).status,200);
+    assert.equal((await replies()).length,1);
+    assert.equal((await c.query("SELECT delivery_fee_cents FROM dp.orders WHERE request_id=$1",[delivery.requestId])).rows[0].delivery_fee_cents,1250);
+    assert.equal((await group(100,"/caixa hoje")).status,200);
+    assert.equal((await replies()).length,2);
+    assert.ok((await replies())[1].includes("RESUMO DE CAIXA"));
+    assert.ok((await replies())[1].includes("Total registrado (recebido)"));
+    assert.equal((await group(100,"/caixa hoje")).status,200);
+    assert.equal((await replies()).length,2);
     const linked=payload("ac1234a4",{phone:"51900000000",linkAccount:true});
     assert.equal((await submit(linked)).status,401);
     assert.equal((await submit({...linked,name:"Outro"},cookie)).status,403);
@@ -1239,8 +1267,6 @@ async function testCompatibility(c, options, callbackURL) {
 }
 async function testNightly(c,database) {
   const denied = error => error.code==="42501";
-  await c.query(read("neon/migrations/119_telegram_nightly_reports.sql"));
-  await c.query(read("rust/worker/hml/143_nightly_cash.sql"));
   const day=async(t)=>(await c.query("SELECT xtl_nightly.report_day($1)::text AS d",[t])).rows[0].d;
   assert.equal(await day("2030-01-02T02:05:00Z"),"2030-01-01");
   assert.equal(await day("2030-01-02T03:59:00Z"),"2030-01-01");
@@ -1762,6 +1788,9 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await notifyRestricted.end();
     await c.query(read("rust/worker/hml/144_telegram_order_receipts.sql"));
     await c.query(read("rust/worker/hml/145_telegram_order_message.sql"));
+    await c.query(read("neon/migrations/119_telegram_nightly_reports.sql"));
+    await c.query(read("rust/worker/hml/143_nightly_cash.sql"));
+    await c.query(read("rust/worker/hml/146_telegram_group_commands.sql"));
     await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint),xtl_notify.order_message(uuid) TO xtl_notify_access");
     const callbackPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE telegram_callback_fixture LOGIN PASSWORD '"+callbackPass+"'; GRANT USAGE ON SCHEMA xtl_telegram TO telegram_callback_fixture; GRANT EXECUTE ON FUNCTION xtl_telegram.order_action(uuid,bigint,bigint,bigint,text),xtl_telegram.order_message(uuid,bigint,bigint) TO telegram_callback_fixture");
@@ -1773,7 +1802,15 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       await assert.rejects(cbRestricted.query("SELECT xtl_notify.order_message($1)",[qa]),denied);
       await assert.rejects(cbRestricted.query("SELECT xtl_notify.finish_order_confirmed($1,$2,$3)",[qa,-1001234567890,99]),denied);
     } finally {await cbRestricted.end();}
-    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database);
+    const groupPass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE telegram_group_fixture LOGIN PASSWORD '"+groupPass+"'; GRANT USAGE ON SCHEMA xtl_telegram TO telegram_group_fixture; GRANT EXECUTE ON FUNCTION xtl_telegram.group_command(bigint,bigint,bigint,text,text,integer) TO telegram_group_fixture");
+    const groupRestricted=await db(database,"telegram_group_fixture",groupPass);
+    try {
+      await assert.rejects(groupRestricted.query("SELECT * FROM dp.orders"),denied);
+      await assert.rejects(groupRestricted.query("SELECT xtl_telegram.order_action($1,$2,$3,$4,$5)",[qa,-1001234567890,99,1234,"accept"]),denied);
+      await assert.rejects(groupRestricted.query("SELECT xtl_nightly.snapshot($1)",["2030-01-01"]),denied);
+    } finally {await groupRestricted.end();}
+    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database);
     await testNightly(c,database);
     await reader.end();
   } else

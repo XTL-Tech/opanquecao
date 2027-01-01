@@ -71,6 +71,9 @@ async fn process(mut req:Request,env:&Env)->std::result::Result<(),u16>{
     if id.is_empty() || !id.bytes().all(|b|b.is_ascii_digit()) || !(30..=100).contains(&key.len()) ||
         !key.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_".contains(&b)){return Err(503);}
     let data=super::reads::bounded(req.stream().map_err(|_|400u16)?,262144).await.ok_or(400u16)?;
+    if data.get("message").is_some() && data.get("callback_query").is_none(){
+        return super::telegram_group::process(env,&data,chat,&token).await;
+    }
     let Some(command)=parse(&data,chat) else{return Ok(());};
     let db=super::postgres::connect(env,"XTL_TELEGRAM_CALLBACK_DATABASE_URL").await.map_err(|_|503u16)?;
     let result:Value=db.query_one("SELECT xtl_telegram.order_action($1::text::uuid,$2,$3,$4,$5)",

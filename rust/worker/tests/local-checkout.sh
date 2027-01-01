@@ -24,6 +24,7 @@ sed -i 's/!host.ends_with(".neon.tech")/host != "127.0.0.1"/;s/5432/55433/g;s/Ss
 sed -i 's|https://api.telegram.org/bot{token}/sendMessage|https://telegram.invalid/botfixture/sendMessage|' "$tmp/rust/worker/src/telegram.rs"
 sed -i 's|https://api.telegram.org/bot{token}/answerCallbackQuery|https://telegram.invalid/botfixture/answerCallbackQuery|' "$tmp/rust/worker/src/telegram_callback.rs"
 sed -i 's|https://api.telegram.org/bot{token}/editMessageText|https://telegram.invalid/botfixture/editMessageText|' "$tmp/rust/worker/src/telegram_callback.rs"
+sed -i 's|https://api.telegram.org/bot{token}/sendMessage|https://telegram.invalid/botfixture/sendMessage|' "$tmp/rust/worker/src/telegram_group.rs"
 # Private QA trigger exists only in the disposable build.
 sed -i '1i mod asaas;' "$tmp/rust/worker/src/lib.rs"
 sed -i '/^pub async fn main(req: Request, env: Env, _ctx: Context)/a\    if req.path() == "/__qa/hook" { return asaas::webhook(req,&env).await; } if req.path() == "/__qa/review" { let id = req.headers().get("x-record")?.unwrap_or_default(); return asaas::confirm_absent(&env,"fixture",&id).await; } if req.path() == "/__qa/asaas" { let scenario = req.headers().get("x-fixture")?.unwrap_or_default(); return asaas::checkout(&env, &scenario).await; } if req.path() == "/__qa/notify" { return telegram::process(&env).await; }' "$tmp/rust/worker/src/lib.rs"
