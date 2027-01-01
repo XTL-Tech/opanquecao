@@ -56,7 +56,7 @@ async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL,
 
   const origin = "https://checkout.example";
   const hookToken = randomBytes(32).toString("hex");
-  const mf = new Miniflare({
+  const options = {
     cf: false,
     host: "127.0.0.1",
     workers: [
@@ -101,6 +101,11 @@ globalThis.fetch=async req=>{
    if(id.startsWith('f1234567')) {
      if(!body.text.includes('Retirada')||!body.text.includes('R$ 10,50')||body.text.includes('51900000001')) return reject()
      return Response.json({ok:true,result:{message_id:19,chat:{id:body.chat_id}}})
+   }
+   if(id.startsWith('ac1234a')) {
+     if(!body.text.includes('Pré-pedido WhatsApp')||!body.text.includes('aguardando cliente')) return reject()
+     if(id.startsWith('ac1234a2')) return Response.json({ok:true,result:{message_id:20,chat:{id:-1}}})
+     return Response.json({ok:true,result:{message_id:21,chat:{id:body.chat_id}}})
    }
    if(id.startsWith('abcde123')) return Response.json({ok:true,result:{message_id:18,chat:{id:-1}}})
    return new Response('invalid JSON',{status:200})
@@ -255,7 +260,8 @@ export default worker`,
         },
       },
     ],
-  });
+  };
+  const mf = new Miniflare(options);
   try {
     const panel = (action, cookie) => mf.dispatchFetch(origin+"/api/backoffice?action="+action, {headers:cookie?{cookie}:{}});
     assert.equal((await panel("session")).status,401);
@@ -1103,6 +1109,76 @@ export default worker`,
     bridge.close();
     await mf.dispose();
   }
+  return options;
+}
+async function testCompatibility(c, options) {
+  const env=options.workers[0].env;
+  for(const [key,value] of Object.entries({
+    XTL_CHECKOUT_COMPAT_SANDBOX:"true",DIGITAL_ORDERS_ENABLED:"false",UNIFIED_CPF_COMANDA_ENABLED:"true",
+    DELIVERY_ACCOUNT_REQUIRED:"false",PANQUECOINS_CLUB_ENABLED:"true"
+  })) env[key]={type:"text",value};
+  const mf=new Miniflare(options);
+  const origin="https://checkout.example";
+  const cookie="__Host-dpc_"+Buffer.from("better-auth.session_token").toString("hex")+"=alpha";
+  const payload=(prefix,patch={})=>({
+    requestId:prefix+"-1111-4111-8111-111111111111",name:"Teste",phone:"51900000011",
+    note:"",challenge:"good",fulfillment:{type:"pickup"},
+    lines:[{category:"bebidas",product:"Suco",option:"Único",quantity:1,note:""}],...patch
+  });
+  const submit=async(body,session="")=>{
+    const r=await mf.dispatchFetch(origin+"/api/whatsapp-intent",{
+      method:"POST",headers:{origin,"content-type":"application/json",cookie:session},body:JSON.stringify(body)
+    });
+    return {status:r.status,body:await r.json()};
+  };
+  const row=async id=>(await c.query("SELECT o.status,o.telegram_state,o.account_subject,o.comanda_id::text,o.fulfillment,q.state,q.attempts FROM dp.orders o JOIN dp.xtl_order_outbox q USING(request_id) WHERE request_id=$1",[id])).rows[0];
+  try {
+    await c.query("UPDATE dp.store_operations SET manual_state='open',manual_override_until=now()+interval '1 hour' WHERE restaurant_id='opanquecao'");
+    const settings=await (await mf.dispatchFetch(origin+"/api/order-config")).json();
+    assert.equal(settings.digitalOrders,false);assert.equal(settings.cpfComanda,true);
+    assert.equal(settings.deliveryAccountRequired,false);assert.equal(settings.panqueCoinsEnrollment,true);
+    assert.equal(settings.testMode,true);assert.equal(settings.siteKey,"fixture");
+    const pickup=payload("ac1234a1"), sent=await submit(pickup);
+    assert.equal(sent.status,201);assert.equal(sent.body.digital,false);assert.equal(sent.body.telegramConfirmed,true);
+    assert.equal((await row(pickup.requestId)).status,"pending_customer");
+    assert.equal((await row(pickup.requestId)).attempts,1);
+    const duplicate=await submit(pickup);assert.equal(duplicate.status,201);assert.equal(duplicate.body.replayed,true);
+    assert.equal((await row(pickup.requestId)).attempts,1);
+    assert.equal((await submit({...pickup,note:"different"})).status,409);
+    const uncertain=payload("ac1234a2",{phone:"51900000012"});
+    assert.equal((await submit(uncertain)).status,202);
+    assert.equal((await submit(uncertain)).status,202);
+    assert.equal((await row(uncertain.requestId)).state,"uncertain");
+    assert.equal((await row(uncertain.requestId)).attempts,1);
+    const delivery=payload("ac1234a3",{phone:"51900000013",fulfillment:{type:"delivery",city:"Nova Hartz",neighborhood:"Centro",street:"Rua Sintética",number:"1",complement:"",reference:""}});
+    assert.equal((await submit(delivery)).status,201);
+    assert.equal((await row(delivery.requestId)).account_subject,null);
+    const linked=payload("ac1234a4",{phone:"51900000000",linkAccount:true});
+    assert.equal((await submit(linked)).status,401);
+    assert.equal((await submit({...linked,name:"Outro"},cookie)).status,403);
+    assert.equal((await submit(linked,cookie)).status,201);
+    assert.equal((await row(linked.requestId)).account_subject,"alpha");
+    const table=payload("ac1234a5",{phone:"51900000000",fulfillment:{type:"table"}});
+    assert.equal((await submit(table)).status,401);
+    assert.equal((await submit({...table,fulfillment:{type:"table",table:"2"}},cookie)).status,400);
+    const ordered=await submit(table,cookie);assert.equal(ordered.status,201);
+    assert.equal(ordered.body.digital,true);
+    const actual=await row(table.requestId);
+    assert.equal(actual.status,"awaiting_acceptance");assert.equal(actual.account_subject,"alpha");
+    assert.ok(actual.comanda_id);assert.deepEqual(actual.fulfillment,{type:"table"});
+    assert.equal((await submit(table,cookie)).status,200);
+    assert.equal((await submit({...table,requestId:"abcde123-1111-4111-8111-111111111111"},cookie)).status,409);
+    const simultaneous=payload("ac1234a7",{phone:"51900000015"});
+    const racing=await Promise.all([submit(simultaneous),submit(simultaneous)]);
+    assert.ok(racing.some(r=>r.status===201));
+    assert.ok(racing.every(r=>[201,202].includes(r.status)));
+    assert.equal((await row(simultaneous.requestId)).attempts,1);
+    assert.equal((await submit(simultaneous)).status,201);
+    await c.query("UPDATE dp.store_operations SET manual_state='closed' WHERE restaurant_id='opanquecao'");
+    assert.equal((await submit(payload("ac1234a6",{phone:"51900000014"}))).status,423);
+    assert.equal(await row("ac1234a6-1111-4111-8111-111111111111"),undefined);
+    console.log("PASS compatibility Worker: WhatsApp confirmation/uncertainty, guest delivery, scoped CPF registration, replay and closed store");
+  } finally { await mf.dispose(); }
 }
 const read = (f) => fs.readFileSync(f, "utf8");
 const sql = (f) =>
@@ -1469,7 +1545,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await assert.rejects(sessionClient.query("SELECT * FROM dp.orders"),denied);
     await assert.rejects(sessionClient.query("UPDATE dp.staff SET active=false"),denied);
     await sessionClient.end();
-    await test(
+    const checkoutOptions = await test(
       c,
       "postgres://checkout_login:" + pass + "@127.0.0.1:55433/" + database,
       reader,
@@ -1570,6 +1646,16 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await assert.rejects(ca.query("SELECT dp.open_account_comanda('comanda-fixture-A',null)"),denied);
     await Promise.all([ca.end(),cb.end()]);
     console.log("CPF comanda foundation: account scope, concurrent tab reuse, UUID collision and denied raw access passed");
+    await c.query(read("rust/worker/hml/142_checkout_modes.sql"));
+    await c.query("GRANT EXECUTE ON FUNCTION xtl_checkout.insert_account_order(text,text,text,text,jsonb,text,integer,text) TO xtl_checkout_access; GRANT EXECUTE ON FUNCTION xtl_notify.claim_preorder(uuid) TO xtl_notify_access");
+    const compatRestricted=await db(database,"checkout_login",pass);
+    await assert.rejects(compatRestricted.query("SELECT * FROM xtl_notify.claim_preorder($1)",[qa]),denied);
+    await assert.rejects(compatRestricted.query("SELECT * FROM dp.comandas"),denied);
+    await compatRestricted.end();
+    const notifyRestricted=await db(database,"notifier",notifyPass);
+    await assert.rejects(notifyRestricted.query("SELECT xtl_checkout.insert_account_order($1,$2,$3,$4,$5,$6,$7,$8)",[qa,"comanda-fixture-A","Comanda QA","51999999912",JSON.stringify([{quantity:1}]),"",1000,"c".repeat(64)]),denied);
+    await notifyRestricted.end();
+    await testCompatibility(c,checkoutOptions);
     await reader.end();
   } else
     await c.query(

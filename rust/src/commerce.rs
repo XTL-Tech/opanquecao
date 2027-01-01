@@ -401,6 +401,8 @@ pub struct CheckoutIntent {
     pub name: String,
     #[serde(default)]
     pub phone: Option<String>,
+    #[serde(default)]
+    pub link_account: bool,
     pub lines: Vec<OrderLine>,
     pub note: String,
     pub fulfillment: Value,

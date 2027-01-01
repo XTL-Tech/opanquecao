@@ -1,4 +1,5 @@
 use serde_json::json;
+use opanquecao_core::commerce::CheckoutPolicy;
 use worker::*;
 
 fn estimate(value: Option<String>) -> Option<u16> {
@@ -14,6 +15,19 @@ fn estimate(value: Option<String>) -> Option<u16> {
         .filter(|v| (5..=240).contains(v))
 }
 
+pub(super) fn compat_policy(env: &Env) -> Option<CheckoutPolicy> {
+    let enabled = |key| env.var(key).is_ok_and(|v| v.to_string() == "true");
+    // Explicit sandbox opt-in. No policy change or activation in deployed environments.
+    if !enabled("XTL_CHECKOUT_SANDBOX") || !enabled("XTL_CHECKOUT_COMPAT_SANDBOX") {
+        return None;
+    }
+    Some(CheckoutPolicy {
+        digital: enabled("DIGITAL_ORDERS_ENABLED"),
+        cpf_comanda: enabled("UNIFIED_CPF_COMANDA_ENABLED"),
+        delivery_account_required: enabled("DELIVERY_ACCOUNT_REQUIRED"),
+        optional_account_links: enabled("PANQUECOINS_CLUB_ENABLED"),
+    })
+}
 pub async fn response(method: Method, env: &Env) -> Result<Response> {
     let headers = Headers::new();
 
@@ -33,11 +47,13 @@ pub async fn response(method: Method, env: &Env) -> Result<Response> {
     // The preview stays read-only until the isolated checkout is provisioned.
     let active = |key| get(key).as_deref() == Some("true");
     let present = |key| env.secret(key).is_ok_and(|v| !v.to_string().trim().is_empty());
+    let policy = compat_policy(env);
     let site = get("TURNSTILE_SITE_KEY").filter(|v| {
         !v.trim().is_empty()
             && active("XTL_CHECKOUT_ENABLED")
             && active("XTL_CHECKOUT_SANDBOX")
-            && !active("CPF_COMANDA_ENABLED")
+            && ((!active("CPF_COMANDA_ENABLED") && !active("UNIFIED_CPF_COMANDA_ENABLED")) || policy.is_some())
+            && (policy.is_none_or(|p| p.digital) || super::telegram::available(env))
             && active("XTL_ACCOUNT_SANDBOX")
             && active("CUSTOMER_ACCOUNTS_ENABLED")
             && present("XTL_ORDER_DATABASE_URL")
@@ -50,10 +66,10 @@ pub async fn response(method: Method, env: &Env) -> Result<Response> {
 
     let body = json!({
         "siteKey": site.as_deref(),
-        "deliveryAccountRequired": true,
-        "digitalOrders": site.is_some(),
-        "cpfComanda": false,
-        "panqueCoinsEnrollment": false,
+        "deliveryAccountRequired": policy.map_or(true, |p| p.delivery_account_required || p.digital),
+        "digitalOrders": site.is_some() && policy.is_none_or(|p| p.digital),
+        "cpfComanda": site.is_some() && policy.is_some_and(|p| p.cpf_comanda),
+        "panqueCoinsEnrollment": site.is_some() && policy.is_some_and(|p| p.optional_account_links),
         "panqueCoinsIssuance": false,
         "testMode": true,
         "deliveryEstimateMinutes": estimate(get("ORDER_ESTIMATE_DELIVERY_MIN")),

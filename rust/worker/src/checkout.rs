@@ -1,5 +1,5 @@
 use opanquecao_core::commerce::{
-    request_id, store_status, validate_intent, CheckoutIntent, Fulfillment, StoreClock, StoreStatus,
+    request_id, store_status, validate_intent_for_mode, fulfillment_for_mode, CheckoutIntent, CheckoutMode, CheckoutPolicy, Fulfillment, StoreClock, StoreStatus,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -41,10 +41,50 @@ impl From<tokio_postgres::Error> for Failure {
         }
     }
 }
-fn fingerprint(raw: &CheckoutIntent, actor: Option<&str>) -> String {
+#[derive(Debug, Clone, Copy)]
+struct CheckoutPlan {
+    mode: CheckoutMode,
+    requires_cpf: bool,
+    compat: bool,
+}
+impl CheckoutPlan {
+    fn select(policy: Option<CheckoutPolicy>, raw: &Value, link: bool) -> Result<Self, Failure> {
+        let (mode, requires_cpf) = match policy {
+            Some(p) => {
+                let mode = p.mode(raw).map_err(|_| Failure::Invalid)?;
+                (mode, p.account_required(mode, raw, link))
+            }
+            None => (CheckoutMode::Digital, raw["type"] == "delivery"),
+        };
+        Ok(Self {mode, requires_cpf, compat:policy.is_some()})
+    }
+    fn needs_exact_notification(self) -> bool {
+        self.mode == CheckoutMode::WhatsAppPreorder
+    }
+    fn initial_status(self) -> &'static str {
+        if self.needs_exact_notification() { "pending_customer" } else { "awaiting_acceptance" }
+    }
+    fn receipt_status(self, notification: &str, replayed: bool) -> u16 {
+        if self.needs_exact_notification() {
+            if notification == "sent" { 201 } else { 202 }
+        } else if replayed { 200 } else { 201 }
+    }
+    fn mode_name(self) -> &'static str {
+        match self.mode {
+            CheckoutMode::WhatsAppPreorder => "whatsapp_preorder",
+            CheckoutMode::Digital => "digital",
+            CheckoutMode::CpfComanda => "cpf_comanda",
+        }
+    }
+}
+fn fingerprint(raw: &CheckoutIntent, actor: Option<&str>, plan: CheckoutPlan) -> String {
     // Omit the single-use challenge and server-derived prices. A retry with an
     // identical payload gets the same fingerprint even after catalog changes.
-    let stable = json!({"contract":"xtl-checkout-v1","name":raw.name,"phone":raw.phone,"lines":raw.lines,"note":raw.note,"fulfillment":raw.fulfillment,"subject":actor});
+    let mut stable = json!({"contract":"xtl-checkout-v1","name":raw.name,"phone":raw.phone,"lines":raw.lines,"note":raw.note,"fulfillment":raw.fulfillment,"subject":actor});
+    if plan.compat {
+        stable["contract"] = json!("xtl-checkout-v2");
+        stable["mode"] = json!(plan.mode_name());
+    }
     format!("{:x}", Sha256::digest(stable.to_string().as_bytes()))
 }
 async fn actual_store(tx: &Transaction<'_>) -> Result<StoreStatus, Failure> {
@@ -83,8 +123,10 @@ async fn actual_store(tx: &Transaction<'_>) -> Result<StoreStatus, Failure> {
     }
     Ok(status)
 }
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 struct Registration {
+    plan: CheckoutPlan,
+    request_id: String,
     fee: Option<i32>,
     prepaid: bool,
     replayed: bool,
@@ -98,19 +140,20 @@ async fn register(
     raw: CheckoutIntent,
     actor: Option<&str>,
     areas: &Value,
+    plan: CheckoutPlan,
 ) -> Result<Registration, Failure> {
     if !request_id(&raw.request_id) {
         return Err(Failure::Invalid);
     }
-    if raw.fulfillment["type"] == "delivery" && actor.is_none() {
+    if plan.requires_cpf && actor.is_none() {
         return Err(Failure::Login);
     }
-    let fulfillment = opanquecao_core::commerce::fulfillment(&raw.fulfillment, areas)
+    let fulfillment = fulfillment_for_mode(&raw.fulfillment, areas, plan.mode)
         .map_err(|_| Failure::Invalid)?;
     let prepaid = opanquecao_core::commerce::prepaid(&fulfillment, areas);
     let id = raw.request_id.to_ascii_lowercase();
     let reference = id[..8].to_ascii_uppercase();
-    let digest = fingerprint(&raw, actor);
+    let digest = fingerprint(&raw, actor, plan);
     let subject = actor;
     let tx = client.transaction().await?;
     tx.batch_execute("SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='5s';")
@@ -132,7 +175,7 @@ async fn register(
         let fee=row.try_get("delivery_fee_cents")?;
         let order_status=row.try_get("status")?;
         tx.commit().await.map_err(|_|Failure::Uncertain)?;
-        return Ok(Registration{fee,prepaid,replayed:true,reference,notification,payment_status,order_status});
+        return Ok(Registration{plan,request_id:id,fee,prepaid,replayed:true,reference,notification,payment_status,order_status});
     }
     if !tx
         .query_one("SELECT xtl_checkout.lock_sources()", &[])
@@ -156,7 +199,7 @@ async fn register(
     if revision < 1 {
         return Err(Failure::Unavailable);
     }
-    let order = validate_intent(raw, &catalog, areas, status, true).map_err(|e| {
+    let order = validate_intent_for_mode(raw, &catalog, areas, status, plan.mode).map_err(|e| {
         if e == "STORE_CLOSED" {
             Failure::Closed
         } else {
@@ -166,7 +209,7 @@ async fn register(
     if order.name.chars().count() < 2 || order.subtotal_cents > 1_000_000 {
         return Err(Failure::Invalid);
     }
-    let customer_id: String = if let Some(subject) = subject {
+    let customer_id: Option<String> = if let Some(subject) = subject {
         let p = tx
             .query_opt(
                 "SELECT name,phone,has_cpf FROM xtl_checkout.profile($1)",
@@ -179,36 +222,41 @@ async fn register(
         let has_cpf: bool = p.try_get("has_cpf")?;
         if name != order.name
             || order.phone.as_deref() != Some(phone.as_str())
-            || matches!(order.fulfillment, Fulfillment::Delivery { .. }) && !has_cpf
+            || plan.requires_cpf && !has_cpf
         {
             return Err(Failure::Forbidden);
         }
-        tx.query_one(
+        if plan.mode == CheckoutMode::CpfComanda {
+            // The database obtains the tab and its customer under the same transaction.
+            None
+        } else {
+        Some(tx.query_one(
             "SELECT xtl_checkout.account_customer($1,$2)::text",
             &[&subject, &name],
         )
         .await?
         .try_get::<_, Option<String>>(0)?
-        .ok_or(Failure::Forbidden)?
+        .ok_or(Failure::Forbidden)?)
+        }
     } else if let Some(phone) = order.phone.as_deref() {
-        tx.query_one(
+        Some(tx.query_one(
             "SELECT xtl_checkout.phone_customer($1,$2)::text",
             &[&order.name, &phone],
         )
         .await?
         .try_get::<_, Option<String>>(0)?
-        .ok_or(Failure::Forbidden)?
+        .ok_or(Failure::Forbidden)?)
     } else {
         if !matches!(order.fulfillment, Fulfillment::Table { .. }) {
             return Err(Failure::Invalid);
         }
-        tx.query_one(
+        Some(tx.query_one(
             "SELECT xtl_checkout.guest_customer($1::text::uuid,$2)::text",
             &[&id, &order.name],
         )
         .await?
         .try_get::<_, Option<String>>(0)?
-        .ok_or(Failure::Conflict)?
+        .ok_or(Failure::Conflict)?)
     };
     let items = serde_json::to_value(&order.lines).map_err(|_| Failure::Invalid)?;
     let fulfillment = serde_json::to_value(&order.fulfillment).map_err(|_| Failure::Invalid)?;
@@ -224,24 +272,33 @@ async fn register(
     };
     let phone = order.phone.as_deref();
     // DB constraints, request ID uniqueness and the outbox are part of one transaction.
-    let count=tx.execute("INSERT INTO dp.orders(request_id,ref_code,customer_id,origin,status,telegram_state,items,fulfillment,note,subtotal_cents,delivery_fee_cents,payload_sha256,account_subject,contact_name,contact_phone) VALUES($1::text::uuid,$2,$3::text::uuid,'site','awaiting_acceptance','pending',$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(request_id) DO NOTHING",&[&id,&reference,&customer_id,&items,&fulfillment,&order.note,&subtotal,&fee,&digest,&subject,&order.name,&phone]).await?;
+    let initial = plan.initial_status();
+    let count = if plan.mode == CheckoutMode::CpfComanda {
+        let inserted: bool = tx.query_one("SELECT xtl_checkout.insert_account_order($1,$2,$3,$4,$5,$6,$7,$8)", &[&id,&subject,&order.name,&phone,&items,&order.note,&subtotal,&digest]).await?.try_get(0)?;
+        u64::from(inserted)
+    } else {
+        let customer_id = customer_id.ok_or(Failure::Forbidden)?;
+        tx.execute("INSERT INTO dp.orders(request_id,ref_code,customer_id,origin,status,telegram_state,items,fulfillment,note,subtotal_cents,delivery_fee_cents,payload_sha256,account_subject,contact_name,contact_phone) VALUES($1::text::uuid,$2,$3::text::uuid,'site',$13,'pending',$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(request_id) DO NOTHING",&[&id,&reference,&customer_id,&items,&fulfillment,&order.note,&subtotal,&fee,&digest,&subject,&order.name,&phone,&initial]).await?
+    };
     if count != 1 {
         return Err(Failure::Conflict);
     }
-    tx.execute("INSERT INTO dp.order_events(request_id,actor_id,next_status,next_payment) VALUES($1::text::uuid,$2,'awaiting_acceptance','pending')",&[&id,&subject]).await?;
+    tx.execute("INSERT INTO dp.order_events(request_id,actor_id,next_status,next_payment) VALUES($1::text::uuid,$2,$3,'pending')",&[&id,&subject,&initial]).await?;
     tx.execute("INSERT INTO dp.xtl_order_outbox(request_id,event_type) VALUES($1::text::uuid,'order_registered')",&[&id]).await?;
     if !actual_store(&tx).await?.open {
         return Err(Failure::Closed);
     }
     tx.commit().await.map_err(|_| Failure::Uncertain)?;
     Ok(Registration {
+        plan,
+        request_id:id,
         fee,
         prepaid,
         replayed: false,
         reference,
         notification: "pending".into(),
         payment_status: "pending".into(),
-        order_status: "awaiting_acceptance".into(),
+        order_status: initial.into(),
     })
 }
 
@@ -263,7 +320,7 @@ async fn submit(mut req: Request, env: &Env) -> Result<Registration, Failure> {
     // Only isolated integration environments with a dedicated database.
     if !enabled("XTL_CHECKOUT_ENABLED")
         || !enabled("XTL_CHECKOUT_SANDBOX")
-        || enabled("CPF_COMANDA_ENABLED")
+        || ((enabled("CPF_COMANDA_ENABLED") || enabled("UNIFIED_CPF_COMANDA_ENABLED")) && !enabled("XTL_CHECKOUT_COMPAT_SANDBOX"))
     {
         return Err(Failure::Unavailable);
     }
@@ -292,11 +349,18 @@ async fn submit(mut req: Request, env: &Env) -> Result<Registration, Failure> {
     }
     let areas: Value = serde_json::from_str(include_str!("../../../delivery-areas.json"))
         .map_err(|_| Failure::Unavailable)?;
-    opanquecao_core::commerce::fulfillment(&raw.fulfillment, &areas)
+    let policy = super::order_config::compat_policy(env);
+    let plan = CheckoutPlan::select(policy, &raw.fulfillment, raw.link_account)?;
+    if plan.needs_exact_notification() && !super::telegram::available(env) {
+        return Err(Failure::Unavailable);
+    }
+    fulfillment_for_mode(&raw.fulfillment, &areas, plan.mode)
         .map_err(|_| Failure::Invalid)?;
     identity::verify_challenge(&raw.challenge, &origin, env).await?;
-    let actor = identity::actor(&req, &origin, env).await?;
-    if raw.fulfillment["type"] == "delivery" && actor.is_none() {
+    let actor = if !plan.compat || plan.requires_cpf {
+        identity::actor(&req, &origin, env).await?
+    } else { None };
+    if plan.requires_cpf && actor.is_none() {
         return Err(Failure::Login);
     }
     let mut client = super::postgres::connect_checkout(env)
@@ -307,6 +371,7 @@ async fn submit(mut req: Request, env: &Env) -> Result<Registration, Failure> {
         raw,
         actor.as_ref().map(identity::Actor::subject),
         &areas,
+        plan,
     )
     .await
 }
@@ -319,12 +384,25 @@ pub(super) async fn response(req: Request, env: &Env) -> worker::Result<Response
     } else {
         match submit(req, env).await {
             Err(failure) => failure.response()?,
-            Ok(order) => Response::from_json(&json!({
-                "id":order.reference,"status":"registered","digital":true,"test":true,
-                "tracking":false,"replayed":order.replayed,"telegramConfirmed":order.notification=="sent",
-                "prepaidPix":order.prepaid,"deliveryFeeCents":order.fee,
-                "paymentStatus":order.payment_status,"orderStatus":order.order_status
-            }))?.with_status(if order.replayed {200} else {201}),
+            Ok(mut order) => {
+                if order.plan.needs_exact_notification() && !order.replayed && order.notification == "pending" {
+                    if let Ok(result) = super::telegram::process_preorder(env, &order.request_id).await {
+                        order.notification = result;
+                    }
+                }
+                let status = order.plan.receipt_status(&order.notification, order.replayed);
+                if status == 202 {
+                    Response::from_json(&json!({"id":order.reference,"pending":true,"test":true,
+                        "error":"Pré-pedido registrado. Confirme o envio com a loja antes de repetir."}))?.with_status(202)
+                } else {
+                    Response::from_json(&json!({
+                        "id":order.reference,"status":"registered","digital":!order.plan.needs_exact_notification(),"test":true,
+                        "tracking":false,"replayed":order.replayed,"telegramConfirmed":order.notification=="sent",
+                        "prepaidPix":order.prepaid,"deliveryFeeCents":order.fee,
+                        "paymentStatus":order.payment_status,"orderStatus":order.order_status
+                    }))?.with_status(status)
+                }
+            },
         }
     };
     response
@@ -339,3 +417,44 @@ pub(super) async fn response(req: Request, env: &Env) -> worker::Result<Response
     Ok(response)
 }
 
+
+#[cfg(test)]
+mod checkout_modes_tests {
+    use super::*;
+    #[test]
+    fn checkout_plan_preserves_guest_preorder_and_requires_verified_cpf_when_linked() {
+        let policy = CheckoutPolicy {
+            digital: false, cpf_comanda: true,
+            delivery_account_required: false, optional_account_links: true
+        };
+        let delivery = json!({"type":"delivery"});
+        let guest = CheckoutPlan::select(Some(policy), &delivery, false).unwrap();
+        assert_eq!(guest.mode, CheckoutMode::WhatsAppPreorder);
+        assert!(!guest.requires_cpf);
+        assert_eq!(guest.initial_status(), "pending_customer");
+        assert!(guest.needs_exact_notification());
+        assert!(CheckoutPlan::select(Some(policy), &delivery, true).unwrap().requires_cpf);
+        let table = CheckoutPlan::select(Some(policy), &json!({"type":"table"}), false).unwrap();
+        assert_eq!(table.mode, CheckoutMode::CpfComanda);
+        assert!(table.requires_cpf);
+        assert_eq!(table.initial_status(), "awaiting_acceptance");
+        assert!(!table.needs_exact_notification());
+        let legacy = CheckoutPlan::select(None, &delivery, false).unwrap();
+        assert_eq!(legacy.mode, CheckoutMode::Digital);
+        assert!(legacy.requires_cpf);
+        assert!(CheckoutPlan::select(Some(policy), &json!({"type":"bogus"}), false).is_err());
+    }
+    #[test]
+    fn preorders_only_succeed_after_confirmed_notification() {
+        let plan = CheckoutPlan::select(Some(CheckoutPolicy {
+            digital:false,cpf_comanda:true,delivery_account_required:false,optional_account_links:true
+        }), &json!({"type":"pickup"}), false).unwrap();
+        assert_eq!(plan.receipt_status("pending", false), 202);
+        assert_eq!(plan.receipt_status("uncertain", true), 202);
+        assert_eq!(plan.receipt_status("sent", true), 201);
+        assert_eq!(plan.receipt_status("sent", false), 201);
+        let legacy = CheckoutPlan::select(None,&json!({"type":"pickup"}),false).unwrap();
+        assert_eq!(legacy.receipt_status("pending",false),201);
+        assert_eq!(legacy.receipt_status("pending",true),200);
+    }
+}
