@@ -8,7 +8,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL, statusURL) {
+async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL, statusURL, paidURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -180,6 +180,8 @@ export default worker`,
               XTL_PANEL_FEE_WRITE_DATABASE_URL: feeURL,
               XTL_PANEL_STATUS_WRITE_ENABLED: "true",
               XTL_PANEL_STATUS_WRITE_DATABASE_URL: statusURL,
+              XTL_PANEL_PAID_WRITE_ENABLED: "true",
+              XTL_PANEL_PAID_WRITE_DATABASE_URL: paidURL,
               XTL_PANEL_STORE_READ_ENABLED: "true",
               XTL_PANEL_STORE_WRITE_ENABLED: "true",
               XTL_PANEL_STORE_READ_DATABASE_URL: storeReadURL,
@@ -722,6 +724,20 @@ export default worker`,
     assert.equal((await advance(pickup.requestId,"delivered")).status,200);
     for(const next of ["preparing","completed","out_for_delivery","delivered"])assert.equal((await advance(delivery.requestId,next)).status,200);
     assert.equal((await c.query("SELECT COUNT(*)::int AS n FROM dp.order_events WHERE request_id=$1 AND next_status='delivered' AND actor_id='staff-fixture'",[delivery.requestId])).rows[0].n,1);
+    const received=(id,extra={},cookie=staff)=>mutate({action:"order_paid",id,method:"pix",received:true,...extra},cookie);
+    assert.equal((await received(pickup.requestId,{},"__Host-dpc_0102=customer")).status,401);
+    assert.equal((await received("bad")).status,400);
+    assert.equal((await received("11111111-1111-4111-8111-111111111111")).status,404);
+    assert.equal((await received(pickup.requestId,{received:false})).status,400);
+    assert.equal((await received(pickup.requestId,{method:"transfer"})).status,400);
+    assert.equal((await received(pickup.requestId,{expectedStatus:"completed",expectedFee:null})).status,409);
+    assert.equal((await received(delivery.requestId)).status,400); // already paid via simulated provider
+    const duplicatePaid=await Promise.all([received(pickup.requestId,{expectedStatus:"delivered",expectedFee:null}),received(pickup.requestId,{expectedStatus:"delivered",expectedFee:null})]);
+    assert.deepEqual(duplicatePaid.map(r=>r.status).sort(),[200,400]);
+    const receipt=(await duplicatePaid.find(r=>r.status===200).json()).order;
+    assert.equal(receipt.payment_status,"paid"); assert.equal(receipt.payment_method,"pix"); assert.equal(receipt.payload_sha256,undefined);
+    assert.deepEqual((await c.query("SELECT status,payment_method,paid_at IS NOT NULL AS confirmed,settled_business_date IS NOT NULL AS settled FROM dp.orders WHERE request_id=$1",[pickup.requestId])).rows,[{status:"delivered",payment_method:"pix",confirmed:true,settled:true}]);
+    assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.order_events WHERE request_id=$1 AND next_payment='paid' AND previous_payment='pending' AND actor_id='staff-fixture'",[pickup.requestId])).rows[0].n,1);
     // A rolled-back synthetic row covers prepaid cities and missing freight without affecting queue counts.
     await c.query("BEGIN");
     try {
@@ -732,13 +748,29 @@ export default worker`,
       await c.query("UPDATE dp.orders SET delivery_fee_cents=3500 WHERE request_id=$1",[testId]);
       assert.equal(await step("accepted"),200);
       assert.equal(await step("preparing"),400);
-      await c.query("UPDATE dp.orders SET payment_status='paid',payment_method='cash' WHERE request_id=$1",[testId]);
+      const record=async (method,confirmed=true)=>(await c.query("SELECT xtl_panel_paid.register_received('staff-fixture','owner@example.test',$1,$2,$3,false,NULL,NULL) AS r",[testId,method,confirmed])).rows[0].r.status;
+      assert.equal(await record("pix",false),400);
+      assert.equal(await record("cash"),400);
+      assert.equal(await record("pix"),200);
+      assert.equal(await record("pix"),400);
+      // Reset only this synthetic row to exercise the original invalid-payment transition.
+      await c.query("UPDATE dp.orders SET payment_method='cash' WHERE request_id=$1",[testId]);
       assert.equal(await step("preparing"),400);
       await c.query("UPDATE dp.orders SET payment_method='pix' WHERE request_id=$1",[testId]);
       assert.equal(await step("preparing"),200);
+      // Cash-day guard must atomically reject a received payment on a delivered order.
+      const dayId="ab123457-1111-4111-8111-111111111111";
+      await c.query("INSERT INTO dp.orders(request_id,ref_code,customer_id,origin,status,telegram_state,items,fulfillment,note,subtotal_cents,payload_sha256) SELECT $1,'AB123457',customer_id,'site','delivered','not_applicable',items,jsonb_build_object('type','pickup'),'',subtotal_cents,payload_sha256 FROM dp.orders WHERE request_id=$2",[dayId,pickup.requestId]);
+      await c.query("INSERT INTO dp.cash_closings(business_date,counted_cash_cents,discrepancy_cents,closed_by) VALUES ((now() AT TIME ZONE 'America/Sao_Paulo')::date,0,0,'fixture')");
+      await c.query("SAVEPOINT closed_cash");
+      await assert.rejects(c.query("SELECT xtl_panel_paid.register_received('staff-fixture','owner@example.test',$1,'cash',true,false,NULL,NULL)",[dayId]),/Caixa do dia fechado/);
+      await c.query("ROLLBACK TO SAVEPOINT closed_cash");
+      assert.equal((await c.query("SELECT payment_status FROM dp.orders WHERE request_id=$1",[dayId])).rows[0].payment_status,"pending");
     } finally { await c.query("ROLLBACK"); }
     await c.query("UPDATE dp.staff SET active=false WHERE user_id='staff-fixture'");
     assert.equal((await advance(delivery.requestId,"cancelled")).status,403);
+    assert.equal((await received(pickup.requestId)).status,403);
+    console.log("PASS native payment receipt, explicit confirmation, prepaid Pix, duplicate guard, settlement and audit");
     console.log("PASS native order transitions, payment guard, stale confirmation, role revocation and audit");
     // Fresh orders for the independent SQL concurrency/expiry contract.
     for (const prefix of ["dddd1122","eeee1122"])
@@ -868,6 +900,9 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     const cities=JSON.parse(read("delivery-areas.json")).prepaidPixCities;
     assert.deepEqual([...statusSql.match(/existing\.fulfillment->>'city' IN \(([^)]+)\)/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]),cities);
     await c.query(statusSql);
+    const paidSql=read("rust/worker/hml/126_panel_order_paid.sql");
+    assert.deepEqual([...paidSql.match(/existing\.fulfillment->>'city' IN \(([^)]+)\)/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]),cities);
+    await c.query(paidSql);
     await c.query("INSERT INTO dp.staff(user_id,email,role) VALUES('staff-fixture','owner@example.test','manager')");
     await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,amount_cents,state,headline,description,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,100,'active','Fixture','Synthetic ad','fixture','fixture')");
     const panelPass=randomBytes(16).toString("hex"), playlistPass=randomBytes(16).toString("hex"), catalogPass=randomBytes(16).toString("hex");
@@ -927,6 +962,15 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await assert.rejects(statusClient.query("SELECT * FROM dp.staff"),denied);
     assert.equal((await statusClient.query("SELECT xtl_panel_status.transition('missing','owner@example.test','12345678-1234-4123-8123-123456789abc','accepted',false,NULL,NULL) AS result")).rows[0].result.status,403);
     await statusClient.end();
+    const paidPass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE paid_fixture LOGIN PASSWORD '"+paidPass+"'; GRANT USAGE ON SCHEMA xtl_panel_paid TO paid_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_paid.register_received(text,text,text,text,boolean,boolean,text,integer) TO paid_fixture");
+    const paidClient=await db(database,"paid_fixture",paidPass);
+    await assert.rejects(paidClient.query("SELECT * FROM dp.orders"),denied);
+    await assert.rejects(paidClient.query("UPDATE dp.orders SET payment_status='paid'"),denied);
+    await assert.rejects(paidClient.query("SELECT * FROM dp.staff"),denied);
+    assert.equal((await paidClient.query("SELECT xtl_panel_paid.register_received('missing','owner@example.test','12345678-1234-4123-8123-123456789abc','pix',true,false,NULL,NULL) AS result")).rows[0].result.status,403);
+    await paidClient.end();
+
 
 
     const dataPass=randomBytes(16).toString("hex");
@@ -982,6 +1026,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       "postgres://lite_read_fixture:" + liteReadPass + "@127.0.0.1:55433/" + database,
       "postgres://fee_fixture:" + feePass + "@127.0.0.1:55433/" + database,
       "postgres://status_fixture:" + statusPass + "@127.0.0.1:55433/" + database,
+      "postgres://paid_fixture:" + paidPass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);

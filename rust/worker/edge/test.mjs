@@ -74,3 +74,15 @@ assert.equal(statusRouted.status,200);
 assert.equal(nativeStatus,true);
 assert.equal((await operations(new Request(origin+'/api/backoffice',statusRequest),env)).status,503);
 console.log('PASS native order status dispatch and fail closed');
+const paidRequest=post(JSON.stringify({action:'order_paid',id:'12345678-1234-4123-8123-123456789abc',method:'pix',received:true}));
+let nativePaid=false;
+const paidRouted=await operations(new Request(origin+'/api/backoffice',paidRequest),env,async request=>{
+  nativePaid=true;
+  const body=await request.json();
+  assert.equal(body.action,'order_paid'); assert.equal(body.received,true);
+  return Response.json({order:{payment_status:'paid'}});
+});
+assert.equal(paidRouted.status,200);
+assert.equal(nativePaid,true);
+assert.equal((await operations(new Request(origin+'/api/backoffice',paidRequest),env)).status,503);
+console.log('PASS native order paid dispatch and fail closed');
