@@ -1548,6 +1548,28 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     console.log(
       "Outbox concurrent claims, expiry and no automatic resend passed",
     );
+    // Isolated CPF comanda foundation, after legacy fixture assertions to avoid
+    // changing their row counts. No production DDL or provider contact.
+    for(const file of ["114_club_commercial_prerequisites","116_club_presential_identity","120_unified_cpf_comanda"])
+      await c.query(read("neon/migrations/"+file+".sql"));
+    await c.query(read("rust/worker/hml/141_checkout_comanda.sql"));
+    await c.query("GRANT EXECUTE ON FUNCTION xtl_checkout.account_tab(text,text) TO xtl_checkout_access");
+    await c.query("INSERT INTO dp.customer_accounts(subject,name,phone,cpf_hash,cpf_last2) VALUES('comanda-fixture-A','Comanda QA','51999999912',repeat('a',64),'12'),('comanda-fixture-B','Comanda QA 2','51999999934',repeat('b',64),'34'),('comanda-fixture-no-cpf','Sem CPF','51999999956',null,null)");
+    const ca=await db(database,"checkout_login",pass),cb=await db(database,"checkout_login",pass);
+    const tabQuery="SELECT * FROM xtl_checkout.account_tab($1,$2)";
+    const qa="a5234567-1234-4123-8123-123456789abc",qb="b5234567-1234-4123-8123-123456789abc";
+    assert.equal((await ca.query(tabQuery,["comanda-fixture-no-cpf",qa])).rowCount,0);
+    assert.equal((await ca.query(tabQuery,["comanda-fixture-A","invalid"])).rowCount,0);
+    const tabs=(await Promise.all([ca.query(tabQuery,["comanda-fixture-A",qa]),cb.query(tabQuery,["comanda-fixture-A",qb])])).map(r=>r.rows[0]);
+    assert.deepEqual(tabs[0],tabs[1]);assert.equal(tabs[0].table_number,null);assert.deepEqual(Object.keys(tabs[0]).sort(),["customer_id","tab_id","table_number"]);
+    const second=(await cb.query(tabQuery,["comanda-fixture-B",qb])).rows[0];assert.notEqual(second.tab_id,tabs[0].tab_id);
+    assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.comandas WHERE account_subject LIKE 'comanda-fixture-%'")).rows[0].n,2);
+    const existing=(await c.query("SELECT request_id::text AS id FROM dp.orders LIMIT 1")).rows[0].id;
+    assert.equal((await ca.query(tabQuery,["comanda-fixture-A",existing])).rowCount,0);
+    await assert.rejects(ca.query("SELECT * FROM dp.comandas"),denied);
+    await assert.rejects(ca.query("SELECT dp.open_account_comanda('comanda-fixture-A',null)"),denied);
+    await Promise.all([ca.end(),cb.end()]);
+    console.log("CPF comanda foundation: account scope, concurrent tab reuse, UUID collision and denied raw access passed");
     await reader.end();
   } else
     await c.query(

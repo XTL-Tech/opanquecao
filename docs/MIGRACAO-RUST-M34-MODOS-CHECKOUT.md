@@ -1,0 +1,6 @@
+# M34 — Fundação de paridade dos modos de pedido
+Contrato observado em produção 01/01/2027: deliveryAccountRequired=false, digitalOrders=false, cpfComanda=true. Entrega e retirada são pré-pedidos WhatsApp; mesa é comanda CPF e não recebe número da mesa arbitrário do cliente.
+- Núcleo Rust modela os três modos de contrato separadamente, vinculação opcional a uma conta, exigência de conta para comanda e quando configurada para entrega, telefone obrigatório exceto convidado de mesa do modo digital anterior.
+- Validação pura de comanda não permite GPS, número de mesa fornecido pelo navegador ou ausência de telefone; serializa apenas tipo table, resolução real com conta verificada acontece no servidor.
+- SQL141 isola account_tab com EXECUTE exclusivo, lock por UUID compartilhado e reutilização do identificador do CPF pelo procedimento original de comanda. Não devolve hash ou CPF, não permite UUID já associado a outro sujeito. Testes PostgreSQL descartável, concorrência e permissão negativa.
+- O fluxo legado, notificação e commit de pedido por comanda ainda não estão ligados à rota ativa. Flags HML e configuração do runtime não alteradas. Próximo: plugar classificação ao checkout, transação atomicamente com comanda, Telegram/outbox e respostas 201/202 compatíveis. Não habilitar antes disso.

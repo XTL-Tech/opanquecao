@@ -119,3 +119,33 @@ fn actual_catalog_and_intent() {
     )
     .is_err());
 }
+
+#[test]
+fn production_checkout_modes_preserve_whatsapp_and_cpf_table() {
+    let policy=CheckoutPolicy{digital:false,cpf_comanda:true,delivery_account_required:false,optional_account_links:true};
+    let a=areas();
+    let pickup=json!({"type":"pickup"});
+    let table=json!({"type":"table"});
+    let delivery=json!({"type":"delivery","city":"Nova Hartz","neighborhood":"Centro","street":"Rua Teste","number":"12"});
+    assert_eq!(policy.mode(&pickup),Ok(CheckoutMode::WhatsAppPreorder));
+    assert_eq!(policy.mode(&delivery),Ok(CheckoutMode::WhatsAppPreorder));
+    assert_eq!(policy.mode(&table),Ok(CheckoutMode::CpfComanda));
+    assert!(!policy.account_required(CheckoutMode::WhatsAppPreorder,&delivery,false));
+    assert!(policy.account_required(CheckoutMode::WhatsAppPreorder,&delivery,true));
+    assert!(policy.account_required(CheckoutMode::CpfComanda,&table,false));
+    assert!(policy.account_required(CheckoutMode::Digital,&delivery,false));
+    assert!(!policy.account_required(CheckoutMode::Digital,&pickup,false));
+    let f=fulfillment_for_mode(&table,&a,CheckoutMode::CpfComanda).unwrap();
+    assert_eq!(serde_json::to_value(f).unwrap(),table);
+    assert!(fulfillment_for_mode(&json!({"type":"table","table":"UNTRUSTED"}),&a,CheckoutMode::CpfComanda).is_err());
+    assert!(fulfillment_for_mode(&json!({"type":"table","latitude":0}),&a,CheckoutMode::CpfComanda).is_err());
+    assert!(fulfillment_for_mode(&table,&a,CheckoutMode::Digital).is_err());
+    let id="00000000-0000-4000-8000-000000000001";
+    let catalog=json!({"categorias":[{"id":"bebidas","itens":[{"nome":"Suco","preco":"R$ 10,50"}]}]});
+    let raw=json!({"requestId":id,"name":"Cliente Teste","phone":"51999999999","lines":[{"category":"bebidas","product":"Suco","option":"Único","quantity":2,"note":""}],"note":"","challenge":"test","fulfillment":table});
+    let order=validate_intent_for_mode(serde_json::from_value(raw.clone()).unwrap(),&catalog,&a,store_status(&cfg(),Some(clock(1200)),None),CheckoutMode::CpfComanda).unwrap();
+    assert_eq!(order.subtotal_cents,2100);
+    assert!(matches!(order.fulfillment,Fulfillment::AccountTable));
+    let mut no_phone=raw; no_phone["phone"]=Value::Null;
+    assert!(validate_intent_for_mode(serde_json::from_value(no_phone).unwrap(),&catalog,&a,store_status(&cfg(),Some(clock(1200)),None),CheckoutMode::CpfComanda).is_err());
+}

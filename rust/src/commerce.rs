@@ -41,6 +41,9 @@ pub enum Fulfillment {
     Table {
         table: String,
     },
+    // The physical table is assigned by the authorized CPF comanda, never the browser.
+    #[serde(rename = "table")]
+    AccountTable,
     Delivery {
         city: String,
         neighborhood: String,
@@ -50,6 +53,46 @@ pub enum Fulfillment {
         reference: String,
         location: Option<Location>,
     },
+}
+/// Explicit modes reflect the production contract. This does not grant access
+/// or activate a feature; the runtime must authenticate and persist accordingly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckoutMode {
+    WhatsAppPreorder,
+    Digital,
+    CpfComanda,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct CheckoutPolicy {
+    pub digital: bool,
+    pub cpf_comanda: bool,
+    pub delivery_account_required: bool,
+    pub optional_account_links: bool,
+}
+impl CheckoutPolicy {
+    pub fn mode(&self, raw: &Value) -> Result<CheckoutMode, &'static str> {
+        match raw["type"].as_str() {
+            Some("table") if self.cpf_comanda => Ok(CheckoutMode::CpfComanda),
+            Some("table" | "pickup" | "delivery") if self.digital => Ok(CheckoutMode::Digital),
+            Some("table" | "pickup" | "delivery") => Ok(CheckoutMode::WhatsAppPreorder),
+            _ => Err("Escolha entrega, retirada ou consumo no local."),
+        }
+    }
+    pub fn account_required(&self, mode: CheckoutMode, raw: &Value, link_account: bool) -> bool {
+        mode == CheckoutMode::CpfComanda
+            || (raw["type"] == "delivery" && (self.delivery_account_required || mode == CheckoutMode::Digital))
+            || (link_account && self.optional_account_links)
+    }
+}
+pub fn fulfillment_for_mode(raw: &Value, areas: &Value, mode: CheckoutMode) -> Result<Fulfillment, &'static str> {
+    if mode == CheckoutMode::CpfComanda {
+        if raw["type"] != "table" || !raw["table"].is_null() ||
+            !raw["latitude"].is_null() || !raw["longitude"].is_null() {
+            return Err("Comanda identificada pela conta, sem mesa informada pelo cliente.");
+        }
+        return Ok(Fulfillment::AccountTable);
+    }
+    fulfillment(raw, areas)
 }
 pub fn fulfillment(raw: &Value, areas: &Value) -> Result<Fulfillment, &'static str> {
     match raw["type"].as_str() {
@@ -386,6 +429,15 @@ pub fn validate_intent(
     status: StoreStatus,
     digital: bool,
 ) -> Result<ValidatedIntent, &'static str> {
+    validate_intent_for_mode(raw,catalog,areas,status,if digital{CheckoutMode::Digital}else{CheckoutMode::WhatsAppPreorder})
+}
+pub fn validate_intent_for_mode(
+    raw: CheckoutIntent,
+    catalog: &Value,
+    areas: &Value,
+    status: StoreStatus,
+    mode: CheckoutMode,
+) -> Result<ValidatedIntent, &'static str> {
     if !status.open {
         return Err("STORE_CLOSED");
     }
@@ -400,8 +452,8 @@ pub fn validate_intent(
     }
     let name = bounded(&Value::String(raw.name), 1, 80)?;
     let note = bounded(&Value::String(raw.note), 0, 400)?;
-    let f = fulfillment(&raw.fulfillment, areas)?;
-    let guest = digital
+    let f = fulfillment_for_mode(&raw.fulfillment, areas, mode)?;
+    let guest = mode == CheckoutMode::Digital
         && matches!(f, Fulfillment::Table { .. })
         && raw.phone.as_deref().unwrap_or("").is_empty();
     let phone = if guest {
