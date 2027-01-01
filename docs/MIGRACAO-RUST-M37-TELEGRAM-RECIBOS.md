@@ -1,0 +1,10 @@
+# M37 — recibo autenticado e decisão de pedido no Telegram
+O notificante pode gravar o recibo confirmado pelo Telegram (UUID do pedido, chat e message_id) na mesma transação que marca a notificação como sent. Recibo único por pedido e por par chat/mensagem. Se a confirmação do provedor for incerta, não há recibo e não há repetição automática. A opção XTL_TELEGRAM_RECEIPTS_SANDBOX permanece false.
+
+O webhook Rust de pedido, restrito ao Worker direto de homologação e XTL_TELEGRAM_CALLBACK_SANDBOX=false por padrão, valida URL HTTPS de origem, segredo constante no tempo, corpo limitado, tipo de chat, ID exato do grupo configurado, remetente humano, UUID v4, limite de callback e ações reconhecidas. A credencial dedicada executa somente xtl_telegram.order_action. O banco vincula a mensagem ao pedido real, bloqueia grupo/mensagem diferentes e só aceita pedidos site com notificação confirmada. Sem leitura de clientes ou acesso bruto ao banco.
+
+Mantém as operações aceitar, rejeitar, preparar, pronto, saída, conclusão, entrega, confirmação Pix e métodos de pagamento recebido, refresh. Transações bloqueiam o pedido e respeitam a etapa, frete conhecido, Pix antecipado Parobé/Sapiranga, cancelamento não pago e guardas de fechamento do caixa. Click repetido não muda estado nem cria novo evento. A auditoria conserva identidade telegram:<id>. Resposta ao callback best effort depois do commit; não repete a alteração se resposta falhar.
+
+O edge ainda serve handler legado durante a migração. Faltam renderização/atualização da mensagem e botões conforme etapa, contato/itens/rota quando necessários, comandos de grupo e painel, testes/assistência, pareamento e migração dos recibos antigos. Não ativar em produção nem trocar webhook/grupo. Nada foi enviado a Telegram real.
+
+Evidência local: 45 testes Worker, build wasm32 release, PGlite SQL144 para recibo, chat/mensagem, pagamento, etapas, frete, replay e auditoria; testes do parser/segredo. Fixture CI acrescenta conexão real Worker → PostgreSQL descartável e Telegram simulado, valida recibo, segredo, chat/mensagem e transições. CI pendente.

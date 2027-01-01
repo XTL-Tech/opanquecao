@@ -8,6 +8,7 @@ mod reads;
 mod store;
 mod sandbox_hook;
 mod telegram;
+mod telegram_callback;
 mod nightly;
 mod panel_reads;
 mod treasury;
@@ -32,6 +33,10 @@ use worker::*;
 
 #[event(fetch)]
 pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    if req.path() == "/api/telegram-approval" {
+        // The edge adapter keeps the legacy route until native parity is proved.
+        return telegram_callback::response(req,&env).await;
+    }
     if req.path() == "/api/backoffice" {
         return panel_reads::response(req, &env).await;
     }

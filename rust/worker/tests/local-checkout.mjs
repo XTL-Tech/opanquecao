@@ -85,6 +85,11 @@ globalThis.fetch=async req=>{
    if(mode==='PIX,CREDIT_CARD')return Response.json({errors:[]},{status:429})
    return Response.json({id:'checkout_'+b.externalReference})
  }
+ if(req.url==='https://telegram.invalid/botfixture/answerCallbackQuery'){
+   const data=await req.json()
+   if(req.method!=='POST'||!data.callback_query_id.startsWith('fixture-')||data.show_alert!==true||typeof data.text!=='string') return Response.json({ok:false})
+   return Response.json({ok:true,result:true})
+ }
  if(req.url==='https://telegram.invalid/botfixture/sendMessage'){
    const body=await req.json()
    const reject=()=>Response.json({ok:false})
@@ -105,7 +110,7 @@ globalThis.fetch=async req=>{
    if(id.startsWith('ac1234a')) {
      if(!body.text.includes('Pré-pedido WhatsApp')||!body.text.includes('aguardando cliente')) return reject()
      if(id.startsWith('ac1234a2')) return Response.json({ok:true,result:{message_id:20,chat:{id:-1}}})
-     return Response.json({ok:true,result:{message_id:21,chat:{id:body.chat_id}}})
+     return Response.json({ok:true,result:{message_id:20+Number(id[7]),chat:{id:body.chat_id}}})
    }
    if(id.startsWith('abcde123')) return Response.json({ok:true,result:{message_id:18,chat:{id:-1}}})
    return new Response('invalid JSON',{status:200})
@@ -1111,14 +1116,16 @@ export default worker`,
   }
   return options;
 }
-async function testCompatibility(c, options) {
+async function testCompatibility(c, options, callbackURL) {
   const worker = options.workers[0];
   // Miniflare v5 keeps bindings under worker.config.env. Preserve the
   // original options and build a distinct compatibility fixture.
   assert.equal(worker.config.env.DIGITAL_ORDERS_ENABLED.value,"true");
   const env = {...worker.config.env,...Object.fromEntries(Object.entries({
     XTL_CHECKOUT_COMPAT_SANDBOX:"true",DIGITAL_ORDERS_ENABLED:"false",UNIFIED_CPF_COMANDA_ENABLED:"true",
-    DELIVERY_ACCOUNT_REQUIRED:"false",PANQUECOINS_CLUB_ENABLED:"true"
+    DELIVERY_ACCOUNT_REQUIRED:"false",PANQUECOINS_CLUB_ENABLED:"true",
+    XTL_TELEGRAM_RECEIPTS_SANDBOX:"true",XTL_TELEGRAM_CALLBACK_SANDBOX:"true",
+    XTL_TELEGRAM_CALLBACK_SECRET:"q".repeat(48),XTL_TELEGRAM_CALLBACK_DATABASE_URL:callbackURL
   }).map(([key,value])=>[key,{type:"text",value}]))};
   const compatOptions={...options,workers:[{...worker,config:{...worker.config,env}}]};
   const mf=new Miniflare(compatOptions);
@@ -1149,11 +1156,32 @@ async function testCompatibility(c, options) {
     const duplicate=await submit(pickup);assert.equal(duplicate.status,201);assert.equal(duplicate.body.replayed,true);
     assert.equal((await row(pickup.requestId)).attempts,1);
     assert.equal((await submit({...pickup,note:"different"})).status,409);
+    const receipt=(await c.query("SELECT chat_id::text,message_id::int FROM dp.xtl_order_telegram_receipts WHERE request_id=$1",[pickup.requestId])).rows[0];
+    assert.deepEqual(receipt,{chat_id:"-1001234567890",message_id:21});
+    const callback=async (action,order,patch={},secret="q".repeat(48))=>mf.dispatchFetch(origin+"/api/telegram-approval",{
+      method:"POST",headers:{"content-type":"application/json","x-telegram-bot-api-secret-token":secret},
+      body:JSON.stringify({callback_query:{id:"fixture-"+action,from:{id:1234,is_bot:false},message:{message_id:21,chat:{id:-1001234567890,type:"supergroup"}},data:action+":"+order.requestId,...patch}})
+    });
+    assert.equal((await callback("accept",pickup,{},"wrong")).status,403);
+    assert.equal((await callback("accept",pickup,{message:{message_id:999,chat:{id:-1001234567890,type:"supergroup"}}})).status,200);
+    assert.equal((await row(pickup.requestId)).status,"pending_customer");
+    assert.equal((await callback("accept",pickup)).status,200);
+    assert.equal((await row(pickup.requestId)).status,"accepted");
+    assert.equal((await callback("accept",pickup)).status,200);
+    assert.equal((await callback("pay_cash",pickup)).status,200);
+    assert.equal((await callback("pay_cash",pickup)).status,200);
+    assert.equal((await callback("reject",pickup)).status,200);
+    assert.equal((await row(pickup.requestId)).status,"accepted");
+    assert.equal((await callback("ready",pickup)).status,200);
+    assert.equal((await callback("finish",pickup)).status,200);
+    assert.equal((await row(pickup.requestId)).status,"delivered");
+    assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.order_events WHERE request_id=$1 AND actor_id='telegram:1234'",[pickup.requestId])).rows[0].n,4);
     const uncertain=payload("ac1234a2",{phone:"51900000012"});
     assert.equal((await submit(uncertain)).status,202);
     assert.equal((await submit(uncertain)).status,202);
     assert.equal((await row(uncertain.requestId)).state,"uncertain");
     assert.equal((await row(uncertain.requestId)).attempts,1);
+    assert.equal((await c.query("SELECT 1 FROM dp.xtl_order_telegram_receipts WHERE request_id=$1",[uncertain.requestId])).rowCount,0);
     const delivery=payload("ac1234a3",{phone:"51900000013",fulfillment:{type:"delivery",city:"Nova Hartz",neighborhood:"Centro",street:"Rua Sintética",number:"1",complement:"",reference:""}});
     assert.equal((await submit(delivery)).status,201);
     assert.equal((await row(delivery.requestId)).account_subject,null);
@@ -1707,7 +1735,17 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     const notifyRestricted=await db(database,"notifier",notifyPass);
     await assert.rejects(notifyRestricted.query("SELECT xtl_checkout.insert_account_order($1,$2,$3,$4,$5,$6,$7,$8)",[qa,"comanda-fixture-A","Comanda QA","51999999912",JSON.stringify([{quantity:1}]),"",1000,"c".repeat(64)]),denied);
     await notifyRestricted.end();
-    await testCompatibility(c,checkoutOptions);
+    await c.query(read("rust/worker/hml/144_telegram_order_receipts.sql"));
+    await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint) TO xtl_notify_access");
+    const callbackPass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE telegram_callback_fixture LOGIN PASSWORD '"+callbackPass+"'; GRANT USAGE ON SCHEMA xtl_telegram TO telegram_callback_fixture; GRANT EXECUTE ON FUNCTION xtl_telegram.order_action(uuid,bigint,bigint,bigint,text) TO telegram_callback_fixture");
+    const cbRestricted=await db(database,"telegram_callback_fixture",callbackPass);
+    try{
+      await assert.rejects(cbRestricted.query("SELECT * FROM dp.orders"),denied);
+      await assert.rejects(cbRestricted.query("SELECT * FROM dp.xtl_order_telegram_receipts"),denied);
+      await assert.rejects(cbRestricted.query("SELECT xtl_notify.finish_order_confirmed($1,$2,$3)",[qa,-1001234567890,99]),denied);
+    } finally {await cbRestricted.end();}
+    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database);
     await testNightly(c,database);
     await reader.end();
   } else

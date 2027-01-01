@@ -63,17 +63,29 @@ fn payload(chat: i64, id: &str, reference: &str, items: &Value, mode: &str,
     }))
 }
 
-async fn send(target: &Target, body: Value) -> bool {
+async fn send(target: &Target, body: Value) -> Option<i64> {
     let headers = Headers::new();
-    if headers.set("content-type", "application/json").is_err() { return false; }
+    headers.set("content-type", "application/json").ok()?;
     let Ok((response, _)) = checkout_identity::exchange(
         &target.endpoint, Method::Post, headers, Some(body)
-    ).await else { return false; };
-    response["ok"] == true
-        && response["result"]["chat"]["id"].as_i64() == Some(target.chat)
-        && response["result"]["message_id"].as_u64().is_some_and(|id| id > 0)
+    ).await else { return None; };
+    if response["ok"] != true || response["result"]["chat"]["id"].as_i64() != Some(target.chat) {return None;}
+    response["result"]["message_id"].as_i64().filter(|id|(1..=9_007_199_254_740_991).contains(id))
 }
 
+async fn record(env:&Env,db:&tokio_postgres::Client,target:&Target,id:&str,message:Option<i64>)->worker::Result<String>{
+    let fail=|_|worker::Error::RustError("Notification reconciliation required".into());
+    let outcome=if message.is_some(){"sent"}else{"uncertain"};
+    let receipts=env.var("XTL_TELEGRAM_RECEIPTS_SANDBOX").is_ok_and(|v|v.to_string()=="true");
+    let row=if let Some(message)=message.filter(|_|receipts){
+        db.query_one("SELECT xtl_notify.finish_order_confirmed($1::text::uuid,$2,$3)",&[&id,&target.chat,&message]).await
+    }else{
+        db.query_one("SELECT xtl_notify.finish_order($1::text::uuid,$2)",&[&id,&outcome]).await
+    }.map_err(fail)?;
+    let recorded:bool=row.try_get(0).map_err(fail)?;
+    if !recorded{return Err(worker::Error::RustError("Notification reconciliation required".into()));}
+    Ok(outcome.into())
+}
 pub(super) async fn process(env: &Env) -> worker::Result<worker::Response> {
     let target = Target::configured(env)
         .ok_or_else(|| worker::Error::RustError("Notification disabled".into()))?;
@@ -88,13 +100,11 @@ pub(super) async fn process(env: &Env) -> worker::Result<worker::Response> {
     let body = payload(target.chat, &id, row.try_get(1).map_err(fail)?, &row.try_get(2).map_err(fail)?,
                        row.try_get(3).map_err(fail)?, row.try_get(4).map_err(fail)?,
                        row.try_get(5).map_err(fail)?);
-    let sent = match body { Some(data) => send(&target, data).await, None => false };
-    let outcome = if sent { "sent" } else { "uncertain" };
-    let recorded: bool = db.query_one(
-        "SELECT xtl_notify.finish_order($1::text::uuid,$2)", &[&id,&outcome]
-    ).await.map_err(fail)?.try_get(0).map_err(fail)?;
-    if !recorded { return worker::Response::error("Reconcile notification",409); }
-    worker::Response::ok(outcome)
+    let message = match body { Some(data) => send(&target, data).await, None => None };
+    match record(env,&db,&target,&id,message).await {
+        Ok(outcome)=>worker::Response::ok(outcome),
+        Err(_)=>worker::Response::error("Reconcile notification",409),
+    }
 }
 
 /// Prerequisite check only; does not contact service or read any messages.
@@ -124,11 +134,6 @@ pub(super) async fn process_preorder(env: &Env, id: &str) -> worker::Result<Stri
         value["text"] = json!(format!("Pré-pedido WhatsApp · aguardando cliente\n{text}"));
         Some(value)
     });
-    let sent = match body { Some(data) => send(&target, data).await, None => false };
-    let outcome = if sent { "sent" } else { "uncertain" };
-    let recorded: bool = db.query_one(
-        "SELECT xtl_notify.finish_order($1::text::uuid,$2)", &[&id,&outcome]
-    ).await.map_err(fail)?.try_get(0).map_err(fail)?;
-    if !recorded { return Ok("uncertain".into()); }
-    Ok(outcome.into())
+    let message = match body { Some(data) => send(&target, data).await, None => None };
+    record(env,&db,&target,id,message).await
 }
