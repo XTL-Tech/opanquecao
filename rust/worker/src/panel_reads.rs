@@ -442,6 +442,55 @@ async fn save_customer(req:&Request,env:&Env,site:&str,body:&Value)->Result<Resp
     }
 }
 
+type AccountSearchArgs=(bool,String,String,Option<String>);
+fn account_search_args(value:&Value)->Option<AccountSearchArgs>{
+    let raw=if value.is_null(){""}else{value.as_str()?};
+    let trimmed=raw.trim_matches(|c:char|matches!(c,'\u{0009}'..='\u{000d}'|'\u{0020}'|'\u{00a0}'|'\u{1680}'|'\u{2000}'..='\u{200a}'|'\u{2028}'|'\u{2029}'|'\u{202f}'|'\u{205f}'|'\u{3000}'|'\u{feff}'));
+    let mut units=0;let raw:String=trimmed.chars().take_while(|c|{units+=c.len_utf16();units<=80}).collect();
+    if raw.chars().any(|c|c.is_control()){return None;}
+    if raw.is_empty(){return Some((true,String::new(),String::new(),None));}
+    let b=raw.as_bytes();
+    let formatted=b.len()==14&&b[3]==b'.'&&b[7]==b'.'&&b[11]==b'-'&&b.iter().enumerate().all(|(i,c)|matches!(i,3|7|11)||c.is_ascii_digit());
+    let plain=b.len()==11&&b.iter().all(u8::is_ascii_digit);
+    let cpf=if formatted||plain{opanquecao_core::normalize_cpf(&raw).ok()}else{None};
+    // Formatted CPF is unambiguously a CPF, never a plaintext SQL parameter or phone lookup.
+    if formatted{return Some((false,String::new(),String::new(),cpf));}
+    let digits=raw.bytes().filter(u8::is_ascii_digit).map(char::from).collect();
+    let name=if plain{String::new()}else{raw.to_lowercase()};
+    Some((false,name,digits,cpf))
+}
+fn account_search_projection(rows:&Value)->Option<Vec<Value>> {
+    rows.as_array().filter(|rows|rows.len()<=100)?.iter().map(|r|{
+        let subject=r["subject"].as_str().filter(|s|(4..=150).contains(&s.encode_utf16().count()))?;
+        let name=r["name"].as_str()?;let phone=r["phone"].as_str()?;
+        let suffix=r["cpf_last2"].as_str().filter(|s|s.len()==2&&s.bytes().all(|b|b.is_ascii_digit()))?;
+        let count=r["orders"].as_u64()?;
+        let last=r.get("last_order")?;if !last.is_null()&&!last.is_string(){return None;}
+        let verified=r.get("phone_verified")?;if !verified.is_null()&&!verified.is_boolean(){return None;}
+        Some(json!({"subject":subject,"name":name,"phone":phone,"cpf_last2":suffix,"phone_verified":verified,"orders":count,"last_order":last}))
+    }).collect()
+}
+async fn account_search(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response>{
+    let retired=body["action"]=="account_verify_phone";
+    if !retired&&!enabled(env,"XTL_PANEL_ACCOUNT_SEARCH_ENABLED"){return fail(503,DOWN);}
+    if !enabled(env,"LITE_ADMIN_ENABLED")&&!enabled(env,"DIGITAL_ORDERS_ENABLED"){return fail(403,"Acesso restrito à administração.");}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(response)=>return Ok(response)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Acesso restrito à administração.");}
+    if retired{return fail(410,"A confirmação por WhatsApp não é necessária para participar do PanqueCoins.");}
+    if body.to_string().encode_utf16().count()>30000{return fail(400,"Dados inválidos ou muito extensos.");}
+    let Some((all,name,digits,cpf))=account_search_args(&body["term"]) else{return fail(400,"Pesquisa inválida.");};
+    let hash=match cpf{Some(cpf)=>match super::account::cpf_fingerprint(env,&cpf){Ok(h)=>Some(h),Err(_)=>return fail(503,DOWN)},None=>None};
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let verified=enabled(env,"PANQUECOINS_ENROLLMENT_ENABLED");
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_ACCOUNT_SEARCH_DATABASE_URL").await else{return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_account_search.search($1,$2,$3,$4,$5,$6,$7)",&[&id,&owner,&name,&digits,&hash,&all,&verified]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    match result["status"].as_u64(){
+      Some(200)=>match account_search_projection(&result["accounts"]){Some(rows)=>reads::reply(200,json!({"accounts":rows})),None=>fail(503,DOWN)},
+      Some(403)=>fail(403,"Acesso restrito à administração."),Some(400)=>fail(400,"Pesquisa inválida."),_=>fail(503,DOWN),
+    }
+}
+
 async fn change_catalog(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
     if !enabled(env,"XTL_PANEL_CATALOG_WRITE_ENABLED") {return fail(503,DOWN);}
     if !env.var("CATALOG_SOURCE").is_ok_and(|v|v.to_string()=="neon"){return fail(409,"Cardápio não vinculado ao banco.");}
@@ -677,6 +726,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         if body["action"]=="order_status" {return transition_order(&req,env,&site,&body).await;}
         if body["action"]=="order_paid" {return register_paid(&req,env,&site,&body).await;}
         if body["action"]=="customer_save" {return save_customer(&req,env,&site,&body).await;}
+        if matches!(body["action"].as_str(),Some("account_search"|"account_verify_phone")){return account_search(&req,env,&site,&body).await;}
         if body["action"]=="store_operations_save" {return panel_store(&req,env,&site,Some(&body)).await;}
         if matches!(body["action"].as_str(),Some("catalog_price"|"catalog_availability")) {return change_catalog(&req,env,&site,&body).await;}
         return staff_auth(env,&site,body).await;
@@ -706,6 +756,17 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn account_search_distinguishes_cpf_phone_and_name() {
+        assert_eq!(account_search_args(&json!("  Cliente TESTE ")),Some((false,"cliente teste".into(),"".into(),None)));
+        assert_eq!(account_search_args(&json!("(51) 80000-0001")),Some((false,"(51) 80000-0001".into(),"51800000001".into(),None)));
+        assert_eq!(account_search_args(&json!("529.982.247-25")),Some((false,"".into(),"".into(),Some("52998224725".into()))));
+        assert_eq!(account_search_args(&json!("111.111.111-11")),Some((false,"".into(),"".into(),None)));
+        assert_eq!(account_search_args(&json!("52998224725")),Some((false,"".into(),"52998224725".into(),Some("52998224725".into()))));
+        assert_eq!(account_search_args(&json!("")),Some((true,"".into(),"".into(),None)));
+        assert!(account_search_args(&json!("%_")).is_some());
+        assert!(account_search_args(&json!({"term":"x"})).is_none());
+    }
     #[test]
     fn customer_input_preserves_legacy_normalization_and_limits() {
         let body=json!({"id":null,"name":"  Cliente\u{00a0}\n Fictício ","phone":"+55 (51) 80000-0001","notes":"  A\u{007f}  B "});

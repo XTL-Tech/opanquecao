@@ -96,3 +96,14 @@ assert.equal(customerRouted.status,200);
 assert.equal(nativeCustomer,true);
 assert.equal((await operations(new Request(origin+'/api/backoffice',customerRequest),env)).status,503);
 console.log('PASS native customer save dispatch and fail closed');
+for(const action of ['account_search','account_verify_phone']){
+  const request=post(JSON.stringify({action,term:'Cliente Fictício'}));
+  let dispatched=false;
+  const response=await operations(new Request(origin+'/api/backoffice',request),env,async r=>{
+    dispatched=true;assert.equal((await r.json()).action,action);
+    return Response.json(action==='account_search'?{accounts:[]}:{error:'Descontinuado'},{status:action==='account_search'?200:410});
+  });
+  assert.equal(response.status,action==='account_search'?200:410);assert.equal(dispatched,true);
+  assert.equal((await operations(new Request(origin+'/api/backoffice',request),env)).status,503);
+}
+console.log('PASS native account search and retired verification fail closed');

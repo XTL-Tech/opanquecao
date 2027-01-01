@@ -8,7 +8,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL, statusURL, paidURL, customerWriteURL) {
+async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL, statusURL, paidURL, customerWriteURL, accountSearchURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -184,6 +184,8 @@ export default worker`,
               XTL_PANEL_PAID_WRITE_DATABASE_URL: paidURL,
               XTL_PANEL_CUSTOMER_WRITE_ENABLED: "true",
               XTL_PANEL_CUSTOMER_WRITE_DATABASE_URL: customerWriteURL,
+              XTL_PANEL_ACCOUNT_SEARCH_ENABLED: "true",
+              XTL_PANEL_ACCOUNT_SEARCH_DATABASE_URL: accountSearchURL,
               XTL_PANEL_STORE_READ_ENABLED: "true",
               XTL_PANEL_STORE_WRITE_ENABLED: "true",
               XTL_PANEL_STORE_READ_DATABASE_URL: storeReadURL,
@@ -491,6 +493,23 @@ export default worker`,
     assert.equal(await post(delivery, origin, account), 200);
     assert.equal((await call("orders", null, account)).json.orders.length, 1);
     await c.query("UPDATE dp.staff SET active=true WHERE user_id='staff-fixture'");
+    {
+      const search=(term,cookie=staff)=>mutate({action:"account_search",term},cookie);
+      assert.equal((await search("Teste","__Host-dpc_0102=customer")).status,401);
+      const byCpf=await search("529.982.247-25");assert.equal(byCpf.status,200);
+      const found=(await byCpf.json()).accounts;assert.equal(found.length,1);
+      assert.equal(found[0].name,"Teste");assert.equal(found[0].cpf_last2,"25");assert.equal(found[0].phone_verified,null);
+      assert.deepEqual(Object.keys(found[0]).sort(),["cpf_last2","last_order","name","orders","phone","phone_verified","subject"]);assert.equal(found[0].cpf_hash,undefined);assert.equal(found[0].cpf,undefined);assert.equal(found[0].orders,1);assert.match(found[0].last_order,/Z$/);
+      const byName=await search("teST");assert.equal(byName.status,200);assert.equal((await byName.json()).accounts[0].subject,found[0].subject);
+      const byPhone=await search(delivery.phone.slice(0,6));assert.equal(byPhone.status,200);assert.ok((await byPhone.json()).accounts.some(a=>a.subject===found[0].subject));
+      assert.deepEqual((await (await search("111.111.111-11")).json()).accounts,[]);
+      assert.deepEqual((await (await search("%_")).json()).accounts,[]);
+      const retired=await mutate({action:"account_verify_phone"},staff);assert.equal(retired.status,410);
+      assert.equal((await mutate({action:"account_verify_phone"},"__Host-dpc_0102=customer")).status,401);
+      await c.query("UPDATE dp.staff SET role='attendant' WHERE user_id='staff-fixture'");
+      assert.equal((await search("Teste")).status,403);
+      await c.query("UPDATE dp.staff SET role='manager' WHERE user_id='staff-fixture'");
+    }
     const panelOrders=await panel("orders",staff);
     assert.equal(panelOrders.status,200);
     const adminOrders=(await panelOrders.json()).orders;
@@ -929,6 +948,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     assert.deepEqual([...paidSql.match(/existing\.fulfillment->>'city' IN \(([^)]+)\)/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]),cities);
     await c.query(paidSql);
     await c.query(read("rust/worker/hml/127_panel_customer_save.sql"));
+    await c.query(read("rust/worker/hml/128_panel_account_search.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role) VALUES('staff-fixture','owner@example.test','manager')");
     await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,amount_cents,state,headline,description,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,100,'active','Fixture','Synthetic ad','fixture','fixture')");
     const panelPass=randomBytes(16).toString("hex"), playlistPass=randomBytes(16).toString("hex"), catalogPass=randomBytes(16).toString("hex");
@@ -1004,6 +1024,14 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await assert.rejects(customerWriter.query("SELECT * FROM xtl_panel_customer.events"),denied);
     assert.equal((await customerWriter.query("SELECT xtl_panel_customer.save('missing','owner@example.test',NULL,'Fixture','51800000001','') AS result")).rows[0].result.status,403);
     await customerWriter.end();
+    const accountSearchPass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE account_search_fixture LOGIN PASSWORD '"+accountSearchPass+"'; GRANT USAGE ON SCHEMA xtl_panel_account_search TO account_search_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_account_search.search(text,text,text,text,text,boolean,boolean) TO account_search_fixture");
+    const accountSearchClient=await db(database,"account_search_fixture",accountSearchPass);
+    await assert.rejects(accountSearchClient.query("SELECT cpf_hash FROM dp.customer_accounts"),denied);
+    await assert.rejects(accountSearchClient.query("UPDATE dp.customer_accounts SET cpf_hash=NULL"),denied);
+    assert.equal((await accountSearchClient.query("SELECT xtl_panel_account_search.search('missing','owner@example.test','','',NULL,true,false) AS result")).rows[0].result.status,403);
+    await accountSearchClient.end();
+
 
 
 
@@ -1063,6 +1091,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       "postgres://status_fixture:" + statusPass + "@127.0.0.1:55433/" + database,
       "postgres://paid_fixture:" + paidPass + "@127.0.0.1:55433/" + database,
       "postgres://customer_writer_fixture:" + customerWritePass + "@127.0.0.1:55433/" + database,
+      "postgres://account_search_fixture:" + accountSearchPass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);

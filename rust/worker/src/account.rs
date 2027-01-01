@@ -33,6 +33,19 @@ fn digest(key: &[u8], text: &str) -> Outcome<String> {
     Ok(mac.finalize().into_bytes().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+fn cpf_fingerprint_key(raw:&str,key:Option<&str>)->Outcome<String> {
+    let cpf=opanquecao_core::normalize_cpf(raw).map_err(|_|BAD)?;
+    let key=key.filter(|k|k.len()==64&&k.bytes().all(|b|b.is_ascii_hexdigit())).ok_or(DOWN)?;
+    let bytes=(0..64).step_by(2).map(|i|u8::from_str_radix(&key[i..i+2],16))
+        .collect::<Result<Vec<_>,_>>().map_err(|_|DOWN)?;
+    digest(&bytes,&format!("opanquecao:cpf:v1:{cpf}"))
+}
+
+pub(super) fn cpf_fingerprint(env:&Env,raw:&str)->Outcome<String> {
+    let key=env.secret("CUSTOMER_CPF_HMAC_KEY").ok().map(|key|key.to_string());
+    cpf_fingerprint_key(raw,key.as_deref())
+}
+
 fn email(v: &Value) -> Outcome<String> {
     let s = v.as_str().ok_or(BAD)?.trim().to_lowercase();
     let (user, host) = s.split_once('@').ok_or(BAD)?;
@@ -119,10 +132,7 @@ async fn operation(db: &Client, subject: &str, action: &str, v: &Value, env: &En
                 None => (None,None),
                 Some(raw) => {
                     let cpf = opanquecao_core::normalize_cpf(raw).map_err(|_| BAD)?;
-                    let key = secret(env,"CUSTOMER_CPF_HMAC_KEY")?;
-                    let bytes = (0..64).step_by(2).map(|i| u8::from_str_radix(&key[i..i+2],16))
-                        .collect::<Result<Vec<_>,_>>().map_err(|_| DOWN)?;
-                    (Some(digest(&bytes,&format!("opanquecao:cpf:v1:{cpf}"))?),Some(cpf[9..].to_owned()))
+                    (Some(cpf_fingerprint(env,&cpf)?),Some(cpf[9..].to_owned()))
                 }
             };
             let profile = query(db,"SELECT xtl_account.save_profile($1,$2,$3,$4,$5,NULL,false,true,false)",
@@ -249,6 +259,13 @@ pub(super) async fn response(req: Request, env: &Env) -> worker::Result<Response
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cpf_search_hmac_matches_legacy_and_requires_key() {
+        assert_eq!(cpf_fingerprint_key("529.982.247-25",Some(&"b".repeat(64))).unwrap(),"e0f524e07a30d6e99ebf091a43ed4f6cfa36242829492d5854631232627904ae");
+        assert_eq!(cpf_fingerprint_key("52998224725",None),Err(DOWN));
+        assert_eq!(cpf_fingerprint_key("52998224725",Some("bad")),Err(DOWN));
+        assert_eq!(cpf_fingerprint_key("11111111111",Some(&"b".repeat(64))),Err(BAD));
+    }
     #[test]
     fn restricted_session_cookies() {
         assert!(cookie("staff=token",false).is_none());
