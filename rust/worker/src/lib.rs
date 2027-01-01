@@ -15,6 +15,7 @@ mod telegram_render;
 mod telegram_group;
 mod telegram_pairing;
 mod telegram_qa;
+mod telegram_coupon;
 mod telegram_panel;
 mod nightly;
 mod panel_reads;

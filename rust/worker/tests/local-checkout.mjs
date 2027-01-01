@@ -81,8 +81,18 @@ const qaCalls=[]
 const localFetch=globalThis.fetch.bind(globalThis)
 globalThis.fetch=async req=>{
  if(req.url.startsWith('https://telegram.invalid/botfixture/qa/')){
-   const method=req.url.split('/').at(-1),b=await req.json()
+   const method=req.url.split('/').at(-1)
    if(req.method!=='POST')return Response.json({ok:false},{status:400})
+   if(method==='sendPhoto'){
+     const f=await req.formData(),photo=f.get('photo'),reply=JSON.parse(f.get('reply_parameters'))
+     if(f.get('chat_id')!=='-1001234567890'||reply.message_id!==92||reply.allow_sending_without_reply!==false||
+       f.get('protect_content')!=='true'||!f.get('caption').startsWith('TESTE')||photo.type!=='image/png'||photo.size>65536)return Response.json({ok:false})
+     const bytes=new Uint8Array(await photo.arrayBuffer())
+     if(bytes[0]!==137||bytes[1]!==80||bytes[2]!==78||bytes[3]!==71)return Response.json({ok:false})
+     qaCalls.push({method,message_id:93,size:photo.size})
+     return Response.json({ok:true,result:{message_id:93,chat:{id:-1001234567890},reply_to_message:{message_id:92},photo:[{file_id:'fixture-photo'}]}})
+   }
+   const b=await req.json()
    if(method==='answerCallbackQuery')return Response.json({ok:true,result:true})
    if(method==='deleteMessage'){
      if(b.chat_id!==-1001234567890||b.message_id!==92)return Response.json({ok:false},{status:400})
@@ -1200,7 +1210,7 @@ export default class extends worker {
   }
   return options;
 }
-async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, consoleURL, pairingURL, panelReadURL, qaURL, qaCleanupURL) {
+async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, consoleURL, pairingURL, panelReadURL, qaURL, qaCleanupURL, qaImageURL) {
   const worker = options.workers[0];
   // Miniflare v5 keeps bindings under worker.config.env. Preserve the
   // original options and build a distinct compatibility fixture.
@@ -1214,6 +1224,7 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     XTL_CRON_OWNER:"cloudflare",XTL_STORE_NOTICE_ENABLED:"true",XTL_STORE_NOTICE_SANDBOX:"true",
     XTL_STORE_NOTICE_DATABASE_URL:noticeURL,XTL_STORE_NOTICE_CHAT_ID:"-1001234567890",XTL_STORE_NOTICE_BOT_TOKEN:"1:"+"a".repeat(35),
     XTL_TELEGRAM_PANEL_READ_SANDBOX:"true",XTL_TELEGRAM_PANEL_READ_DATABASE_URL:panelReadURL,
+    XTL_TELEGRAM_QA_IMAGE_SANDBOX:"true",XTL_TELEGRAM_QA_IMAGE_DATABASE_URL:qaImageURL,
     XTL_TELEGRAM_QA_CLEANUP_SANDBOX:"true",XTL_TELEGRAM_QA_CLEANUP_DATABASE_URL:qaCleanupURL,
     XTL_TELEGRAM_QA_SANDBOX:"true",XTL_TELEGRAM_QA_DATABASE_URL:qaURL,
     XTL_TELEGRAM_PAIRING_SANDBOX:"true",XTL_TELEGRAM_PAIR_DATABASE_URL:pairingURL,
@@ -1405,7 +1416,7 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     const orderCountBeforeQA=(await c.query("SELECT count(*)::int AS n FROM dp.orders")).rows[0].n;
     assert.equal((await setup({action:"test"})).status,400);
     const qaLaunch=await setup({action:"test",confirmed:true});assert.equal(qaLaunch.status,200);
-    const qaOrder=await qaLaunch.json();assert.equal(qaOrder.messageConfirmed,true);assert.equal(qaOrder.imageConfirmed,false);
+    const qaOrder=await qaLaunch.json();assert.equal(qaOrder.messageConfirmed,true);assert.equal(qaOrder.imageConfirmed,true);
     assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.orders")).rows[0].n,orderCountBeforeQA);
     const qaClick=(action,mid=92,sender=4321)=>mf.dispatchFetch(origin+"/api/telegram-approval",{
       method:"POST",headers:{"content-type":"application/json","x-telegram-bot-api-secret-token":"q".repeat(48)},
@@ -1421,6 +1432,8 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     assert.equal((await qaClick("deliver")).status,200);assert.equal(await qaState(),"delivered");
     const qaMessages=(await (await mf.dispatchFetch(origin+"/__qa/qa-calls")).json());
     assert.equal(qaMessages.filter(q=>q.method==="sendMessage").length,1);
+    assert.equal(qaMessages.filter(q=>q.method==="sendPhoto").length,1);
+    assert.equal((await c.query("SELECT image_confirmed FROM dp.telegram_qa_orders WHERE id=$1",[qaOrder.id])).rows[0].image_confirmed,true);
     assert.equal(qaMessages.at(-1).method,"editMessageText");assert.match(qaMessages.at(-1).text,/Concluído/);
     assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.orders")).rows[0].n,orderCountBeforeQA);
     console.log("PASS synthetic QA launch and receipt bound transitions, no commercial order or charge");
@@ -2018,6 +2031,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("rust/worker/hml/152_telegram_qa_single.sql"));
     await c.query(read("neon/migrations/130_telegram_panel.sql"));
     await c.query(read("rust/worker/hml/153_telegram_qa_cleanup.sql"));
+    await c.query(read("rust/worker/hml/154_telegram_qa_image.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role,active) VALUES('service:telegram-group','telegram-group@service.invalid','manager',true) ON CONFLICT DO NOTHING");
     await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint),xtl_notify.order_message(uuid) TO xtl_notify_access");
     const callbackPass=randomBytes(16).toString("hex");
@@ -2088,7 +2102,15 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       await assert.rejects(qaCleanupRestricted.query("DELETE FROM dp.orders"),denied);
       assert.equal((await qaCleanupRestricted.query("SELECT xtl_qa_cleanup.reserve('missing','owner@example.test',-1001234567890) AS r")).rows[0].r.status,403);
     }finally{await qaCleanupRestricted.end();}
-    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database,"postgres://store_notice_fixture:"+noticePass+"@127.0.0.1:55433/"+database,"postgres://asaas_console_fixture:"+consolePass+"@127.0.0.1:55433/"+database,"postgres://telegram_pair_fixture:"+pairPass+"@127.0.0.1:55433/"+database,"postgres://telegram_panel_read_fixture:"+panelReadPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_fixture:"+qaPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_cleanup_fixture:"+qaCleanupPass+"@127.0.0.1:55433/"+database);
+    const qaImagePass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE telegram_qa_image_fixture LOGIN PASSWORD '"+qaImagePass+"'; GRANT USAGE ON SCHEMA xtl_tg_qa_image TO telegram_qa_image_fixture; GRANT EXECUTE ON FUNCTION xtl_tg_qa_image.claim(uuid,bigint,bigint),xtl_tg_qa_image.finish(uuid,bigint,bigint,text,bigint) TO telegram_qa_image_fixture");
+    const qaImageRestricted=await db(database,"telegram_qa_image_fixture",qaImagePass);
+    try{
+      await assert.rejects(qaImageRestricted.query("SELECT * FROM dp.orders"),denied);
+      await assert.rejects(qaImageRestricted.query("SELECT * FROM dp.telegram_qa_orders"),denied);
+      assert.equal((await qaImageRestricted.query("SELECT xtl_tg_qa_image.claim(gen_random_uuid(),-1001234567890,92) AS r")).rows[0].r,false);
+    }finally{await qaImageRestricted.end();}
+    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database,"postgres://store_notice_fixture:"+noticePass+"@127.0.0.1:55433/"+database,"postgres://asaas_console_fixture:"+consolePass+"@127.0.0.1:55433/"+database,"postgres://telegram_pair_fixture:"+pairPass+"@127.0.0.1:55433/"+database,"postgres://telegram_panel_read_fixture:"+panelReadPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_fixture:"+qaPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_cleanup_fixture:"+qaCleanupPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_image_fixture:"+qaImagePass+"@127.0.0.1:55433/"+database);
     await testNightly(c,database);
     await reader.end();
   } else

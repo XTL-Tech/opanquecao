@@ -59,7 +59,8 @@ pub(super) async fn launch(env:&Env,actor:&str,email:&str,token:&str)->worker::R
     let recorded=db.query_one("SELECT xtl_tg_qa.finish($1::text::uuid,$2,$3,$4)",&[&id,&chat,&state,&message]).await
         .is_ok_and(|r|r.try_get::<_,bool>(0).unwrap_or(false));
     if !recorded||message.is_none(){return error(503,"Envio não confirmado. Confira o grupo antes de repetir.");}
-    super::reads::reply(200,json!({"id":id,"reference":ref_code(id),"messageConfirmed":true,"imageConfirmed":false}))
+    let image=match message{Some(mid)=>super::telegram_coupon::supplement(env,token,chat,mid,id).await,None=>false};
+    super::reads::reply(200,json!({"id":id,"reference":ref_code(id),"messageConfirmed":true,"imageConfirmed":image}))
 }
 fn deletion_confirmed(value:Option<&Value>)->bool{value==Some(&json!(true))}
 pub(super) async fn cleanup(env:&Env,actor:&str,email:&str,token:&str)->worker::Result<Response>{
