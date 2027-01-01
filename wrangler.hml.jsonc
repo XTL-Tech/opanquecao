@@ -29,11 +29,6 @@
   "assets": {
     "directory": "./.xtl-hml-public",
     "binding": "ASSETS",
-    "run_worker_first": [
-      "/api",
-      "/api/*",
-      "/health",
-      "/local"
-    ]
+    "run_worker_first": true
   }
 }

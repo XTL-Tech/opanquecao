@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 const url = 'http://127.0.0.1:8796';
+const authorization='Basic '+btoa('xtl-hml:'+'a'.repeat(64));
+for(const path of ['/','/health','/backoffice/','/api/catalog']) assert.equal((await fetch(url+path)).status,401);
 for (const [path,status,method='GET'] of [
   ['/',200],['/backoffice/',200],['/anuncios/',200],['/backoffice/telegram.js',200],
   ['/health',200],['/api/catalog',503],['/api/order',410,'POST'],
@@ -9,7 +11,7 @@ for (const [path,status,method='GET'] of [
   ['/api/unknown',404],['/__qa/hook',404],['/lib/backoffice-neon.js',404],
   ['/rust/worker/build/index_bg.wasm',404],['/wrangler.hml.jsonc',404]
 ]) {
-  const r = await fetch(url+path,{method,redirect:'manual'});
+  const r = await fetch(url+path,{method,redirect:'manual',headers:{authorization,origin:url}});
   assert.equal(r.status,status,path+' returned '+r.status);
   if (path.startsWith('/api/')) assert.match(r.headers.get('cache-control')||'',/no-store/);
   if (path.includes('action=status')) assert.equal((await r.json()).enabled,false);

@@ -136,6 +136,25 @@ async fn ads(env: &Env) -> Result<Response> {
     }
 }
 
+fn status_configured(staff: &str, public: &str, auth: &str) -> bool {
+    let Ok(db)=Url::parse(staff) else { return false; };
+    let Some(auth)=identity::https_url(auth) else { return false; };
+    matches!(db.scheme(),"postgres"|"postgresql")
+        && db.host_str().is_some_and(|host|host.ends_with(".neon.tech"))
+        && !db.username().is_empty() && db.password().is_some_and(|pw|!pw.is_empty())
+        && staff!=public && auth.path()!="/"
+}
+
+fn status(env: &Env) -> Result<Response> {
+    let staff=env.secret("XTL_STAFF_DATABASE_URL").ok().map(|v|v.to_string()).unwrap_or_default();
+    let public=env.secret("DATABASE_URL").ok().map(|v|v.to_string()).unwrap_or_default();
+    let auth=env.var("NEON_AUTH_BASE_URL").ok().map(|v|v.to_string()).unwrap_or_default();
+    let enabled=enabled(env,"XTL_PANEL_ENABLED") && enabled(env,"BACKOFFICE_ENABLED")
+        && env.var("BACKOFFICE_PROVIDER").is_ok_and(|v|v.to_string()=="neon")
+        && status_configured(&staff,&public,&auth);
+    reads::reply(200,json!({"enabled":enabled,"provider":"neon"}))
+}
+
 pub(super) async fn response(req: Request, env: &Env) -> Result<Response> {
     let url=req.url()?;
     let mut seen=std::collections::BTreeSet::new();
@@ -144,8 +163,11 @@ pub(super) async fn response(req: Request, env: &Env) -> Result<Response> {
         if !seen.insert(key.to_string()) { return fail(400,"Parâmetro repetido."); }
         if key=="action" { actions.push(value.into_owned()); }
     }
-    if actions.len()!=1 { return fail(400,"Parâmetro repetido."); }
+    if actions.len()>1 { return fail(400,"Parâmetro repetido."); }
     if req.method()!=Method::Get { return fail(405,"Método inválido."); }
+    if actions.is_empty() || actions[0].is_empty() || actions[0]=="status" {
+        return status(env);
+    }
     if !enabled(env,"XTL_PANEL_ENABLED") || !enabled(env,"BACKOFFICE_ENABLED")
         || !env.var("BACKOFFICE_PROVIDER").is_ok_and(|v|v.to_string()=="neon") {
         return fail(503,DOWN);
@@ -161,6 +183,17 @@ pub(super) async fn response(req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn status_configuration_isolated() {
+        let staff="postgres://staff:fixture@db.neon.tech/hml";
+        let public="postgres://reader:fixture@db.neon.tech/hml";
+        let auth="https://auth.example.test/staff";
+        assert!(status_configured(staff,public,auth));
+        assert!(!status_configured(staff,staff,auth));
+        assert!(!status_configured(staff,public,"https://auth.example.test/"));
+        assert!(!status_configured("postgres://staff:fixture@db.example.test/hml",public,auth));
+        assert!(!status_configured("",public,auth));
+    }
     #[test]
     fn cookies_and_roles_are_isolated() {
         assert_eq!(staff_cookie("better-auth.session_token=abc; __Host-dpc_0102=customer").as_deref(),Some("better-auth.session_token=abc"));

@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 export WRANGLER_SEND_METRICS=false
 node rust/worker/edge/test.mjs
+node rust/worker/edge/hml-guard-test.mjs
 for test in after-sales asaas-sandbox-matrix backoffice-otp live-bi-comandas management-reports neon-backoffice operational-roles telegram-approval telegram-daily telegram-panel; do
   node "tests/$test.cjs"
 done
@@ -23,9 +24,16 @@ fs.writeFileSync(work+'/wrangler.json',JSON.stringify(c));
 JS
 wrangler="$PWD/node_modules/.bin/wrangler"
 "$wrangler" deploy --dry-run --config "$work/wrangler.json" --outdir "$work/bundle"
-"$wrangler" dev --local --ip 127.0.0.1 --port 8796 --config "$work/wrangler.json" &
+node - "$work" <<'JS'
+const fs=require("node:fs"),work=process.argv[2];
+const c=JSON.parse(fs.readFileSync(work+"/wrangler.json","utf8"));
+c.vars.XTL_HML_LOCAL_TEST="true";
+c.vars.XTL_HML_ACCESS_SECRET="a".repeat(64);
+fs.writeFileSync(work+"/wrangler-local.json",JSON.stringify(c));
+JS
+"$wrangler" dev --local --ip 127.0.0.1 --port 8796 --config "$work/wrangler-local.json" &
 pid=$!
-curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8796/health >/dev/null
+curl -fsS -u "xtl-hml:$(printf 'a%.0s' {1..64})" --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8796/health >/dev/null
 node rust/worker/edge/smoke.mjs
 # Preserve the exact integrated dry-run alongside the separate visual baseline.
 if [[ ${GITHUB_ACTIONS:-} == true && -n ${RUNNER_TEMP:-} ]]; then
