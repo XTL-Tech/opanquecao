@@ -3,7 +3,6 @@ use super::{checkout_identity as identity, postgres, reads};
 use serde_json::{json, Value};
 use worker::{Env, Headers, Method, Request, Response, Result, Url};
 
-const OWNER: &str = "opedrososamuel@gmail.com";
 const DOWN: &str = "Operação indisponível. Nenhuma alteração foi confirmada.";
 
 fn enabled(env: &Env, name: &str) -> bool {
@@ -45,9 +44,15 @@ fn owner_role(role: &str, lite: bool) -> bool {
     matches!(role,"admin"|"manager") || (!lite && matches!(role,"attendant"|"kitchen"|"courier"))
 }
 
-fn session_actor(value: &Value) -> Option<(&str,&str)> {
+fn configured_owner(env:&Env)->Option<String> {
+    let raw=env.var("XTL_STAFF_OWNER_EMAIL").ok()?.to_string();
+    let email=email_input(&json!({"email":raw}))?;
+    (email==raw).then_some(email)
+}
+
+fn session_actor<'a>(value: &'a Value, owner:&str) -> Option<(&'a str,&'a str)> {
     let id = value["user"]["id"].as_str().filter(|id| (4..=150).contains(&id.len()))?;
-    let email = value["user"]["email"].as_str().filter(|email| email.eq_ignore_ascii_case(OWNER))?;
+    let email = value["user"]["email"].as_str().filter(|email| email.eq_ignore_ascii_case(owner))?;
     if value["user"]["emailVerified"] != true || value["session"]["userId"].as_str() != Some(id) {
         return None;
     }
@@ -58,6 +63,7 @@ async fn actor(req: &Request, env: &Env, site: &str) -> Result<std::result::Resu
     let Some(cookie) = req.headers().get("cookie")?.as_deref().and_then(staff_cookie) else {
         return Ok(Err(fail(401,"Faça login para continuar.")?));
     };
+    let Some(owner)=configured_owner(env) else {return Ok(Err(fail(503,DOWN)?));};
     let base = env.var("NEON_AUTH_BASE_URL").ok().and_then(|v|identity::https_url(&v.to_string()));
     let customer = env.var("CUSTOMER_AUTH_BASE_URL").ok().and_then(|v|identity::https_url(&v.to_string()));
     let (Some(base),Some(customer)) = (base,customer) else { return Ok(Err(fail(503,DOWN)?)); };
@@ -74,11 +80,11 @@ async fn actor(req: &Request, env: &Env, site: &str) -> Result<std::result::Resu
         Err(identity::Rejection::Unauthenticated)=>return Ok(Err(fail(401,"Sessão expirada.")?)),
         Err(_)=>return Ok(Err(fail(503,DOWN)?)),
     };
-    let Some((id,email))=session_actor(&value) else { return Ok(Err(fail(403,"Acesso não autorizado.")?)); };
-    staff_record(env,id,email,value["user"]["name"].as_str()).await
+    let Some((id,email))=session_actor(&value,&owner) else { return Ok(Err(fail(403,"Acesso não autorizado.")?)); };
+    staff_record(env,id,email,value["user"]["name"].as_str(),&owner).await
 }
 
-async fn staff_record(env: &Env,id: &str,email: &str,name: Option<&str>) -> Result<std::result::Result<Value, Response>> {
+async fn staff_record(env: &Env,id: &str,email: &str,name: Option<&str>,owner:&str) -> Result<std::result::Result<Value, Response>> {
     let Ok(db)=postgres::connect(env,"XTL_SESSION_DATABASE_URL").await else { return Ok(Err(fail(503,DOWN)?)); };
     let row=match db.query_opt("SELECT email,role FROM dp.staff WHERE user_id=$1 AND active=true LIMIT 1",&[&id]).await {
         Ok(Some(row))=>row,
@@ -87,7 +93,7 @@ async fn staff_record(env: &Env,id: &str,email: &str,name: Option<&str>) -> Resu
     };
     let stored: String=row.try_get(0).map_err(|_|worker::Error::RustError("Invalid staff record".into()))?;
     let role: String=row.try_get(1).map_err(|_|worker::Error::RustError("Invalid staff record".into()))?;
-    if !stored.eq_ignore_ascii_case(OWNER) || !owner_role(&role,enabled(env,"LITE_ADMIN_ENABLED")||enabled(env,"DIGITAL_ORDERS_ENABLED")) {
+    if !stored.eq_ignore_ascii_case(owner) || !owner_role(&role,enabled(env,"LITE_ADMIN_ENABLED")||enabled(env,"DIGITAL_ORDERS_ENABLED")) {
         return Ok(Err(fail(403,"Acesso não autorizado.")?));
     }
     let name=name.filter(|n|!n.is_empty()).unwrap_or("Atendente");
@@ -129,6 +135,39 @@ async fn catalog(req: &Request, env: &Env, site: &str) -> Result<Response> {
     match catalog_payload(data,revision,updated) {
         Some(body)=>reads::reply(200,body),
         None=>fail(503,DOWN),
+    }
+}
+
+fn formatted_price(raw:&Value)->Option<String>{
+    let cents=raw.as_u64().filter(|v|(1..=1_000_000).contains(v))?;
+    Some(format!("R$ {},{:02}",cents/100,cents%100))
+}
+
+async fn change_catalog(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
+    if !enabled(env,"XTL_PANEL_CATALOG_WRITE_ENABLED") {return fail(503,DOWN);}
+    if !env.var("CATALOG_SOURCE").is_ok_and(|v|v.to_string()=="neon"){return fail(409,"Cardápio não vinculado ao banco.");}
+    let actor=match actor(req,env,site).await? {Ok(actor)=>actor,Err(response)=>return Ok(response)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")) {return fail(403,"Acesso restrito à administração.");}
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else {return fail(503,DOWN);};
+    let (Some(category),Some(product))=(body["category"].as_str().filter(|s|!s.is_empty()&&s.len()<=256),body["product"].as_str().filter(|s|!s.is_empty()&&s.len()<=512)) else {return fail(400,"Seleção de produto inválida.");};
+    let Some(revision)=body["revision"].as_i64().and_then(|v|i32::try_from(v).ok()).filter(|v|*v>=0) else {return fail(409,"Cardápio alterado em outra sessão.");};
+    let (variant,price,available)=if body["action"]=="catalog_availability" {
+        if !enabled(env,"LITE_ADMIN_ENABLED")&&!enabled(env,"DIGITAL_ORDERS_ENABLED") {return fail(403,"Acesso restrito à administração.");}
+        let Some(value)=body["available"].as_bool() else {return fail(400,"Seleção de disponibilidade inválida.");};
+        (None,None,Some(value))
+    } else {
+        let Some(variant)=body["variant"].as_str().filter(|s|s.len()<=256 && (*s=="preco"||s.starts_with("size:")||s.starts_with("acai:"))) else {return fail(400,"Opção de preço inválida.");};
+        let Some(price)=formatted_price(&body["priceCents"]) else {return fail(400,"Valor monetário inválido.");};
+        (Some(variant),Some(price),None)
+    };
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_CATALOG_WRITE_DATABASE_URL").await else {return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_catalog.change_item($1,$2,$3,$4,$5,$6,$7,$8)",
+      &[&id,&owner,&revision,&category,&product,&variant,&price,&available]).await else {return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else {return fail(503,DOWN);};
+    match result["status"].as_u64() {
+        Some(200) if result["catalog"]["catalog"]["categorias"].is_array()=>reads::reply(200,json!({"catalog":result["catalog"]})),
+        Some(code @ (400|403|404|409))=>fail(code as u16,result["error"].as_str().unwrap_or("Operação inválida.")),
+        _=>fail(503,DOWN),
     }
 }
 
@@ -203,12 +242,13 @@ async fn staff_auth(env:&Env,site:&str,body:Value)->Result<Response> {
         return fail(503,DOWN);
     }
     let Some(base)=auth_base(env) else {return fail(503,DOWN);};
+    let Some(owner)=configured_owner(env) else {return fail(503,DOWN);};
     let action=body["action"].as_str().unwrap_or("");
     let Some(email)=email_input(&body) else {return fail(400,"E-mail inválido.");};
     let (endpoint,payload)=match action {
         "request_otp"=>{
             // No enumeration or upstream delivery for an unapproved address.
-            if email!=OWNER {return reads::reply(200,json!({"requested":true}));}
+            if email!=owner {return reads::reply(200,json!({"requested":true}));}
             let Ok(db)=postgres::connect(env,"XTL_STAFF_OTP_DATABASE_URL").await else {return fail(503,DOWN);};
             let Ok(row)=db.query_one("SELECT xtl_staff_auth.claim_otp($1)",&[&email]).await else {return fail(503,DOWN);};
             let Ok(claimed)=row.try_get::<_,bool>(0) else {return fail(503,DOWN);};
@@ -217,12 +257,12 @@ async fn staff_auth(env:&Env,site:&str,body:Value)->Result<Response> {
         },
         "login"=>{
             let Some(password)=body["password"].as_str().filter(|p|(8..=256).contains(&p.encode_utf16().count())) else {return fail(400,"Informe e-mail e senha válidos.");};
-            if email!=OWNER {return fail(403,"Acesso restrito ao titular.");}
+            if email!=owner {return fail(403,"Acesso restrito ao titular.");}
             ("sign-in/email",json!({"email":email,"password":password}))
         },
         "login_otp"=>{
             let Some(otp)=body["otp"].as_str().map(str::trim).filter(|s|(6..=8).contains(&s.len())&&s.bytes().all(|b|b.is_ascii_digit())) else {return fail(400,"Informe e-mail e código de acesso válidos.");};
-            if email!=OWNER {return fail(403,"Acesso restrito ao titular.");}
+            if email!=owner {return fail(403,"Acesso restrito ao titular.");}
             ("sign-in/email-otp",json!({"email":email,"otp":otp}))
         },
         _=>return fail(404,"Recurso não encontrado."),
@@ -242,8 +282,8 @@ async fn staff_auth(env:&Env,site:&str,body:Value)->Result<Response> {
     if action=="request_otp" {return reads::reply(200,json!({"requested":true}));}
     let user=&value["user"];
     let Some(id)=user["id"].as_str().filter(|s|(4..=150).contains(&s.len())) else {return fail(401,"Sessão inválida.");};
-    if user["emailVerified"]!=true || !user["email"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(OWNER)) {return fail(403,"Acesso não autorizado.");}
-    let actor=match staff_record(env,id,user["email"].as_str().unwrap_or(""),user["name"].as_str()).await? {
+    if user["emailVerified"]!=true || !user["email"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(&owner)) {return fail(403,"Acesso não autorizado.");}
+    let actor=match staff_record(env,id,user["email"].as_str().unwrap_or(""),user["name"].as_str(),&owner).await? {
         Ok(actor)=>actor,Err(response)=>return Ok(response),
     };
     let Some(cookies)=staff_response_cookies(&cookies) else {return fail(503,"Sessão não recebida do provedor.");};
@@ -313,7 +353,7 @@ fn status(env: &Env) -> Result<Response> {
     let auth=env.var("NEON_AUTH_BASE_URL").ok().map(|v|v.to_string()).unwrap_or_default();
     let enabled=enabled(env,"XTL_PANEL_ENABLED") && enabled(env,"XTL_STAFF_AUTH_ENABLED") && enabled(env,"BACKOFFICE_ENABLED")
         && env.var("BACKOFFICE_PROVIDER").is_ok_and(|v|v.to_string()=="neon")
-        && status_configured(&staff,&public,&auth);
+        && status_configured(&staff,&public,&auth) && configured_owner(env).is_some();
     reads::reply(200,json!({"enabled":enabled,"provider":"neon"}))
 }
 
@@ -334,6 +374,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         let Ok(stream)=req.stream() else {return fail(400,"Dados inválidos.");};
         let Some(body)=reads::bounded(stream,120000).await else {return fail(400,"Dados inválidos.");};
         if body["action"]=="logout" {return logout(&req,env,&site).await;}
+        if matches!(body["action"].as_str(),Some("catalog_price"|"catalog_availability")) {return change_catalog(&req,env,&site,&body).await;}
         return staff_auth(env,&site,body).await;
     }
     if req.method()!=Method::Get { return fail(405,"Método inválido."); }
@@ -357,6 +398,12 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn catalog_cents_are_integer_and_bounded() {
+        assert_eq!(formatted_price(&json!(1150)).as_deref(),Some("R$ 11,50"));
+        assert_eq!(formatted_price(&json!(1)).as_deref(),Some("R$ 0,01"));
+        for value in [json!(0),json!(-1),json!("100"),json!(1.5),json!(1000001)] {assert!(formatted_price(&value).is_none());}
+    }
     #[test]
     fn staff_login_cookie_projection() {
         assert_eq!(email_input(&json!({"email":" FIXTURE@EXAMPLE.TEST "})).as_deref(),Some("fixture@example.test"));
@@ -396,8 +443,8 @@ mod tests {
         assert!(owner_role("manager",true));
         assert!(!owner_role("courier",true));
         assert!(!owner_role("unknown",false));
-        assert!(session_actor(&json!({"user":{"id":"abcd","email":OWNER,"emailVerified":true},"session":{"userId":"other"}})).is_none());
-        assert!(session_actor(&json!({"user":{"id":"abcd","email":OWNER,"emailVerified":true},"session":{"userId":"abcd"}})).is_some());
+        assert!(session_actor(&json!({"user":{"id":"abcd","email":"owner@example.test","emailVerified":true},"session":{"userId":"other"}}),"owner@example.test").is_none());
+        assert!(session_actor(&json!({"user":{"id":"abcd","email":"owner@example.test","emailVerified":true},"session":{"userId":"abcd"}}),"owner@example.test").is_some());
     }
     #[test]
     fn public_projection_rejects_unsafe_media_and_hides_private_fields() {

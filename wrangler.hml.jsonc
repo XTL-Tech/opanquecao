@@ -23,7 +23,8 @@
     "VERCEL_ENV": "preview",
     "XTL_EDGE_RUNTIME": "true",
     "XTL_PUBLIC_PLAYLIST_ENABLED": "false",
-    "XTL_STAFF_AUTH_ENABLED": "false"
+    "XTL_STAFF_AUTH_ENABLED": "false",
+    "XTL_PANEL_CATALOG_WRITE_ENABLED": "false"
   },
   "compatibility_flags": [
     "nodejs_compat"
