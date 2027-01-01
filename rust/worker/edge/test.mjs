@@ -173,3 +173,9 @@ const treasurySaveResponse=await operations(new Request(origin+'/api/backoffice'
 });
 assert.equal(treasurySaveResponse.status,200);
 assert.equal((await operations(new Request(origin+'/api/backoffice',treasurySaveRequest),env)).status,503);
+const treasurySettleRequest=post(JSON.stringify({action:'treasury_settle',id:'12345678-1234-4123-8123-123456789abc'}));
+const treasurySettleResponse=await operations(new Request(origin+'/api/backoffice',treasurySettleRequest),env,async request=>{
+ assert.equal((await request.json()).action,'treasury_settle');return Response.json({id:'12345678-1234-4123-8123-123456789abc'});
+});
+assert.equal(treasurySettleResponse.status,200);
+assert.equal((await operations(new Request(origin+'/api/backoffice',treasurySettleRequest),env)).status,503);

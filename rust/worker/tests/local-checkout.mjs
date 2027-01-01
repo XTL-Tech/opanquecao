@@ -12,7 +12,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL, statusURL, paidURL, customerWriteURL, accountSearchURL, purchasesURL, purchaseWriteURL, purchaseVoidURL, costsReadURL, costSaveURL, costPayURL, costVoidURL, treasuryReadURL, treasurySaveURL) {
+async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL, statusURL, paidURL, customerWriteURL, accountSearchURL, purchasesURL, purchaseWriteURL, purchaseVoidURL, costsReadURL, costSaveURL, costPayURL, costVoidURL, treasuryReadURL, treasurySaveURL, treasurySettleURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -208,6 +208,8 @@ export default worker`,
               XTL_PANEL_TREASURY_READ_DATABASE_URL: treasuryReadURL,
               XTL_PANEL_TREASURY_SAVE_ENABLED: "true",
               XTL_PANEL_TREASURY_SAVE_DATABASE_URL: treasurySaveURL,
+              XTL_PANEL_TREASURY_SETTLE_ENABLED: "true",
+              XTL_PANEL_TREASURY_SETTLE_DATABASE_URL: treasurySettleURL,
               XTL_PANEL_STORE_READ_ENABLED: "true",
               XTL_PANEL_STORE_WRITE_ENABLED: "true",
               XTL_PANEL_STORE_READ_DATABASE_URL: storeReadURL,
@@ -429,6 +431,27 @@ export default worker`,
       const listed=await panel("treasury&cnpj="+company,cookie);assert.equal(listed.status,200);const result=await listed.json();assert.equal(result.totalRecords,2);assert.equal(result.payables,10000000500);assert.ok([500,501].includes(result.receivables));
       const other=await (await panel("treasury&cnpj=12345678000357",cookie)).json();assert.equal(other.totalRecords,0);
       await c.query("UPDATE dp.staff SET role='attendant' WHERE user_id='staff-fixture'");assert.equal((await save()).status,403);await c.query("UPDATE dp.staff SET role='manager' WHERE user_id='staff-fixture'");
+    }
+    {
+      const company="12345678000438",cookie="better-auth.session_token=staff";
+      const first="c1234567-1234-4123-8123-123456789abc",second="d1234567-1234-4123-8123-123456789abc",voided="e1234567-1234-4123-8123-123456789abc";
+      for(const id of [first,second,voided])assert.equal((await mutate({action:"treasury_save",id,cnpj:company,kind:"supplier",description:"Compra QA",counterparty:"Fornecedor QA",dueOn:"2099-01-01",principalCents:1000,chargesCents:200})).status,200);
+      await c.query("SELECT dp.treasury_void($1,'Erro QA','staff-fixture')",[voided]);
+      await c.query("INSERT INTO dp.treasury_cash_snapshots(id,cnpj,amount_cents,reserve_cents,created_by) VALUES(gen_random_uuid(),$1,10000,1000,'staff-fixture')",[company]);
+      const id="f1234567-1234-4123-8123-123456789abc",b={action:"treasury_settle",id,obligationId:first,settledOn:"2000-01-02",principalCents:300,chargesCents:50};
+      const settle=(patch={},session=cookie)=>mutate({...b,...patch},session);
+      assert.equal((await settle({},"__Host-dpc_0102=customer")).status,401);
+      for(const patch of [{settledOn:"2099-02-28"},{settledOn:"2001-02-29"},{principalCents:-1},{principalCents:1.5},{principalCents:0,chargesCents:0},{chargesCents:10000000001}])assert.equal((await settle(patch)).status,400);
+      const same=await Promise.all([settle(),settle()]);assert.deepEqual(same.map(r=>r.status),[200,200]);assert.deepEqual(await same[0].json(),{id});
+      for(const patch of [{principalCents:301},{obligationId:second},{settledOn:"2000-01-03"}])assert.equal((await settle(patch)).status,409);
+      const next="a2234567-1234-4123-8123-123456789abc";
+      for(const patch of [{principalCents:701},{chargesCents:151},{obligationId:voided},{obligationId:"01234567-1234-4123-8123-123456789abc"}])assert.equal((await settle({id:next,...patch})).status,409);
+      const race=await Promise.all([settle({id:next,principalCents:500,chargesCents:0}),settle({id:"b2234567-1234-4123-8123-123456789abc",principalCents:500,chargesCents:0})]);assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+      const crossId="c2234567-1234-4123-8123-123456789abc";
+      const cross=await Promise.all([settle({id:crossId,principalCents:100,chargesCents:0}),settle({id:crossId,obligationId:second,principalCents:100,chargesCents:0})]);assert.deepEqual(cross.map(r=>r.status).sort(),[200,409]);
+      const sums=(await c.query("SELECT count(*)::int AS count,sum(principal_cents)::int AS principal,sum(charges_cents)::int AS charges FROM dp.treasury_settlements WHERE obligation_id=ANY($1::uuid[])",[[first,second,voided]])).rows[0];assert.deepEqual(sums,{count:3,principal:900,charges:50});
+      const result=await (await panel("treasury&cnpj="+company,cookie)).json();assert.equal(result.totalRecords,2);assert.equal(result.payables,1450);assert.equal(result.stale,true);assert.deepEqual(result.points,[]);assert.equal(result.rows.reduce((sum,row)=>sum+Number(row.remaining_principal),0),1100);
+      await c.query("UPDATE dp.staff SET role='attendant' WHERE user_id='staff-fixture'");assert.equal((await settle()).status,403);await c.query("UPDATE dp.staff SET role='manager' WHERE user_id='staff-fixture'");
     }
     {
       const b={action:"ingredient_purchase_save",id:"52345678-1234-4123-8123-123456789abc",name:"  Ac\u0327u\u0301car   QA ",supplier:"Fornecedor\u00a0QA",unit:"kg",quantity:"0,125",totalCents:1300,date:"2000-01-03",buyerCnpj:"00.000.000/0000-00",documentRef:" NF\n 1 "};
@@ -1167,6 +1190,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("rust/worker/hml/135_panel_operating_cost_void.sql"));
     await c.query(read("rust/worker/hml/136_panel_treasury_read.sql"));
     await c.query(read("rust/worker/hml/137_panel_treasury_save.sql"));
+    await c.query(read("rust/worker/hml/138_panel_treasury_settle.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role) VALUES('staff-fixture','owner@example.test','manager')");
     await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,amount_cents,state,headline,description,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,100,'active','Fixture','Synthetic ad','fixture','fixture')");
     const panelPass=randomBytes(16).toString("hex"), playlistPass=randomBytes(16).toString("hex"), catalogPass=randomBytes(16).toString("hex");
@@ -1321,6 +1345,15 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await assert.rejects(treasurySaver.query("SELECT xtl_panel_treasury.list('missing','owner@example.test','12345678000276')"),denied);
     assert.equal((await treasurySaver.query("SELECT xtl_panel_treasury_save.save('missing','owner@example.test','72345678-1234-4123-8123-123456789abc','{}',NULL) AS result")).rows[0].result.status,403);
     await treasurySaver.end();
+    const treasurySettlePass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE treasury_settle_fixture LOGIN PASSWORD '"+treasurySettlePass+"'; GRANT USAGE ON SCHEMA xtl_panel_treasury_settle TO treasury_settle_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_treasury_settle.settle(text,text,text,text,text,bigint,bigint) TO treasury_settle_fixture");
+    const treasurySettler=await db(database,"treasury_settle_fixture",treasurySettlePass);
+    await assert.rejects(treasurySettler.query("SELECT * FROM dp.treasury_settlements"),denied);
+    await assert.rejects(treasurySettler.query("UPDATE dp.treasury_settlements SET principal_cents=0"),denied);
+    await assert.rejects(treasurySettler.query("DELETE FROM dp.treasury_settlements"),denied);
+    await assert.rejects(treasurySettler.query("SELECT dp.treasury_void('c1234567-1234-4123-8123-123456789abc','Erro QA','staff-fixture')"),denied);
+    assert.equal((await treasurySettler.query("SELECT xtl_panel_treasury_settle.settle('missing','owner@example.test','f1234567-1234-4123-8123-123456789abc','c1234567-1234-4123-8123-123456789abc','2000-01-02',300,50) AS result")).rows[0].result.status,403);
+    await treasurySettler.end();
 
 
 
@@ -1399,6 +1432,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       "postgres://cost_void_fixture:" + costVoidPass + "@127.0.0.1:55433/" + database,
       "postgres://treasury_read_fixture:" + treasuryReadPass + "@127.0.0.1:55433/" + database,
       "postgres://treasury_save_fixture:" + treasurySavePass + "@127.0.0.1:55433/" + database,
+      "postgres://treasury_settle_fixture:" + treasurySettlePass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);

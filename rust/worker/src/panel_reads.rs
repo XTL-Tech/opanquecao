@@ -747,6 +747,9 @@ impl TreasurySave<'_>{
         format!("{:x}",sha2::Sha256::digest(serialized.as_bytes()))
     }
 }
+fn treasury_cents(v:&Value)->Option<i64>{
+    v.as_u64().or_else(||v.as_f64().filter(|n|n.fract()==0.0&&(0.0..=10000000000.0).contains(n)).map(|n|n as u64)).filter(|n|*n<=10000000000).map(|n|n as i64)
+}
 fn treasury_save_args(body:&Value)->Option<TreasurySave<'_>>{
     let id=body["id"].as_str().filter(|s|valid_panel_uuid(s))?;
     let kind=body["kind"].as_str().filter(|s|matches!(*s,"loan"|"supplier"|"other_payable"|"receivable"))?;
@@ -756,9 +759,8 @@ fn treasury_save_args(body:&Value)->Option<TreasurySave<'_>>{
     let counterparty=customer_text(&body["counterparty"],2,120)?;
     let contract_ref=customer_text(&body["contractRef"],if kind=="loan"{1}else{0},100)?;
     let due=body["dueOn"].as_str().filter(|s|purchase_date_valid(s))?;
-    let cents=|v:&Value|v.as_u64().or_else(||v.as_f64().filter(|n|n.fract()==0.0&&(0.0..=10000000000.0).contains(n)).map(|n|n as u64)).filter(|n|*n<=10000000000);
-    let principal=cents(&body["principalCents"]).filter(|n|*n>0)?;
-    let charges=if body["chargesCents"].is_null(){0}else{cents(&body["chargesCents"])?};
+    let principal=treasury_cents(&body["principalCents"]).filter(|n|*n>0)?;
+    let charges=if body["chargesCents"].is_null(){0}else{treasury_cents(&body["chargesCents"])?};
     Some(TreasurySave{id,payload:json!({"cnpj":cnpj,"kind":kind,"description":description,"counterparty":counterparty,"contractRef":contract_ref,"dueOn":due,"principal":principal,"charges":charges})})
 }
 async fn treasury_save(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response>{
@@ -776,6 +778,30 @@ async fn treasury_save(req:&Request,env:&Env,site:&str,body:&Value)->Result<Resp
     match result["status"].as_u64(){
         Some(200) if result["id"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(v.id))=>reads::reply(200,json!({"id":result["id"]})),
         Some(400)=>fail(400,"Confira os dados da obrigação."),Some(403)=>fail(403,"Acesso restrito à gestão."),Some(409)=>fail(409,"Identificador já utilizado com dados diferentes."),_=>fail(503,DOWN),
+    }
+}
+
+fn treasury_settle_args(body:&Value)->Option<(&str,&str,&str,i64,i64)>{
+    let id=body["id"].as_str().filter(|s|valid_panel_uuid(s))?;
+    let obligation=body["obligationId"].as_str().filter(|s|valid_panel_uuid(s))?;
+    let settled_on=body["settledOn"].as_str().filter(|s|purchase_date_valid(s))?;
+    let principal=treasury_cents(&body["principalCents"])?;
+    let charges=if body["chargesCents"].is_null(){0}else{treasury_cents(&body["chargesCents"])?};
+    (principal+charges>0).then_some((id,obligation,settled_on,principal,charges))
+}
+async fn treasury_settle(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response>{
+    if !enabled(env,"XTL_PANEL_TREASURY_SETTLE_ENABLED"){return fail(503,DOWN);}
+    if !enabled(env,"LITE_ADMIN_ENABLED")&&!enabled(env,"DIGITAL_ORDERS_ENABLED"){return fail(403,"Acesso restrito à gestão.");}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(r)=>return Ok(r)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Acesso restrito à gestão.");}
+    let Some((settlement_id,obligation_id,on,principal,charges))=treasury_settle_args(body) else{return fail(400,"Confira data e valor da baixa.");};
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_TREASURY_SETTLE_DATABASE_URL").await else{return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_treasury_settle.settle($1,$2,$3,$4,$5,$6,$7)",&[&id,&owner,&settlement_id,&obligation_id,&on,&principal,&charges]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    match result["status"].as_u64(){
+        Some(200) if result["id"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(settlement_id))=>reads::reply(200,json!({"id":result["id"]})),
+        Some(400)=>fail(400,"Confira data e valor da baixa."),Some(403)=>fail(403,"Acesso restrito à gestão."),Some(409)=>fail(409,"Baixa incompatível com o saldo ou registro corrigido."),_=>fail(503,DOWN),
     }
 }
 
@@ -1031,6 +1057,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         if body["action"]=="order_status" {return transition_order(&req,env,&site,&body).await;}
         if body["action"]=="order_paid" {return register_paid(&req,env,&site,&body).await;}
         if body["action"]=="customer_save" {return save_customer(&req,env,&site,&body).await;}
+        if body["action"]=="treasury_settle" {return treasury_settle(&req,env,&site,&body).await;}
         if body["action"]=="treasury_save" {return treasury_save(&req,env,&site,&body).await;}
         if body["action"]=="operating_cost_void" {return operating_cost_void(&req,env,&site,&body).await;}
         if body["action"]=="operating_cost_pay" {return operating_cost_pay(&req,env,&site,&body).await;}
@@ -1097,6 +1124,18 @@ mod tests {
         let b=json!({"id":"62345678-1234-4123-8123-123456789abc","paidOn":"2000-02-29"});
         assert_eq!(cost_pay_args(&b),Some(("62345678-1234-4123-8123-123456789abc","2000-02-29")));
         for (key,value) in [("id",json!("bad")),("paidOn",json!("2027-02-29")),("paidOn",json!("0000-01-01")),("paidOn",json!(null))]{let mut bad=b.clone();bad[key]=value;assert!(cost_pay_args(&bad).is_none());}
+    }
+    #[test]
+    fn treasury_settle_requires_exact_nonnegative_amounts_and_real_date() {
+        let b=json!({"id":"c1234567-1234-4123-8123-123456789abc","obligationId":"d1234567-1234-4123-8123-123456789abc","settledOn":"2024-02-29","principalCents":10000000000u64,"chargesCents":0});
+        assert_eq!(treasury_settle_args(&b),Some(("c1234567-1234-4123-8123-123456789abc","d1234567-1234-4123-8123-123456789abc","2024-02-29",10000000000,0)));
+        for (key,value) in [("id",json!("bad")),("obligationId",json!("bad")),("settledOn",json!("2025-02-29")),("principalCents",json!(-1)),("principalCents",json!(0)),("principalCents",json!(10000000001u64)),("principalCents",json!("100")),("chargesCents",json!(1.5))] {
+            let mut bad=b.clone();bad[key]=value;assert!(treasury_settle_args(&bad).is_none(),"{key}");
+        }
+        let mut charges=b; charges["principalCents"]=json!(0);charges["chargesCents"]=json!(500);
+        assert_eq!(treasury_settle_args(&charges).unwrap().4,500);
+        charges["chargesCents"]=Value::Null;charges["principalCents"]=json!(5);
+        assert_eq!(treasury_settle_args(&charges).unwrap().4,0);
     }
     #[test]
     fn treasury_save_preserves_legacy_hash_and_limits() {
