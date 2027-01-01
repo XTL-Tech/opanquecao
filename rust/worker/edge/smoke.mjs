@@ -14,6 +14,11 @@ for (const [path,status,method='GET'] of [
   const r = await fetch(url+path,{method,redirect:'manual',headers:{authorization,origin:url}});
   assert.equal(r.status,status,path+' returned '+r.status);
   if (path.startsWith('/api/')) assert.match(r.headers.get('cache-control')||'',/no-store/);
+  if (['/','/backoffice/','/anuncios/'].includes(path)) {
+    assert.match(r.headers.get('content-security-policy')||'',/frame-ancestors 'none'/);
+    assert.equal(r.headers.get('x-frame-options'),'DENY');
+    assert.match(r.headers.get('permissions-policy')||'',/payment=\(\)/);
+  }
   if (path.includes('action=status')) assert.equal((await r.json()).enabled,false);
   else if (path === '/health') assert.equal((await r.json()).environment,'homologacao');
   else await r.arrayBuffer();

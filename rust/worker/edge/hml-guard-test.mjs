@@ -20,3 +20,19 @@ const r=await run('/',{headers:{authorization:auth}});
 assert.equal(r.status,200); assert.equal(await r.text(),'fixture');assert.match(r.headers.get('cache-control'),/no-store/);
 assert.equal(calls,1);
 console.log('PASS HML gate: assets, APIs, absent secret, origin, CSRF and cache');
+// A first-worker asset binding may omit its _headers rules. The outer
+// protected response must enforce the HTML policy regardless.
+const asset=async()=>new Response('<html>fixture</html>',{headers:{'content-type':'text/html; charset=utf-8'}});
+for(const path of ['/','/backoffice/','/anuncios/']){
+  const html=await protect(new Request(origin+path,{headers:{authorization:auth}}),env,asset);
+  const csp=html.headers.get('content-security-policy');
+  assert.ok(csp?.includes("frame-ancestors 'none'"),path);
+  assert.ok(csp.includes("object-src 'none'"),path);
+  assert.ok(csp.includes("connect-src 'self'"),path);
+  assert.equal(html.headers.get('x-frame-options'),'DENY');
+  assert.ok(html.headers.get('permissions-policy')?.includes('payment=()'));
+  if(path.startsWith('/backoffice/'))assert.ok(!csp.includes("'unsafe-inline'"));
+}
+const api=await protect(new Request(origin+'/health',{headers:{authorization:auth}}),env,async()=>new Response('{}',{headers:{'content-type':'application/json','content-security-policy':"default-src 'none'; frame-ancestors 'none'"}}));
+assert.equal(api.headers.get('content-security-policy'),"default-src 'none'; frame-ancestors 'none'");
+console.log('PASS security headers independent of asset platform');

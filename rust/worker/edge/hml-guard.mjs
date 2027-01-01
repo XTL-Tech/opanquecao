@@ -6,6 +6,8 @@ const headers = {
   'x-robots-tag':'noindex, nofollow, noarchive',
   'x-content-type-options':'nosniff',
   'referrer-policy':'no-referrer',
+  'x-frame-options':'DENY',
+  'permissions-policy':'camera=(), microphone=(), geolocation=(self), payment=()',
 };
 function reject(status, challenge=false) {
   return new Response(null,{status,headers:{...headers,...(challenge?{'www-authenticate':'Basic realm="Panquecao HML", charset="UTF-8"'}:{})}});
@@ -29,5 +31,13 @@ export async function protect(request, env, next) {
   const result=await next(new Request(request,{headers:clean}));
   const response=new Response(result.body,result);
   for (const [key,value] of Object.entries(headers)) response.headers.set(key,value);
+  // Worker-first assets may not carry the platform's _headers rules. Keep
+  // the protected HTML policy explicit; leave API-specific policies intact.
+  if (response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='text/html') {
+    const admin=url.pathname==='/backoffice'||url.pathname.startsWith('/backoffice/');
+    const inline=admin?'':" 'unsafe-inline'";
+    response.headers.set('content-security-policy',"default-src 'self'; script-src 'self'"+inline+
+      "; style-src 'self'"+inline+"; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; frame-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+  }
   return response;
 }
