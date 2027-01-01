@@ -8,7 +8,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL, notifyURL, paymentURL) {
+async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -102,6 +102,10 @@ globalThis.fetch=async req=>{
    return new Response('invalid JSON',{status:200})
  }
  if(req.url==='https://api.local.neon.tech/sql')return localFetch('${localSQL}',{method:req.method,headers:req.headers,body:await req.text(),redirect:'manual'})
+ if(req.url==='https://staff.example/auth/get-session'){
+   if(req.headers.get('origin')!=='https://checkout.example'||req.headers.get('cookie')!=='better-auth.session_token=staff') return Response.json({}, {status:401})
+   return Response.json({user:{id:'staff-fixture',email:'opedrososamuel@gmail.com',emailVerified:true,name:'Fixture'},session:{userId:'staff-fixture'}})
+ }
  if(req.url==='https://customer.example/auth/get-session'){
    const cookie=req.headers.get('cookie')
    if(req.method!=='GET'||req.headers.get('origin')!=='https://checkout.example'||!/^better-auth[.]session_token=(alpha|beta|invalid)$/.test(cookie)) throw Error('unexpected identity headers')
@@ -144,6 +148,11 @@ export default worker`,
           env: Object.fromEntries(
             Object.entries({
               XTL_ORDER_DATABASE_URL: url,
+              XTL_PANEL_ENABLED: "true",
+              XTL_PUBLIC_ORIGIN: origin,
+              DIGITAL_ORDERS_ENABLED: "true",
+              XTL_SESSION_DATABASE_URL: panelURL,
+              XTL_PLAYLIST_DATABASE_URL: playlistURL,
               XTL_ACCOUNT_DATABASE_URL: accountURL,
               XTL_ASAAS_TEST_DATABASE_URL: paymentURL,
               XTL_TEST_HOOK_TOKEN: hookToken,
@@ -177,6 +186,23 @@ export default worker`,
     ],
   });
   try {
+    const panel = (action, cookie) => mf.dispatchFetch(origin+"/api/backoffice?action="+action, {headers:cookie?{cookie}:{}});
+    assert.equal((await panel("session")).status,401);
+    assert.equal((await panel("session","__Host-dpc_0102=customer")).status,401);
+    assert.equal((await panel("session","better-auth.session_token=wrong")).status,401);
+    const actor=await panel("session","better-auth.session_token=staff");
+    assert.equal(actor.status,200);
+    assert.equal((await actor.json()).actor.role,"manager");
+    await c.query("UPDATE dp.staff SET active=false WHERE user_id='staff-fixture'");
+    assert.equal((await panel("session","better-auth.session_token=staff")).status,403);
+    const ads=await panel("ad_playlist");
+    assert.equal(ads.status,200);
+    const playlist=await ads.json();
+    assert.equal(playlist.ads.length,2);
+    assert.equal(playlist.ads[1].name,"Fixture");
+    assert.equal(playlist.ads[1].contact,undefined);
+    assert.equal((await panel("session&action=ad_playlist")).status,400);
+    console.log("PASS native panel session and public playlist");
     const config = await mf.dispatchFetch(origin+"/api/order-config");
     assert.equal(config.status,200);
     assert.equal(config.headers.get("cache-control"),"no-store");
@@ -592,6 +618,21 @@ for (const name of ["delivery", "checkout", "migrations"]) {
         notifyPass +
         "' IN ROLE xtl_notify_access",
     );
+    await c.query(read("neon/migrations/011_ad_contracts.sql"));
+    await c.query(read("rust/worker/hml/117_panel_reads.sql"));
+    await c.query("INSERT INTO dp.staff(user_id,email,role) VALUES('staff-fixture','opedrososamuel@gmail.com','manager')");
+    await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,state,headline,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,'active','Fixture','fixture','fixture')");
+    const panelPass=randomBytes(16).toString("hex"), playlistPass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE session_fixture LOGIN PASSWORD '"+panelPass+"'; CREATE ROLE playlist_fixture LOGIN PASSWORD '"+playlistPass+"'");
+    await c.query("GRANT USAGE ON SCHEMA dp TO session_fixture; GRANT SELECT(user_id,email,role,active) ON dp.staff TO session_fixture; GRANT USAGE ON SCHEMA xtl_public TO playlist_fixture; GRANT EXECUTE ON FUNCTION xtl_public.ad_playlist() TO playlist_fixture");
+    const projection=await db(database,"playlist_fixture",playlistPass);
+    await assert.rejects(projection.query("SELECT contact FROM dp.ad_contracts"),denied);
+    await assert.rejects(projection.query("SELECT email FROM dp.staff"),denied);
+    await projection.end();
+    const sessionClient=await db(database,"session_fixture",panelPass);
+    await assert.rejects(sessionClient.query("SELECT * FROM dp.orders"),denied);
+    await assert.rejects(sessionClient.query("UPDATE dp.staff SET active=false"),denied);
+    await sessionClient.end();
     await test(
       c,
       "postgres://checkout_login:" + pass + "@127.0.0.1:55433/" + database,
@@ -599,6 +640,8 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       "postgres://account_login:" + accountPass + "@127.0.0.1:55433/" + database,
       "postgres://notifier:" + notifyPass + "@127.0.0.1:55433/" + database,
       "postgres://pay_fixture:" + payPass + "@127.0.0.1:55433/" + database,
+      "postgres://session_fixture:" + panelPass + "@127.0.0.1:55433/" + database,
+      "postgres://playlist_fixture:" + playlistPass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);
@@ -656,3 +699,4 @@ for (const name of ["delivery", "checkout", "migrations"]) {
   await admin.query("DROP DATABASE " + database);
 }
 await admin.end();
+

@@ -4,6 +4,9 @@ import {operational,operations,nightly} from './operations.mjs';
 export default {
   async fetch(request,env,ctx) {
     const {pathname} = new URL(request.url);
+    const actions = new URL(request.url).searchParams.getAll("action");
+    if (pathname === "/api/backoffice" && request.method === "GET" && actions.some(a=>a==="session" || a==="ad_playlist"))
+      return new RustWorker(ctx,env).fetch(request);
     if (operational(pathname)) return operations(request,env);
     if (pathname === '/local') return new Response(null,{status:307,headers:{location:'/', 'cache-control':'no-store'}});
     if (pathname === '/api' || pathname.startsWith('/api/') || pathname === '/health')
@@ -16,3 +19,4 @@ export default {
     if (event.cron === '0 3 * * *') await nightly(env);
   },
 };
+

@@ -8,6 +8,7 @@ mod reads;
 mod store;
 mod sandbox_hook;
 mod telegram;
+mod panel_reads;
 
 #[event(scheduled)]
 pub async fn scheduled(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
@@ -24,6 +25,9 @@ use worker::*;
 
 #[event(fetch)]
 pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    if req.path() == "/api/backoffice" {
+        return panel_reads::response(req, &env).await;
+    }
     if req.path() == "/api/asaas-sandbox-webhook" {
         return sandbox_hook::webhook(req, &env).await;
     }
@@ -193,3 +197,4 @@ mod catalog_tests {
         assert!(!body["categorias"].as_array().unwrap().is_empty());
     }
 }
+

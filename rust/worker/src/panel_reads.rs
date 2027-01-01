@@ -1,0 +1,186 @@
+// Read-only native panel endpoints. Mutations remain in the existing dispatcher.
+use super::{checkout_identity as identity, postgres, reads};
+use serde_json::{json, Value};
+use worker::{Env, Headers, Method, Request, Response, Result, Url};
+
+const OWNER: &str = "opedrososamuel@gmail.com";
+const DOWN: &str = "Operação indisponível. Nenhuma alteração foi confirmada.";
+
+fn enabled(env: &Env, name: &str) -> bool {
+    env.var(name).is_ok_and(|v| v.to_string() == "true")
+}
+
+fn fail(status: u16, message: &str) -> Result<Response> {
+    reads::reply(status, json!({"error":message}))
+}
+
+fn origin(req: &Request, env: &Env) -> Option<String> {
+    let raw = env.var("XTL_PUBLIC_ORIGIN").ok()?.to_string();
+    let url = identity::https_url(&raw)?;
+    if url.path() != "/" || url.port().is_some() || raw != url.origin().ascii_serialization()
+        || req.url().ok()?.origin() != url.origin() {
+        return None;
+    }
+    Some(raw)
+}
+
+fn staff_cookie(raw: &str) -> Option<String> {
+    if raw.len() > 16384 { return None; }
+    let mut pairs = std::collections::BTreeMap::new();
+    for segment in raw.split(';') {
+        if let Some((name,value)) = segment.trim().split_once('=') {
+            if !identity::auth_cookie_name(name) { continue; }
+            if value.is_empty() || value.len() > 3900 ||
+                !value.bytes().all(|b| matches!(b,0x21|0x23..=0x2b|0x2d..=0x3a|0x3c..=0x5b|0x5d..=0x7e))
+                || pairs.insert(name.to_ascii_lowercase(),(name,value)).is_some() {
+                return None;
+            }
+        }
+    }
+    if pairs.is_empty() { return None; }
+    Some(pairs.values().map(|(n,v)|format!("{n}={v}")).collect::<Vec<_>>().join("; "))
+}
+
+fn owner_role(role: &str, lite: bool) -> bool {
+    matches!(role,"admin"|"manager") || (!lite && matches!(role,"attendant"|"kitchen"|"courier"))
+}
+
+fn session_actor(value: &Value) -> Option<(&str,&str)> {
+    let id = value["user"]["id"].as_str().filter(|id| (4..=150).contains(&id.len()))?;
+    let email = value["user"]["email"].as_str().filter(|email| email.eq_ignore_ascii_case(OWNER))?;
+    if value["user"]["emailVerified"] != true || value["session"]["userId"].as_str() != Some(id) {
+        return None;
+    }
+    Some((id,email))
+}
+
+async fn session(req: &Request, env: &Env, site: &str) -> Result<Response> {
+    let Some(cookie) = req.headers().get("cookie")?.as_deref().and_then(staff_cookie) else {
+        return fail(401,"Faça login para continuar.");
+    };
+    let base = env.var("NEON_AUTH_BASE_URL").ok().and_then(|v|identity::https_url(&v.to_string()));
+    let customer = env.var("CUSTOMER_AUTH_BASE_URL").ok().and_then(|v|identity::https_url(&v.to_string()));
+    let (Some(base),Some(customer)) = (base,customer) else { return fail(503,DOWN); };
+    if base.path()=="/" || base.as_str().trim_end_matches('/')==customer.as_str().trim_end_matches('/') {
+        return fail(503,DOWN);
+    }
+    let headers=Headers::new();
+    headers.set("accept","application/json")?;
+    headers.set("origin",site)?;
+    headers.set("cookie",&cookie)?;
+    let endpoint=format!("{}/get-session",base.as_str().trim_end_matches('/'));
+    let (value,_) = match identity::exchange(&endpoint,Method::Get,headers,None).await {
+        Ok(result)=>result,
+        Err(identity::Rejection::Unauthenticated)=>return fail(401,"Sessão expirada."),
+        Err(_)=>return fail(503,DOWN),
+    };
+    let Some((id,email))=session_actor(&value) else { return fail(403,"Acesso não autorizado."); };
+    let Ok(db)=postgres::connect(env,"XTL_SESSION_DATABASE_URL").await else { return fail(503,DOWN); };
+    let row=match db.query_opt("SELECT email,role FROM dp.staff WHERE user_id=$1 AND active=true LIMIT 1",&[&id]).await {
+        Ok(Some(row))=>row,
+        Ok(None)=>return fail(403,"Acesso não autorizado."),
+        Err(_)=>return fail(503,DOWN),
+    };
+    let stored: String=row.try_get(0).map_err(|_|worker::Error::RustError("Invalid staff record".into()))?;
+    let role: String=row.try_get(1).map_err(|_|worker::Error::RustError("Invalid staff record".into()))?;
+    if !stored.eq_ignore_ascii_case(OWNER) || !owner_role(&role,enabled(env,"LITE_ADMIN_ENABLED")||enabled(env,"DIGITAL_ORDERS_ENABLED")) {
+        return fail(403,"Acesso não autorizado.");
+    }
+    let name=value["user"]["name"].as_str().filter(|n|!n.is_empty()).unwrap_or("Atendente");
+    reads::reply(200,json!({"actor":{"id":id,"role":role,"email":email,"name":name}}))
+}
+
+fn safe_destination(value: &str) -> Option<String> {
+    if value.is_empty() { return Some(String::new()); }
+    if value.encode_utf16().count()>500 { return None; }
+    let u=Url::parse(value).ok()?;
+    (u.scheme()=="https" && u.host_str().is_some() && u.username().is_empty() && u.password().is_none()).then(||u.to_string())
+}
+
+fn safe_media(value: &str) -> bool {
+    if value.is_empty() { return true; }
+    if value.len()>180 { return false; }
+    let lower=value.to_ascii_lowercase();
+    let Some(file)=lower.strip_prefix("/img/parceiros/") else { return false; };
+    let Some((name,ext))=file.rsplit_once('.') else { return false; };
+    !name.is_empty() && name.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_".contains(&b)) && matches!(ext,"webp"|"png"|"jpg")
+}
+
+fn playlist(rows: &Value, now: &str) -> Option<Value> {
+    let rows=rows.as_array().filter(|r|r.len()<=2)?;
+    let mut ads=vec![json!({"slot":1,"name":"XTL TECH","headline":"Tecnologia que conecta o seu pedido à nossa cozinha","description":"XTL — Feito para durar.","url":"https://xtltech.com.br/","media":"","seconds":15,"tv":true,"checkout":true,"expiresAt":"2100-01-01T00:00:00Z"})];
+    let mut previous=1;
+    for row in rows {
+        let slot=row["slot"].as_i64().filter(|s| (2..=3).contains(s) && *s>previous)?;
+        previous=slot;
+        let media=row["media"].as_str().filter(|s|safe_media(s))?;
+        let url=safe_destination(row["url"].as_str()?)?;
+        ads.push(json!({"slot":slot,"name":row["name"].as_str()?,"headline":row["headline"].as_str()?,
+            "description":row["description"].as_str()?,"url":url,"media":media,
+            "seconds":row["seconds"].as_i64().filter(|s|(5..=60).contains(s))?,
+            "tv":row["tv"].as_bool()?,"checkout":row["checkout"].as_bool()?,"expiresAt":row["expiresAt"].as_str()?}));
+    }
+    Some(json!({"ads":ads,"generatedAt":now}))
+}
+
+async fn ads(env: &Env) -> Result<Response> {
+    let Ok(db)=postgres::connect(env,"XTL_PLAYLIST_DATABASE_URL").await else { return fail(503,"Programação indisponível."); };
+    let Ok(row)=db.query_one("SELECT xtl_public.ad_playlist(),to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')",&[]).await else {
+        return fail(503,"Programação indisponível.");
+    };
+    let Ok(rows)=row.try_get::<_,Value>(0) else { return fail(503,"Programação indisponível."); };
+    let Ok(now)=row.try_get::<_,String>(1) else { return fail(503,"Programação indisponível."); };
+    match playlist(&rows,&now) {
+        Some(body)=>reads::reply(200,body),
+        None=>fail(503,"Programação indisponível."),
+    }
+}
+
+pub(super) async fn response(req: Request, env: &Env) -> Result<Response> {
+    let url=req.url()?;
+    let mut seen=std::collections::BTreeSet::new();
+    let mut actions=Vec::new();
+    for (key,value) in url.query_pairs() {
+        if !seen.insert(key.to_string()) { return fail(400,"Parâmetro repetido."); }
+        if key=="action" { actions.push(value.into_owned()); }
+    }
+    if actions.len()!=1 { return fail(400,"Parâmetro repetido."); }
+    if req.method()!=Method::Get { return fail(405,"Método inválido."); }
+    if !enabled(env,"XTL_PANEL_ENABLED") || !enabled(env,"BACKOFFICE_ENABLED")
+        || !env.var("BACKOFFICE_PROVIDER").is_ok_and(|v|v.to_string()=="neon") {
+        return fail(503,DOWN);
+    }
+    let Some(site)=origin(&req,env) else { return fail(403,"Origem inválida."); };
+    match actions[0].as_str() {
+        "session"=>session(&req,env,&site).await,
+        "ad_playlist"=>ads(env).await,
+        _=>fail(404,"Recurso não encontrado."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cookies_and_roles_are_isolated() {
+        assert_eq!(staff_cookie("better-auth.session_token=abc; __Host-dpc_0102=customer").as_deref(),Some("better-auth.session_token=abc"));
+        assert!(staff_cookie("better-auth.session_token=a; Better-auth.session_token=b").is_none());
+        assert!(staff_cookie("__Host-dpc_0102=customer").is_none());
+        assert!(owner_role("manager",true));
+        assert!(!owner_role("courier",true));
+        assert!(!owner_role("unknown",false));
+        assert!(session_actor(&json!({"user":{"id":"abcd","email":OWNER,"emailVerified":true},"session":{"userId":"other"}})).is_none());
+        assert!(session_actor(&json!({"user":{"id":"abcd","email":OWNER,"emailVerified":true},"session":{"userId":"abcd"}})).is_some());
+    }
+    #[test]
+    fn public_projection_rejects_unsafe_media_and_hides_private_fields() {
+        assert!(safe_media("/img/parceiros/logo.webp"));
+        assert!(!safe_media("/img/parceiros/../logo.webp"));
+        assert!(safe_destination("https://user:pass@example.test/").is_none());
+        let data=json!([{"slot":2,"name":"Teste","headline":"Teste","description":"","url":"https://example.test/","media":"","seconds":10,"tv":true,"checkout":false,"expiresAt":"2027-01-02T03:00:00.000Z","contact":"private"}]);
+        let result=playlist(&data,"now").unwrap();
+        assert_eq!(result["ads"].as_array().unwrap().len(),2);
+        assert!(result["ads"][1].get("contact").is_none());
+        assert!(playlist(&json!([data[0].clone(),data[0].clone()]),"now").is_none());
+    }
+}
