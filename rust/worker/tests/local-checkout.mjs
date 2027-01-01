@@ -1112,12 +1112,16 @@ export default worker`,
   return options;
 }
 async function testCompatibility(c, options) {
-  const env=options.workers[0].env;
-  for(const [key,value] of Object.entries({
+  const worker = options.workers[0];
+  // Miniflare v5 keeps bindings under worker.config.env. Preserve the
+  // original options and build a distinct compatibility fixture.
+  assert.equal(worker.config.env.DIGITAL_ORDERS_ENABLED.value,"true");
+  const env = {...worker.config.env,...Object.fromEntries(Object.entries({
     XTL_CHECKOUT_COMPAT_SANDBOX:"true",DIGITAL_ORDERS_ENABLED:"false",UNIFIED_CPF_COMANDA_ENABLED:"true",
     DELIVERY_ACCOUNT_REQUIRED:"false",PANQUECOINS_CLUB_ENABLED:"true"
-  })) env[key]={type:"text",value};
-  const mf=new Miniflare(options);
+  }).map(([key,value])=>[key,{type:"text",value}]))};
+  const compatOptions={...options,workers:[{...worker,config:{...worker.config,env}}]};
+  const mf=new Miniflare(compatOptions);
   const origin="https://checkout.example";
   const cookie="__Host-dpc_"+Buffer.from("better-auth.session_token").toString("hex")+"=alpha";
   const payload=(prefix,patch={})=>({
