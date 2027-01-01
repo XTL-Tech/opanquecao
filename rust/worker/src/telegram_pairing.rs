@@ -60,6 +60,11 @@ pub(super) async fn response(mut req:Request,env:&Env)->worker::Result<Response>
             let Ok(row)=db.query_one("SELECT xtl_pair.revoke($1,$2,$3)",&[&id,&email,&true]).await else{return failure(503,"Integração temporariamente indisponível.");};
             if row.try_get::<_,bool>(0).unwrap_or(false){super::reads::reply(200,json!({"linked":false}))}else{failure(403,"Acesso restrito.")}
         },
+        Some("test") if data["confirmed"]==true=>{
+            let Some(info)=provider(&token,"getWebhookInfo",json!({})).await else{return failure(503,"Integração temporariamente indisponível.");};
+            if status["linked"]!=true||info["url"].as_str()!=Some(target.as_str()){return failure(409,"Vincule o Telegram e ative o bot antes do teste.");}
+            super::telegram_qa::launch(env,id,email,&token).await
+        },
         Some("begin")=>{
             let Some(info)=provider(&token,"getWebhookInfo",json!({})).await else{return failure(503,"Integração temporariamente indisponível.");};
             let Some(url)=info["url"].as_str()else{return failure(503,"Integração temporariamente indisponível.");};
