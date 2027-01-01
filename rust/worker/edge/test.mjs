@@ -153,3 +153,9 @@ const costPayResponse=await operations(new Request(origin+'/api/backoffice',cost
 });
 assert.equal(costPayResponse.status,200);
 assert.equal((await operations(new Request(origin+'/api/backoffice',costPayRequest),env)).status,503);
+const costVoidRequest=post(JSON.stringify({action:'operating_cost_void',id:'12345678-1234-4123-8123-123456789abc',reason:'Erro QA'}));
+const costVoidResponse=await operations(new Request(origin+'/api/backoffice',costVoidRequest),env,async request=>{
+ assert.equal((await request.json()).action,'operating_cost_void');return Response.json({ok:true});
+});
+assert.equal(costVoidResponse.status,200);
+assert.equal((await operations(new Request(origin+'/api/backoffice',costVoidRequest),env)).status,503);

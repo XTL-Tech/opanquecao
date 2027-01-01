@@ -11,7 +11,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL, statusURL, paidURL, customerWriteURL, accountSearchURL, purchasesURL, purchaseWriteURL, purchaseVoidURL, costsReadURL, costSaveURL, costPayURL) {
+async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL, statusURL, paidURL, customerWriteURL, accountSearchURL, purchasesURL, purchaseWriteURL, purchaseVoidURL, costsReadURL, costSaveURL, costPayURL, costVoidURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -201,6 +201,8 @@ export default worker`,
               XTL_PANEL_COST_SAVE_DATABASE_URL: costSaveURL,
               XTL_PANEL_COST_PAY_ENABLED: "true",
               XTL_PANEL_COST_PAY_DATABASE_URL: costPayURL,
+              XTL_PANEL_COST_VOID_ENABLED: "true",
+              XTL_PANEL_COST_VOID_DATABASE_URL: costVoidURL,
               XTL_PANEL_STORE_READ_ENABLED: "true",
               XTL_PANEL_STORE_WRITE_ENABLED: "true",
               XTL_PANEL_STORE_READ_DATABASE_URL: storeReadURL,
@@ -353,6 +355,28 @@ export default worker`,
       assert.equal(payments.length,1);assert.ok(["2000-06-03","2000-06-04"].includes(payments[0].paid_on));
       const listed=await panel("operating_costs&month=2000-06","better-auth.session_token=staff");assert.equal(listed.status,200);
       const list=await listed.json();assert.equal(list.expenses_cents,"1000");assert.equal(list.records,1);assert.equal(list.rows[0].payment_status,"paid");assert.equal(list.rows[0].paid_on,payments[0].paid_on);
+    }
+    {
+      const first="a2345678-1234-4123-8123-123456789abc",second="b2345678-1234-4123-8123-123456789abc",race="c2345678-1234-4123-8123-123456789abc";
+      for(const id of [first,second,race])assert.equal((await mutate({action:"operating_cost_save",id,category:"water",date:"2000-07-01",description:"Conta QA",amountCents:1000,paymentStatus:"pending"})).status,200);
+      const correct=(id,patch={},cookie="better-auth.session_token=staff")=>mutate({action:"operating_cost_void",id,reason:"  Erro\n QA ",...patch},cookie);
+      const pay=(id)=>mutate({action:"operating_cost_pay",id,paidOn:"2000-07-03"});
+      assert.equal((await correct(first,{},"__Host-dpc_0102=customer")).status,401);
+      assert.equal((await correct("bad")).status,400);assert.equal((await correct(first,{reason:"x"})).status,400);
+      assert.equal((await correct("d2345678-1234-4123-8123-123456789abc")).status,409);
+      await c.query("UPDATE dp.staff SET role='attendant' WHERE user_id='staff-fixture'");assert.equal((await correct(first)).status,403);await c.query("UPDATE dp.staff SET role='manager' WHERE user_id='staff-fixture'");
+      const original=(await c.query("SELECT id,payment_status,payload_hash,amount_cents FROM dp.operating_cost_records WHERE id=ANY($1::uuid[]) ORDER BY id",[[first,second,race]])).rows;
+      const both=await Promise.all([correct(first),correct(first,{reason:"Outro motivo QA"})]);assert.deepEqual(both.map(r=>r.status).sort(),[200,409]);
+      assert.deepEqual(await both.find(r=>r.status===200).json(),{ok:true});assert.equal((await pay(first)).status,409);
+      assert.equal((await pay(second)).status,200);assert.equal((await correct(second)).status,200);
+      const concurrent=await Promise.all([pay(race),correct(race)]);assert.ok([200,409].includes(concurrent[0].status));assert.equal(concurrent[1].status,200);
+      assert.equal((await correct(race,{reason:"Outro"})).status,409);assert.equal((await pay(race)).status,409);
+      const payments=(await c.query("SELECT record_id FROM dp.operating_cost_payments WHERE record_id=ANY($1::uuid[]) ORDER BY record_id",[[first,second,race]])).rows.map(r=>r.record_id);
+      assert.deepEqual(payments,concurrent[0].status===200?[second,race]:[second]);
+      const corrections=(await c.query("SELECT record_id,reason FROM dp.operating_cost_voids WHERE record_id=ANY($1::uuid[]) ORDER BY record_id",[[first,second,race]])).rows;
+      assert.equal(corrections.length,3);assert.equal(corrections[1].reason,"Erro QA");
+      assert.deepEqual((await c.query("SELECT id,payment_status,payload_hash,amount_cents FROM dp.operating_cost_records WHERE id=ANY($1::uuid[]) ORDER BY id",[[first,second,race]])).rows,original);
+      const listed=await panel("operating_costs&month=2000-07","better-auth.session_token=staff");assert.equal(listed.status,200);const list=await listed.json();assert.equal(list.records,0);assert.equal(list.expenses_cents,"0");assert.equal(list.rows.length,3);assert.ok(list.rows.every(r=>r.void_reason));
     }
     {
       const b={action:"ingredient_purchase_save",id:"52345678-1234-4123-8123-123456789abc",name:"  Ac\u0327u\u0301car   QA ",supplier:"Fornecedor\u00a0QA",unit:"kg",quantity:"0,125",totalCents:1300,date:"2000-01-03",buyerCnpj:"00.000.000/0000-00",documentRef:" NF\n 1 "};
@@ -1087,6 +1111,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("rust/worker/hml/132_panel_operating_costs_read.sql"));
     await c.query(read("rust/worker/hml/133_panel_operating_cost_save.sql"));
     await c.query(read("rust/worker/hml/134_panel_operating_cost_pay.sql"));
+    await c.query(read("rust/worker/hml/135_panel_operating_cost_void.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role) VALUES('staff-fixture','owner@example.test','manager')");
     await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,amount_cents,state,headline,description,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,100,'active','Fixture','Synthetic ad','fixture','fixture')");
     const panelPass=randomBytes(16).toString("hex"), playlistPass=randomBytes(16).toString("hex"), catalogPass=randomBytes(16).toString("hex");
@@ -1216,6 +1241,16 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await assert.rejects(costPayer.query("SELECT xtl_panel_cost_save.save('missing','owner@example.test','62345678-1234-4123-8123-123456789abc','{}',NULL)"),denied);
     assert.equal((await costPayer.query("SELECT xtl_panel_cost_pay.pay('missing','owner@example.test','62345678-1234-4123-8123-123456789abc','2000-01-01') AS result")).rows[0].result.status,403);
     await costPayer.end();
+    const costVoidPass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE cost_void_fixture LOGIN PASSWORD '"+costVoidPass+"'; GRANT USAGE ON SCHEMA xtl_panel_cost_void TO cost_void_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_cost_void.void_record(text,text,text,text) TO cost_void_fixture");
+    const costVoider=await db(database,"cost_void_fixture",costVoidPass);
+    await assert.rejects(costVoider.query("SELECT * FROM dp.operating_cost_records"),denied);
+    await assert.rejects(costVoider.query("UPDATE dp.operating_cost_voids SET reason='modified'"),denied);
+    await assert.rejects(costVoider.query("DELETE FROM dp.operating_cost_voids"),denied);
+    await assert.rejects(costVoider.query("SELECT xtl_panel_cost_pay.pay('missing','owner@example.test','62345678-1234-4123-8123-123456789abc','2000-01-01')"),denied);
+    assert.equal((await costVoider.query("SELECT xtl_panel_cost_void.void_record('missing','owner@example.test','62345678-1234-4123-8123-123456789abc','Erro QA') AS result")).rows[0].result.status,403);
+    await costVoider.end();
+
 
 
 
@@ -1289,6 +1324,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       "postgres://costs_reader_fixture:" + costsReadPass + "@127.0.0.1:55433/" + database,
       "postgres://cost_save_fixture:" + costSavePass + "@127.0.0.1:55433/" + database,
       "postgres://cost_pay_fixture:" + costPayPass + "@127.0.0.1:55433/" + database,
+      "postgres://cost_void_fixture:" + costVoidPass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);

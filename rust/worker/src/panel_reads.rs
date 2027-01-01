@@ -718,6 +718,26 @@ async fn operating_cost_pay(req:&Request,env:&Env,site:&str,body:&Value)->Result
     }
 }
 
+fn cost_void_args(body:&Value)->Option<(&str,String)>{
+    purchase_void_args(body)
+}
+async fn operating_cost_void(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response>{
+    if !enabled(env,"XTL_PANEL_COST_VOID_ENABLED"){return fail(503,DOWN);}
+    if !enabled(env,"LITE_ADMIN_ENABLED")&&!enabled(env,"DIGITAL_ORDERS_ENABLED"){return fail(403,"Acesso restrito à gestão.");}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(r)=>return Ok(r)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Acesso restrito à gestão.");}
+    if body.to_string().encode_utf16().count()>30000{return fail(400,"Dados inválidos ou muito extensos.");}
+    let Some((cost_id,reason))=cost_void_args(body) else{return fail(400,"Informe o registro e o motivo da correção.");};
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_COST_VOID_DATABASE_URL").await else{return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_cost_void.void_record($1,$2,$3,$4)",&[&id,&owner,&cost_id,&reason]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    match result["status"].as_u64(){
+      Some(200) if result["ok"]==true=>reads::reply(200,json!({"ok":true})),
+      Some(400)=>fail(400,"Informe o registro e o motivo da correção."),Some(403)=>fail(403,"Acesso restrito à gestão."),Some(409)=>fail(409,"Registro não encontrado ou já corrigido."),_=>fail(503,DOWN),
+    }
+}
+
 async fn change_catalog(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
     if !enabled(env,"XTL_PANEL_CATALOG_WRITE_ENABLED") {return fail(503,DOWN);}
     if !env.var("CATALOG_SOURCE").is_ok_and(|v|v.to_string()=="neon"){return fail(409,"Cardápio não vinculado ao banco.");}
@@ -953,6 +973,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         if body["action"]=="order_status" {return transition_order(&req,env,&site,&body).await;}
         if body["action"]=="order_paid" {return register_paid(&req,env,&site,&body).await;}
         if body["action"]=="customer_save" {return save_customer(&req,env,&site,&body).await;}
+        if body["action"]=="operating_cost_void" {return operating_cost_void(&req,env,&site,&body).await;}
         if body["action"]=="operating_cost_pay" {return operating_cost_pay(&req,env,&site,&body).await;}
         if body["action"]=="operating_cost_save" {return operating_cost_save(&req,env,&site,&body).await;}
         if body["action"]=="ingredient_purchase_save" {return ingredient_purchase_save(&req,env,&site,&body).await;}
@@ -1003,6 +1024,13 @@ mod tests {
         assert_eq!(purchase_void_args(&json!({"id":id,"reason":"  Erro\n \u{00a0}QA  "})),Some((id,"Erro QA".into())));
         for bad in [json!({"id":"bad","reason":"Erro QA"}),json!({"id":id,"reason":"x"}),json!({"id":id,"reason":" ".repeat(301)}),json!({"id":id,"reason":"😀".repeat(151)}),json!({"id":id,"reason":null})]{assert!(purchase_void_args(&bad).is_none());}
         assert_eq!(purchase_void_args(&json!({"id":id,"reason":"a".repeat(300)})).unwrap().1.len(),300);
+    }
+    #[test]
+    fn cost_void_normalizes_reason_and_rejects_invalid_uuid_or_length() {
+        let id="62345678-1234-4123-8123-123456789abc";
+        let b=json!({"id":id,"reason":"  Erro\n QA "});
+        assert_eq!(cost_void_args(&b),Some((id,"Erro QA".into())));
+        for (key,value) in [("id",json!("bad")),("reason",json!("x")),("reason",json!("😀".repeat(151))),("reason",json!(null))]{let mut bad=b.clone();bad[key]=value;assert!(cost_void_args(&bad).is_none());}
     }
     #[test]
     fn cost_pay_requires_uuid_and_real_calendar_date() {
