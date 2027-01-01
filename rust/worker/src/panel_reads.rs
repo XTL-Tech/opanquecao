@@ -184,6 +184,8 @@ fn panel_data_args(url:&Url,action:&str)->Option<Value> {
     let get=|key:&str|params.get(key).map(String::as_str).unwrap_or("");
     match action {
         "customers"=>Some(json!({"term":panel_term(get("term"),71),"cursor":get("cursor").parse::<i64>().unwrap_or(0).clamp(0,10000)})),
+        "delivery_map"=>Some(json!({})),
+        "account_history"=>(4..=150).contains(&get("subject").encode_utf16().count()).then(||json!({"subject":get("subject")})),
         "events"=>valid_panel_uuid(get("id")).then(||json!({"id":get("id")})),
         "orders"=>{
             let channel=get("channel");let status=get("status");
@@ -195,6 +197,53 @@ fn panel_data_args(url:&Url,action:&str)->Option<Value> {
         },
         _=>None
     }
+}
+
+// Only admin/manager in the existing lite/digital mode. No legacy fallback.
+async fn panel_lite_read(req:&Request,env:&Env,site:&str,action:&str)->Result<Response> {
+    if !enabled(env,"XTL_PANEL_LITE_READ_ENABLED"){return fail(503,DOWN);}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(response)=>return Ok(response)};
+    if !(enabled(env,"LITE_ADMIN_ENABLED")||enabled(env,"DIGITAL_ORDERS_ENABLED")) ||
+        !matches!(actor["role"].as_str(),Some("admin"|"manager")) {return fail(403,"Acesso restrito à administração.");}
+    let Some(args)=panel_data_args(&req.url()?,action) else {return fail(400,"Conta inválida.");};
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_LITE_READ_DATABASE_URL").await else{return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_lite.read($1,$2,$3,$4)",&[&id,&owner,&action,&args]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    match result["status"].as_u64() {
+        Some(200) if result["data"].is_array()=>{
+            let field=if action=="delivery_map"{"points"}else{"orders"};
+            let max=if action=="delivery_map"{500}else{100};
+            let Some(rows)=result["data"].as_array().filter(|r|r.len()<=max) else{return fail(503,DOWN);};
+            let data=if action=="delivery_map"{rows.iter().map(lite_map_point).collect::<Option<Vec<_>>>()}else{Some(rows.clone())};
+            let Some(data)=data else{return fail(503,DOWN);};
+            let mut out=serde_json::Map::new();out.insert(field.to_string(),json!(data));reads::reply(200,Value::Object(out))
+        },
+        Some(400)=>fail(400,"Conta inválida."),
+        Some(403)=>fail(403,"Acesso restrito à administração."),
+        _=>fail(503,DOWN),
+    }
+}
+
+// Only the public reference, address components, and valid coordinates enter the response.
+fn lite_map_point(row:&Value)->Option<Value>{
+    let reference=row["ref_code"].as_str()?;
+    let f=&row["fulfillment"];
+    let mut parts=Vec::new();
+    for key in ["street","number","neighborhood","city"] {
+        match &f[key] {
+            Value::String(s) if !s.is_empty()=>parts.push(s.clone()),
+            Value::Number(n) if n.as_f64()!=Some(0.0)=>parts.push(n.to_string()),
+            _=>{},
+        }
+    }
+    parts.extend(["RS".to_string(),"Brasil".to_string()]);
+    let loc=&f["location"];
+    let location=match (loc["latitude"].as_f64(),loc["longitude"].as_f64()){
+        (Some(lat),Some(lon)) if lat.is_finite()&&lon.is_finite()&&lat.abs()<=90.0&&lon.abs()<=180.0=>json!({"latitude":lat,"longitude":lon}),
+        _=>Value::Null,
+    };
+    Some(json!({"ref":reference,"address":parts.join(", "),"location":location}))
 }
 
 async fn panel_data(req:&Request,env:&Env,site:&str,action:&str)->Result<Response> {
@@ -470,6 +519,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         "catalog"=>catalog(&req,env,&site).await,
         "dashboard"=>panel_dashboard(&req,env,&site).await,
         "store_operations"=>panel_store(&req,env,&site,None).await,
+        "delivery_map"|"account_history"=>panel_lite_read(&req,env,&site,actions[0].as_str()).await,
         "customers"|"orders"|"events"=>panel_data(&req,env,&site,actions[0].as_str()).await,
         "ad_playlist"=>ads(env).await,
         _=>fail(404,"Recurso não encontrado."),
@@ -479,6 +529,24 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lite_queries_reject_invalid_subject_and_ignore_extra_map_args() {
+        let url=Url::parse("https://hml.invalid/api/backoffice?action=account_history&subject=fixture-alpha").unwrap();
+        assert_eq!(panel_data_args(&url,"account_history"),Some(json!({"subject":"fixture-alpha"})));
+        let url=Url::parse("https://hml.invalid/api/backoffice?action=account_history&subject=x").unwrap();
+        assert!(panel_data_args(&url,"account_history").is_none());
+        let url=Url::parse("https://hml.invalid/api/backoffice?action=delivery_map&subject=private").unwrap();
+        assert_eq!(panel_data_args(&url,"delivery_map"),Some(json!({})));
+    }
+    #[test]
+    fn map_projection_validates_coordinates_and_drops_unrelated_fields() {
+        let row=json!({"ref_code":"AABBCCDD","customer_phone":"private","fulfillment":{"street":"Rua","number":"1","city":"Nova Hartz","location":{"latitude":-29.5,"longitude":-50.9,"accuracy":2},"reference":"private"}});
+        assert_eq!(lite_map_point(&row),Some(json!({"ref":"AABBCCDD","address":"Rua, 1, Nova Hartz, RS, Brasil","location":{"latitude":-29.5,"longitude":-50.9}})));
+        for loc in [json!({"latitude":91,"longitude":0}),json!({"latitude":"-29","longitude":50}),json!({"latitude":0,"longitude":181}),Value::Null]{
+            assert!(lite_map_point(&json!({"ref_code":"AABBCCDD","fulfillment":{"location":loc}})).unwrap()["location"].is_null());
+        }
+        assert!(lite_map_point(&json!({})).is_none());
+    }
     #[test]
     fn panel_query_bounds() {
         assert_eq!(panel_term("  BOB  %_\\  smith ",71),"bob  smith");

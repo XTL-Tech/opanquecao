@@ -8,7 +8,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL) {
+async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -174,6 +174,8 @@ export default worker`,
               XTL_PANEL_DATA_DATABASE_URL: dataURL,
               XTL_PANEL_DASHBOARD_ENABLED: "true",
               XTL_PANEL_DASHBOARD_DATABASE_URL: dashboardURL,
+              XTL_PANEL_LITE_READ_ENABLED: "true",
+              XTL_PANEL_LITE_READ_DATABASE_URL: liteReadURL,
               XTL_PANEL_STORE_READ_ENABLED: "true",
               XTL_PANEL_STORE_WRITE_ENABLED: "true",
               XTL_PANEL_STORE_READ_DATABASE_URL: storeReadURL,
@@ -236,6 +238,13 @@ export default worker`,
     assert.deepEqual(dash.orders,[]);assert.deepEqual(dash.customers,[]);
     assert.equal(dash.cash.total_cents,0);assert.equal(dash.formalCash.orders,0);
     assert.deepEqual(dash.queueCounts,{});assert.equal(dash.catalog,null);
+    assert.equal((await panel("delivery_map")).status,401);
+    assert.equal((await panel("account_history&subject=alpha","__Host-dpc_0102=customer")).status,401);
+    assert.equal((await panel("account_history&subject=x","better-auth.session_token=staff")).status,400);
+    const emptyMap=await panel("delivery_map","better-auth.session_token=staff");
+    assert.equal(emptyMap.status,200);assert.deepEqual((await emptyMap.json()).points,[]);
+    const emptyHistory=await panel("account_history&subject=alpha","better-auth.session_token=staff");
+    assert.equal(emptyHistory.status,200);assert.deepEqual((await emptyHistory.json()).orders,[]);
     const empty=await panel("customers&term=unmatched-fixture","better-auth.session_token=staff");
     assert.equal(empty.status,200);assert.deepEqual((await empty.json()).customers,[]);
     const noOrders=await panel("orders","better-auth.session_token=staff");
@@ -463,6 +472,21 @@ export default worker`,
     assert.ok(currentModel.orders.some(x=>x.request_id===delivery.requestId));
     assert.ok(currentModel.customers.length>0);
     assert.equal(currentModel.orders.find(x=>x.request_id===delivery.requestId).payload_sha256,undefined);
+    const map=await panel("delivery_map",staff);
+    assert.equal(map.status,200);
+    const points=(await map.json()).points;
+    const point=points.find(p=>p.ref===selected.ref_code);
+    assert.ok(point);assert.deepEqual(Object.keys(point).sort(),["address","location","ref"]);
+    assert.ok(point.address.includes(delivery.fulfillment.street));
+    const history=await panel("account_history&subject=alpha",staff);
+    assert.equal(history.status,200);
+    const accountOrders=(await history.json()).orders;
+    assert.ok(accountOrders.some(o=>o.ref_code===selected.ref_code));
+    assert.deepEqual(Object.keys(accountOrders.find(o=>o.ref_code===selected.ref_code)).sort(),
+      ["created_at","delivery_fee_cents","fulfillment","items","ref_code","status","subtotal_cents"]);
+    const otherHistory=await panel("account_history&subject=beta",staff);
+    assert.equal(otherHistory.status,200);
+    assert.deepEqual((await otherHistory.json()).orders,[]);
     const panelEvents=await panel("events&id="+delivery.requestId,staff);
     assert.equal(panelEvents.status,200);
     const adminEvents=(await panelEvents.json()).events;
@@ -472,6 +496,8 @@ export default worker`,
     await c.query("UPDATE dp.staff SET active=false WHERE user_id='staff-fixture'");
     assert.equal((await panel("orders",staff)).status,403);
     assert.equal((await panel("dashboard",staff)).status,403);
+    assert.equal((await panel("delivery_map",staff)).status,403);
+    assert.equal((await panel("account_history&subject=alpha",staff)).status,403);
     assert.equal((await call("orders", null, customer("beta"))).json.orders.length, 0);
     assert.match((await call("logout", {}, account)).session, /Max-Age=0/);
     assert.deepEqual(
@@ -774,6 +800,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("rust/worker/hml/120_panel_data.sql"));
     await c.query(read("rust/worker/hml/121_panel_store.sql"));
     await c.query(read("rust/worker/hml/122_panel_dashboard.sql"));
+    await c.query(read("rust/worker/hml/123_panel_lite_read.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role) VALUES('staff-fixture','owner@example.test','manager')");
     await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,amount_cents,state,headline,description,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,100,'active','Fixture','Synthetic ad','fixture','fixture')");
     const panelPass=randomBytes(16).toString("hex"), playlistPass=randomBytes(16).toString("hex"), catalogPass=randomBytes(16).toString("hex");
@@ -800,6 +827,19 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await assert.rejects(dc.query("UPDATE dp.orders SET status='cancelled'"),denied);
     assert.equal((await dc.query("SELECT xtl_panel_dashboard.get('missing','owner@example.test',true) AS result")).rows[0].result.status,403);
     await dc.end();
+    const liteReadPass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE lite_read_fixture LOGIN PASSWORD '"+liteReadPass+"'; GRANT USAGE ON SCHEMA xtl_panel_lite TO lite_read_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_lite.read(text,text,text,jsonb) TO lite_read_fixture");
+    const liteReadClient=await db(database,"lite_read_fixture",liteReadPass);
+    await assert.rejects(liteReadClient.query("SELECT * FROM dp.orders"),denied);
+    await assert.rejects(liteReadClient.query("UPDATE dp.orders SET status='cancelled'"),denied);
+    await assert.rejects(liteReadClient.query("SELECT * FROM dp.staff"),denied);
+    assert.equal((await liteReadClient.query("SELECT xtl_panel_lite.read('missing','owner@example.test','delivery_map','{}') AS result")).rows[0].result.status,403);
+    await c.query("UPDATE dp.staff SET role='attendant' WHERE user_id='staff-fixture'");
+    assert.equal((await liteReadClient.query("SELECT xtl_panel_lite.read('staff-fixture','owner@example.test','delivery_map','{}') AS result")).rows[0].result.status,403);
+    await c.query("UPDATE dp.staff SET role='manager' WHERE user_id='staff-fixture'");
+    assert.equal((await liteReadClient.query("SELECT xtl_panel_lite.read('staff-fixture','owner@example.test','account_history','{\"subject\":\"x\"}') AS result")).rows[0].result.status,400);
+
+    await liteReadClient.end();
     const dataPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE data_fixture LOGIN PASSWORD '"+dataPass+"'; GRANT USAGE ON SCHEMA xtl_panel_data TO data_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_data.read(text,text,text,jsonb,boolean) TO data_fixture");
     const dataClient=await db(database,"data_fixture",dataPass);
@@ -850,6 +890,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       "postgres://store_reader_fixture:" + storeReadPass + "@127.0.0.1:55433/" + database,
       "postgres://store_writer_fixture:" + storeWritePass + "@127.0.0.1:55433/" + database,
       "postgres://dashboard_fixture:" + dashPass + "@127.0.0.1:55433/" + database,
+      "postgres://lite_read_fixture:" + liteReadPass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);

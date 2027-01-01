@@ -5,7 +5,7 @@ for(const path of ['/','/health','/backoffice/','/api/catalog']) assert.equal((a
 for (const [path,status,method='GET'] of [
   ['/',200],['/backoffice/',200],['/anuncios/',200],['/backoffice/telegram.js',200],
   ['/health',200],['/api/catalog',503],['/api/order',410,'POST'],
-  ['/api/backoffice?action=status',200],['/api/backoffice?action=orders',503],['/api/backoffice?action=session',503],['/api/backoffice?action=ad_playlist',503],
+  ['/api/backoffice?action=status',200],['/api/backoffice?action=orders',503],['/api/backoffice?action=delivery_map',503],['/api/backoffice?action=account_history&subject=fixture',503],['/api/backoffice?action=session',503],['/api/backoffice?action=ad_playlist',503],
   ['/api/asaas-sandbox',503],['/api/asaas-sandbox-webhook',503,'POST'],
   ['/api/telegram-approval',503],['/api/whatsapp-intent',503,'POST'],
   ['/api/unknown',404],['/__qa/hook',404],['/lib/backoffice-neon.js',404],
