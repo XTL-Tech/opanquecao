@@ -13,12 +13,17 @@
 #categoryDisclosure summary:focus-visible { outline:3px solid #98600d; outline-offset:3px; }
 #categoryDisclosure .category-switcher { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); align-items:stretch; overflow:visible; gap:8px; padding:10px 0 0; }
 #categoryDisclosure a { white-space:normal; text-align:center; overflow-wrap:anywhere; }
-#categoryToolbar #categoryCurrent { display:block; }
+#categoryToolbar #categoryCurrent { display:none; }
+#categoryToolbar:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; padding-block:12px 5px; }
+#categoryToolbar>a { justify-self:start; font-size:.9rem; }
+#categoryToolbar #shareCategory { justify-self:end; font-size:.85rem; }
+#categoryToolbar #shareCategoryStatus { grid-column:1/-1; }
+#categoryToolbar #shareCategoryStatus:empty { display:none; }
+#categoryToolbar .category-switcher:empty { display:none; }
 .family-story .story-chapter { margin:18px 0 5px; color:#852638; font-weight:800; letter-spacing:.065em; text-transform:uppercase; font-size:.75rem; }
 .gourmet-partners .gourmet-partners-grid { grid-template-columns:minmax(0,1fr); }
 .order-terms,.menu-availability { margin-top:12px; font-size:.86rem; line-height:1.45; color:#5e4947; }
 @media (min-width:1100px) {
-  #categoryToolbar:not([hidden]) { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; }
   #categoryDisclosure,#shareCategoryStatus { grid-column:1/-1; }
 }
 @media (max-width:759px) { .hero-toggle { margin-inline-start:auto; justify-self:end; } }
@@ -103,6 +108,28 @@ body .local-photo figcaption, .story-photo figcaption { font-size:.73rem; font-w
 body .local-photo figcaption a, .story-photo figcaption a { font-weight:400; text-underline-offset:.14em; text-decoration-thickness:1px; }
 
 
+/* Cardápio: busca legível, menos espaço antes dos pratos e uma hierarquia única. */
+@media(min-width:760px) {
+  body .category-home { padding-top:clamp(22px,3vw,38px)!important; }
+  body .category-home .premium-search { width:min(100%,560px); margin:18px auto 22px; text-align:left; }
+  body .category-home .premium-search input { width:100%; }
+}
+#productDialog > form[method="dialog"] { background:var(--g-cream); padding:0 0 6px; margin-bottom:8px; }
+#productDialogTitle { margin:4px 0 12px; line-height:1.15; }
+#productDialogTitle .dialog-category { display:block; margin:0 0 4px; letter-spacing:.035em; font-size:.68rem; font-weight:700; color:#6a5550; }
+#productDialogTitle .dialog-category-separator { display:none; }
+#productDialogTitle .dialog-product-name { display:block; font-size:clamp(1.3rem,3.5vw,1.7rem); }
+#productDialogContent > .item-photo { max-width:none; margin:0 0 12px; }
+#productDialogContent > .item-photo img { display:block; width:100%; height:clamp(130px,25dvh,230px); object-fit:cover; }
+body>header.gourmet-header .site-tabs .nav-compact { display:none; }
+@media(max-width:759px) {
+  body>header.gourmet-header .site-tabs:has(.nav-compact) { display:grid!important; grid-template-columns:1.15fr 1fr 1fr .9fr .9fr; gap:0; }
+  body>header.gourmet-header .site-tabs:has(.nav-compact) a { padding:5px 0; min-height:44px; font-size:.8rem!important; text-align:center; white-space:nowrap; overflow-wrap:normal; }
+  body>header.gourmet-header .site-tabs .nav-wide { display:none; }
+  body>header.gourmet-header .site-tabs .nav-compact { display:inline; }
+  body>header.gourmet-header #customerAccountNav[data-connected="true"] .nav-compact { text-decoration:underline; text-underline-offset:4px; }
+  #categoryToolbar>a,#categoryToolbar #shareCategory { min-height:44px; padding:6px 9px; }
+}
 /* Keep the mobile menu's heading, selector and search on the same visual axis. */
 @media (max-width:759px) {
   body .category-home { padding-top:15px!important; text-align:left; }
@@ -141,8 +168,6 @@ body .local-photo figcaption a, .story-photo figcaption a { font-weight:400; tex
 
 /* Signals of availability must not compete with the menu or hide its prices. */
 #productDialogContent > .browse-prices { display:none; }
-html.store-lights-off #productDialogContent > .browse-prices { display:block; }
-html.store-lights-off #productDialog .closed-browse-note { background:#fff6e8; color:#59413c; }
 html.closed-intro:not(.menu-browsing) body .premium-hero { filter:none; background:var(--g-wine); }
 html.closed-intro:not(.menu-browsing) body .premium-hero-media img { filter:saturate(.86) brightness(.88); }
 html.closed-intro:not(.menu-browsing) body .premium-hero-media::after { background:linear-gradient(90deg,var(--g-wine),transparent 24%); }

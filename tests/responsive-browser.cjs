@@ -522,10 +522,10 @@ function within(rect,width){
         }
         await cdp.eval(`document.querySelector('.category-card[href="#panquecas-salgadas"]').click()`);
         await waitFor(()=>cdp.eval("!document.getElementById('panquecas-salgadas').hidden"),5000);
-        await cdp.eval("document.querySelector('#panquecas-salgadas .product-details').click()");
-        await waitFor(()=>cdp.eval("document.querySelector('#productDialog[open] .browse-prices .size-value')?.getClientRects().length>0"),5000);
-        assert.equal(await cdp.eval("document.querySelector('#productDialogContent .order-form')?.getClientRects().length"),0);
-        await cdp.eval("document.getElementById('productDialog').close()");
+        assert.equal(await cdp.eval("getComputedStyle(document.querySelector('#panquecas-salgadas .product-details')).display"),'none');
+        assert.ok(await cdp.eval("document.querySelector('#panquecas-salgadas .size-value').getClientRects().length>0"));
+        await cdp.eval("document.querySelector('#panquecas-salgadas .product-details').click();document.querySelector('#panquecas-salgadas .menu-item').click()");
+        assert.equal(await cdp.eval("document.getElementById('productDialog').open"),false);
         await cdp.eval("document.getElementById('analyticsManage').click()");
         assert.equal(await cdp.eval("document.getElementById('analyticsNotice').hidden"),false);
         await cdp.eval("document.getElementById('analyticsReject').click()");

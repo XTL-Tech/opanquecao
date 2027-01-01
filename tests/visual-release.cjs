@@ -72,7 +72,8 @@ assert.doesNotMatch(storySection, /story-photo-links|google\.com\/maps\/search/)
 assert.match(read('visual-release.css'), /\.local-story \.local-photo img[^{]*\{[^}]*height:auto/);
 
 const storefrontCSS = read('visual-release.css'), a11yCSS = read('accessibility.css');
-assert.match(storefrontCSS, /html\.store-lights-off #productDialogContent > \.browse-prices \{ display:block/);
+assert.match(html, /html\.store-lights-off \.product-details/);
+assert.doesNotMatch(html, /class="closed-browse-note"/);
 assert.match(storefrontCSS, /#productDialogContent > \.browse-prices \{ display:none/);
 assert.match(html, /'\.item-photo', '\.item-desc', '\.item-footer'/);
 assert.match(a11yCSS, /#analyticsNotice\.analytics-notice \{\s*position:static/);

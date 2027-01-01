@@ -1019,9 +1019,9 @@ if(location.hostname==='opanquecao.vercel.app'){
         <h1 class="restaurant-logo"><a href="/" aria-label="Panquecão — início"><img src="img/logo-disk-panquecao.webp" width="160" height="175" alt="Disk Panquecão"><span class="brand-caption"><strong>O PANQUECÃO</strong><small>MAIS QUE UMA PANQUECA,<br>É O PANQUECÃO</small><span class="brand-stars" aria-hidden="true">★★★★★</span></span></a></h1>
         <nav class="site-tabs" aria-label="Navegação principal">
             <a href="#cardapio">Cardápio</a>
-            <a href="#nossa-historia">Nossa história</a>
+            <a href="#nossa-historia" aria-label="Nossa história"><span class="nav-wide">Nossa história</span><span class="nav-compact" aria-hidden="true">História</span></a>
             <a href="#contato">Contato</a>
-            <a href="#como-chegar">Como chegar</a><a href="/minha-conta.html" id="customerAccountNav">Minha conta</a>
+            <a href="#como-chegar" aria-label="Como chegar"><span class="nav-wide">Como chegar</span><span class="nav-compact" aria-hidden="true">Local</span></a><a href="/minha-conta.html" id="customerAccountNav" aria-label="Minha conta"><span class="nav-wide">Minha conta</span><span class="nav-compact" aria-hidden="true">Conta</span></a>
         </nav>
     </div>
 </header>
@@ -1053,7 +1053,7 @@ if(location.hostname==='opanquecao.vercel.app'){
     <div class="category-toolbar container" id="categoryToolbar" hidden>
         <a href="#cardapio">← Todas as categorias</a>
         <span id="categoryCurrent" role="heading" aria-level="2"></span>
-        <button type="button" id="shareCategory" hidden>Compartilhar categoria ↗</button>
+        <button type="button" id="shareCategory" aria-label="Compartilhar categoria" hidden>Compartilhar</button>
         <span id="shareCategoryStatus" role="status" aria-live="polite" class="share-category-status"></span>
     </div>
     <div class="container" id="menuContent">
@@ -1063,7 +1063,7 @@ if(location.hostname==='opanquecao.vercel.app'){
 <dialog class="product-dialog" id="productDialog" aria-labelledby="productDialogTitle">
     <form method="dialog"><button autofocus>Voltar ao cardápio</button></form>
     <h2 id="productDialogTitle"></h2>
-    <div id="productDialogContent"></div><p class="closed-browse-note">A loja está fechada para novos pedidos. Pode seguir consultando o cardápio.</p>
+    <div id="productDialogContent"></div>
 </dialog>
 
 <section id="nossa-historia" class="family-story" aria-labelledby="familyStoryTitle">
@@ -1455,7 +1455,7 @@ if(location.hostname==='opanquecao.vercel.app'){
         }
         const search=document.getElementById("premiumSearch"), results=document.getElementById("premiumResults");
         const fold=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-        search.addEventListener("input",()=>{const q=fold(search.value).trim();results.replaceChildren();results.hidden=q.length<2;if(results.hidden)return;let n=0;for(const category of data.categorias){for(const item of category.itens){if(n>=15||!fold(item.nome+" "+(item.ingredientes||"")).includes(q))continue;const b=document.createElement("button");b.type="button";b.textContent=item.nome+" · "+category.titulo;b.onclick=()=>{history.pushState(null,"","#"+category.id);showRoute(true);const card=[...document.getElementById(category.id).querySelectorAll(".menu-item")].find(x=>x.dataset.product===item.nome);card?.querySelector(".product-details")?.click();};results.append(b);n++;}}if(!n)results.textContent="Nenhum prato encontrado."});
+        search.addEventListener("input",()=>{const q=fold(search.value).trim();results.replaceChildren();results.hidden=q.length<2;if(results.hidden)return;let n=0;for(const category of data.categorias){for(const item of category.itens){if(n>=15||!fold(item.nome+" "+(item.ingredientes||"")).includes(q))continue;const b=document.createElement("button");b.type="button";b.textContent=item.nome+" · "+category.titulo;b.onclick=()=>{history.pushState(null,"","#"+category.id);showRoute(true);const card=[...document.getElementById(category.id).querySelectorAll(".menu-item")].find(x=>x.dataset.product===item.nome);if(document.documentElement.classList.contains("store-lights-off")){card?.scrollIntoView({block:"center"});}else{card?.querySelector(".product-details")?.click();}};results.append(b);n++;}}if(!n)results.textContent="Nenhum prato encontrado."});
         let lastCategory;
         const shareButton = document.getElementById('shareCategory');
         shareButton.addEventListener('click', async () => {
@@ -1565,19 +1565,27 @@ if(location.hostname==='opanquecao.vercel.app'){
     // Delegate the whole card to its existing accessible action, avoiding double opens.
     document.getElementById('menuContent').addEventListener('click', event => {
         const card = event.target.closest('.menu-item');
-        if (!card || event.target.closest('button, a, input, select, textarea')) return;
+        if (document.documentElement.classList.contains('store-lights-off') || !card || event.target.closest('button, a, input, select, textarea')) return;
         if (window.getSelection()?.toString()) return;
         card.querySelector('.product-details')?.click();
     });
     const productDialog = document.getElementById('productDialog');
     document.getElementById('menuContent').addEventListener('click', event => {
         const trigger = event.target.closest('.product-details');
-        if (!trigger) return;
+        if (!trigger || document.documentElement.classList.contains('store-lights-off')) return;
         const card = trigger.closest('.menu-item');
         const dialogContent = document.getElementById('productDialogContent');
-        document.getElementById('productDialogTitle').textContent =
-            card.closest('.category-section').querySelector('.section-header h2').textContent +
-            ' · ' + card.querySelector('.item-title').textContent;
+        const dialogTitle = document.getElementById('productDialogTitle');
+        const category = document.createElement('span');
+        category.className = 'dialog-category';
+        category.textContent = card.closest('.category-section').querySelector('.section-header h2').textContent;
+        const separator = document.createElement('span');
+        separator.className = 'dialog-category-separator';
+        separator.textContent = ' · ';
+        const name = document.createElement('span');
+        name.className = 'dialog-product-name';
+        name.textContent = card.querySelector('.item-title').textContent;
+        dialogTitle.replaceChildren(category, separator, name);
         dialogContent.replaceChildren();
         for (const selector of ['.item-photo', '.item-desc', '.item-footer']) {
             const source = card.querySelector(selector);
@@ -1739,9 +1747,8 @@ if(location.hostname==='opanquecao.vercel.app'){
 </style>
 <style>
 
- html.store-lights-off #openCart,html.store-lights-off a.whatsapp-float,html.store-lights-off .quick-add,html.store-lights-off .order-form,html.store-lights-off #productDialog .cart-whatsapp,html.store-lights-off #cartFeedback,html.store-lights-off #whatsappOrderLink{display:none!important}
- .closed-browse-note{display:none}
- html.store-lights-off .closed-browse-note{display:block;padding:12px;background:#ececec;color:#272727;border-radius:8px;text-align:center}
+ html.store-lights-off #openCart,html.store-lights-off a.whatsapp-float,html.store-lights-off .quick-add,html.store-lights-off .product-details,html.store-lights-off .order-form,html.store-lights-off #productDialog .cart-whatsapp,html.store-lights-off #cartFeedback,html.store-lights-off #whatsappOrderLink{display:none!important}
+ html.store-lights-off .menu-item{cursor:default}
 </style>
 <style>
 #openCart[hidden]{display:none!important}

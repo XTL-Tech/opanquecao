@@ -86,7 +86,9 @@ function openSharedProduct() {
     if (!action || !navigation) return;
     deepLinkOpened = true;
     navigation.click();
-    action.click();
+    if (document.documentElement.classList.contains('store-lights-off')) {
+        card.scrollIntoView({block:'center'});
+    } else action.click();
 }
 function syncCheckoutDelivery() {
     const mode = checkoutForm.elements.fulfillmentType.value;
@@ -203,6 +205,7 @@ document.addEventListener('store-operation-status', event => {
     const {enabled,open} = event.detail || {};
     storeOpenForOrders = !enabled || (open === true && event.detail.simulated !== true);
     if (!storeOpenForOrders) {
+        if(document.documentElement.classList.contains('store-lights-off') && byId("productDialog")?.open)byId("productDialog").close();
         if(byId("cartDialog")?.open)byId("cartDialog").close();
         if(byId("whatsappOrderLink"))byId("whatsappOrderLink").hidden=true;
         hideCheckoutPartners();
@@ -237,7 +240,7 @@ byId('menuContent').addEventListener('click', event => {
 });
 byId('menuContent').addEventListener('click', event => {
     const button = event.target.closest('.product-details');
-    if (!button || !catalog) return;
+    if (!button || !catalog || document.documentElement.classList.contains("store-lights-off")) return;
     const card = button.closest('.menu-item');
     const category = card.closest('.category-section').id;
     const product = card.dataset.product || card.querySelector('.item-title').textContent;
@@ -560,7 +563,12 @@ function renderAccountOffer(){
 }
 function showAccountState(){
  const connected=!!activeAccount;
- if(accountNav)accountNav.textContent=connected?'Minha conta · conectada':'Minha conta';
+ if(accountNav){
+  const label=connected?'Minha conta · conectada':'Minha conta';
+  const wide=accountNav.querySelector('.nav-wide');
+  if(wide){wide.textContent=label;accountNav.setAttribute('aria-label',label);accountNav.dataset.connected=String(connected);}
+  else accountNav.textContent=label;
+ }
 
  if(accountLogout)accountLogout.hidden=!connected;
  if(accountReload)accountReload.hidden=!connected;
