@@ -185,3 +185,9 @@ const treasuryVoidResponse=await operations(new Request(origin+'/api/backoffice'
 });
 assert.equal(treasuryVoidResponse.status,200);
 assert.equal((await operations(new Request(origin+'/api/backoffice',treasuryVoidRequest),env)).status,503);
+const treasurySnapshotRequest=post(JSON.stringify({action:'treasury_snapshot',id:'a4234567-1234-4123-8123-123456789abc',cnpj:'12.345.678/0006-00',amountCents:-100,reserveCents:0}));
+const treasurySnapshotResponse=await operations(new Request(origin+'/api/backoffice',treasurySnapshotRequest),env,async request=>{
+ assert.equal((await request.json()).action,'treasury_snapshot');return Response.json({id:'a4234567-1234-4123-8123-123456789abc'});
+});
+assert.equal(treasurySnapshotResponse.status,200);
+assert.equal((await operations(new Request(origin+'/api/backoffice',treasurySnapshotRequest),env)).status,503);
