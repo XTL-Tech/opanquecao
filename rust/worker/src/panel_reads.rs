@@ -592,6 +592,30 @@ async fn ingredient_purchase_save(req:&Request,env:&Env,site:&str,body:&Value)->
     }
 }
 
+fn purchase_void_args(body:&Value)->Option<(&str,String)>{
+    let id=body["id"].as_str().filter(|s|valid_panel_uuid(s))?;
+    let reason=customer_text(&body["reason"],3,300)?;
+    Some((id,reason))
+}
+async fn ingredient_purchase_void(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response>{
+    if !enabled(env,"XTL_PANEL_PURCHASE_VOID_ENABLED"){return fail(503,DOWN);}
+    if !enabled(env,"LITE_ADMIN_ENABLED")&&!enabled(env,"DIGITAL_ORDERS_ENABLED"){return fail(403,"Somente a gestão pode acessar compras.");}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(r)=>return Ok(r)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Somente a gestão pode acessar compras.");}
+    if body.to_string().encode_utf16().count()>30000{return fail(400,"Dados inválidos ou muito extensos.");}
+    let Some((purchase_id,reason))=purchase_void_args(body) else{return fail(400,"Informe a compra e o motivo da correção.");};
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_PURCHASE_VOID_DATABASE_URL").await else{return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_purchase_void.void_purchase($1,$2,$3,$4)",&[&id,&owner,&purchase_id,&reason]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    match result["status"].as_u64(){
+        Some(200) if result["ok"]==true=>reads::reply(200,json!({"ok":true})),
+        Some(400)=>fail(400,"Informe a compra e o motivo da correção."),
+        Some(403)=>fail(403,"Somente a gestão pode acessar compras."),
+        Some(409)=>fail(409,"Compra não encontrada ou já cancelada."),_=>fail(503,DOWN),
+    }
+}
+
 async fn change_catalog(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
     if !enabled(env,"XTL_PANEL_CATALOG_WRITE_ENABLED") {return fail(503,DOWN);}
     if !env.var("CATALOG_SOURCE").is_ok_and(|v|v.to_string()=="neon"){return fail(409,"Cardápio não vinculado ao banco.");}
@@ -828,6 +852,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         if body["action"]=="order_paid" {return register_paid(&req,env,&site,&body).await;}
         if body["action"]=="customer_save" {return save_customer(&req,env,&site,&body).await;}
         if body["action"]=="ingredient_purchase_save" {return ingredient_purchase_save(&req,env,&site,&body).await;}
+        if body["action"]=="ingredient_purchase_void" {return ingredient_purchase_void(&req,env,&site,&body).await;}
         if matches!(body["action"].as_str(),Some("account_search"|"account_verify_phone")){return account_search(&req,env,&site,&body).await;}
         if body["action"]=="store_operations_save" {return panel_store(&req,env,&site,Some(&body)).await;}
         if matches!(body["action"].as_str(),Some("catalog_price"|"catalog_availability")) {return change_catalog(&req,env,&site,&body).await;}
@@ -859,6 +884,13 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn purchase_void_requires_valid_id_and_normalized_reason() {
+        let id="12345678-1234-4123-8123-123456789abc";
+        assert_eq!(purchase_void_args(&json!({"id":id,"reason":"  Erro\n \u{00a0}QA  "})),Some((id,"Erro QA".into())));
+        for bad in [json!({"id":"bad","reason":"Erro QA"}),json!({"id":id,"reason":"x"}),json!({"id":id,"reason":" ".repeat(301)}),json!({"id":id,"reason":"😀".repeat(151)}),json!({"id":id,"reason":null})]{assert!(purchase_void_args(&bad).is_none());}
+        assert_eq!(purchase_void_args(&json!({"id":id,"reason":"a".repeat(300)})).unwrap().1.len(),300);
+    }
     #[test]
     fn purchase_save_normalizes_exactly_and_hash_matches_node() {
         let body=json!({"id":"12345678-1234-4123-8123-123456789abc","name":"  Ac\u{0327}u\u{0301}car   QA ","supplier":"Fornecedor\u{00a0}QA","unit":"kg","quantity":"0,125","totalCents":1300,"date":"2000-01-03","buyerCnpj":"00.000.000/0000-00","documentRef":" NF\n 1 "});

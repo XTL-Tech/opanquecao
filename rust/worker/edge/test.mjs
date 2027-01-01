@@ -124,3 +124,11 @@ const purchaseSaveResponse=await operations(new Request(origin+'/api/backoffice'
 assert.equal(purchaseSaveResponse.status,200);assert.equal(nativePurchaseSave,true);
 assert.equal((await operations(new Request(origin+'/api/backoffice',purchaseSaveRequest),env)).status,503);
 console.log('PASS native purchase save dispatch and fail closed');
+const purchaseVoidRequest=post(JSON.stringify({action:'ingredient_purchase_void',id:'12345678-1234-4123-8123-123456789abc',reason:'Erro QA'}));
+let nativePurchaseVoid=false;
+const purchaseVoidResponse=await operations(new Request(origin+'/api/backoffice',purchaseVoidRequest),env,async request=>{
+ nativePurchaseVoid=true;assert.equal((await request.json()).action,'ingredient_purchase_void');return Response.json({ok:true});
+});
+assert.equal(purchaseVoidResponse.status,200);assert.equal(nativePurchaseVoid,true);
+assert.equal((await operations(new Request(origin+'/api/backoffice',purchaseVoidRequest),env)).status,503);
+console.log('PASS native purchase void dispatch and fail closed');
