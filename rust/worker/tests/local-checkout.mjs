@@ -179,7 +179,12 @@ globalThis.fetch=async req=>{
    }
    const buttons=body.reply_markup.inline_keyboard[0]
    const id=buttons[0].callback_data.slice(7)
-   if(buttons[0].callback_data!=='accept:'+id||buttons[1].callback_data!=='reject:'+id) return reject()
+   if(id.startsWith('ac1234a3')) {
+     // Unknown-neighborhood quote: no acceptance button until a manager sets the fee.
+     if(buttons.length!==1||buttons[0].callback_data!=='reject:'+id||
+       !body.text.includes('Frete a confirmar')||
+       body.reply_markup.inline_keyboard.flat().some(b=>b.callback_data==='accept:'+id)) return reject()
+   }else if(buttons[0].callback_data!=='accept:'+id||buttons[1]?.callback_data!=='reject:'+id) return reject()
    if(!body.text.includes('#'+id.slice(0,8).toUpperCase())) return reject()
    if(id.startsWith('ac1234a')) {
      if(!body.text.includes('🧪 TESTE')||!body.text.includes('Aguardando confirmação pelo WhatsApp')||
@@ -1303,9 +1308,13 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     assert.equal((await row(uncertain.requestId)).state,"uncertain");
     assert.equal((await row(uncertain.requestId)).attempts,1);
     assert.equal((await c.query("SELECT 1 FROM dp.xtl_order_telegram_receipts WHERE request_id=$1",[uncertain.requestId])).rowCount,0);
-    const delivery=payload("ac1234a3",{phone:"51900000013",fulfillment:{type:"delivery",city:"Nova Hartz",neighborhood:"Centro",street:"Rua Sintética",number:"1",complement:"",reference:""}});
+    const fixedFee=payload("ac1234a8",{phone:"51900000018",fulfillment:{type:"delivery",city:"Nova Hartz",neighborhood:"Centro",street:"Rua Sintética",number:"8",complement:"",reference:""}});
+    assert.equal((await submit(fixedFee)).status,201);
+    assert.equal((await c.query("SELECT delivery_fee_cents FROM dp.orders WHERE request_id=$1",[fixedFee.requestId])).rows[0].delivery_fee_cents,1000);
+    const delivery=payload("ac1234a3",{phone:"51900000013",fulfillment:{type:"delivery",city:"Nova Hartz",neighborhood:"__other__",otherNeighborhood:"Bairro QA sem taxa",street:"Rua Sintética",number:"1",complement:"",reference:""}});
     assert.equal((await submit(delivery)).status,201);
     assert.equal((await row(delivery.requestId)).account_subject,null);
+    assert.equal((await c.query("SELECT delivery_fee_cents FROM dp.orders WHERE request_id=$1",[delivery.requestId])).rows[0].delivery_fee_cents,null);
     const group=async(message_id,text,patch={},secret="q".repeat(48))=>mf.dispatchFetch(origin+"/api/telegram-approval",{
       method:"POST",headers:{"content-type":"application/json","x-telegram-bot-api-secret-token":secret},
       body:JSON.stringify({message:{message_id,chat:{id:-1001234567890,type:"supergroup"},from:{id:1234,is_bot:false},text,...patch}})
@@ -1332,6 +1341,9 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     assert.equal((await replies()).length,2);
     assert.equal((await group(101,"/frete AC1234A3 99,99")).status,200);
     assert.equal((await c.query("SELECT delivery_fee_cents FROM dp.orders WHERE request_id=$1",[delivery.requestId])).rows[0].delivery_fee_cents,1250);
+    assert.equal((await group(102,"/frete AC1234A8 99,99")).status,200);
+    assert.equal((await c.query("SELECT delivery_fee_cents FROM dp.orders WHERE request_id=$1",[fixedFee.requestId])).rows[0].delivery_fee_cents,1000);
+    assert.ok((await replies()).at(-1).includes("Pedido não localizado"));
     const linked=payload("ac1234a4",{phone:"51900000000",linkAccount:true});
     assert.equal((await submit(linked)).status,401);
     assert.equal((await submit({...linked,name:"Outro"},cookie)).status,403);
