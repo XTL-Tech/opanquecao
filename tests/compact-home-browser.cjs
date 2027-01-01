@@ -112,6 +112,11 @@ async function waitFor(check,timeout=20000){
               assert.equal(metrics.weekOpen,false);
               assert.ok(metrics.heroWidth>=Math.min(width-15,1200)-2,JSON.stringify(metrics));
               assert.equal(metrics.cta,'#cardapio');
+              const controls=await cdp.eval(`(()=>{const a=document.querySelector('#analyticsAccept'),r=document.querySelector('#analyticsReject'),c=document.querySelector('#premiumCta'),d=document.querySelector('#categoryDisclosure summary');return {equal:getComputedStyle(a).backgroundColor===getComputedStyle(r).backgroundColor,heights:[a,r,c,d].map(e=>e.getBoundingClientRect().height),border:getComputedStyle(a).borderTopWidth,radius:getComputedStyle(c).borderTopLeftRadius}})()`);
+              assert.ok(controls.equal&&controls.heights.every(h=>h>=44));
+              assert.equal(controls.border,'1px');
+              assert.equal(controls.radius,'10px');
+              assert.equal(await cdp.eval("document.querySelector('#heroPause')===null && !document.querySelector('script[src=\"/gourmet-slider.js\"]')"),true);
               assert.ok(metrics.search<height&&metrics.firstCard<height,JSON.stringify(metrics));
               await cdp.eval("document.querySelector('#storeWeekSummary').click()");
               assert.equal(await cdp.eval("document.getElementById('storeWeek').open"),true);
@@ -119,6 +124,14 @@ async function waitFor(check,timeout=20000){
               assert.equal(await cdp.eval("document.querySelector('#storeToday').textContent"),'Segunda-feira: fechado');
               await cdp.eval("document.querySelector('#storeWeekSummary').click()");
               assert.equal(await cdp.eval("document.getElementById('storeWeek').open"),false);
+              const editorial=await cdp.eval(`(()=>{const story=document.querySelector('#nossa-historia'),city=document.querySelector('.local-story');return {story:story.scrollWidth<=story.clientWidth+2,city:city.scrollWidth<=city.clientWidth+2,photos:story.querySelectorAll('.story-frame img').length,cityPhotos:city.querySelectorAll('img').length,visible:story.querySelector('h2').textContent}})()`);
+              assert.deepEqual(editorial,{story:true,city:true,photos:3,cityPhotos:2,visible:'Nossa história'});
+              for(const selector of ['#nossa-historia','.local-story']){
+                await cdp.eval(`document.querySelector('${selector}').scrollIntoView({block:'start',behavior:'instant'})`);
+                await sleep(300);
+                const image=await cdp.call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+                fs.writeFileSync('/tmp/panquecao-'+(selector.includes('historia')?'story':'city')+'-'+width+'.png',Buffer.from(image.data,'base64'));
+              }
               await cdp.eval("document.querySelector('#premiumCta').click()");
               assert.equal(await cdp.eval("location.hash"),'#cardapio');
             }

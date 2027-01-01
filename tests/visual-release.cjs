@@ -6,9 +6,7 @@ const html = read('index.html'), slider = read('gourmet-slider.js'), store = rea
 assert.doesNotMatch(html, /Desenvolvido e mantido por XTL TECH|xtltech\.com\.br|data-partner-slot=/i);
 assert.match(html, /<details id="categoryDisclosure"/);
 assert.doesNotMatch(html, /id="(?:heroPrev|heroNext|heroDots|localInstallInfo|observationsList|storeClosedDialog|storeLightsStatus)"/);
-assert.match(html, /id="heroPause"/);
-assert.match(slider, /prefers-reduced-motion/);
-assert.match(slider, /6000/);
+assert.doesNotMatch(html, /id="heroPause"|src="\/gourmet-slider\.js"|aria-roledescription="carrossel"/,"Destaque estático sem downloads automáticos");
 assert.doesNotMatch(html, /data-partner-slot="2"/);
 assert.match(html, /id="analyticsManage"/);
 assert.doesNotMatch(html, /class="footer-credit"/);
@@ -27,10 +25,13 @@ assert.match(account, /id="accountOrdersPanel"/);
 assert.match(html, /<div class="container category-jump"/);
 assert.match(read('visual-release.css'), /\.category-jump[^}]*position:sticky/);
 assert.match(html, /id="localCulture"/);
-assert.match(slider, /touchstart/);
 
 const storySection=html.match(/<section id="nossa-historia"[\s\S]+?(?=<section class="local-story")/)?.[0];
 assert.ok(storySection);
+assert.match(storySection, /id="familyStoryTitle">Nossa história<\/h2>/);
+assert.doesNotMatch(storySection, /story-chapter|um sonho|juntam famílias e amigos/);
+assert.match(html, /id="localStoryTitle">Nova Hartz, RS<\/h2>/);
+assert.doesNotMatch(html, /entre cascatas e tradições|termine o dia à mesa/);
 assert.equal((storySection.match(/<article class="story-frame"/g)||[]).length,3);
 assert.match(storySection, /<img src="\/img\/nova-hartz\/cidade.webp"[^>]*loading="lazy"/);
 assert.match(storySection, /Vista de Nova Hartz, com a cidade aos pés dos morros/);

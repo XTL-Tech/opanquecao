@@ -16,3 +16,15 @@
 @media(max-width:700px){.city-gallery{grid-template-columns:1fr}.gallery-city img{aspect-ratio:16/10}.gallery-portal img,.gallery-waterfall img{aspect-ratio:4/3}}
 .city-gallery .local-photo img{height:auto}
 .city-gallery .gallery-portal img,.city-gallery .gallery-waterfall img{aspect-ratio:4/3}
+/* Match the storefront's restrained editorial treatment. */
+.intro{background:transparent;color:#282426;padding:10px 0 0;border-radius:0;margin-bottom:22px}
+.intro h1{font-size:clamp(28px,4vw,44px);color:#741c2d;margin:0 0 8px}
+.intro p{margin:0 0 14px}
+section{margin-block:26px 36px}
+.grid article{background:transparent;border:0;border-bottom:1px solid #e5dbd7;border-radius:0;padding:12px 0}
+.grid article h3{margin:8px 0}
+.grid article p{margin:0 0 8px}
+.button{border-radius:10px;font-weight:700;touch-action:manipulation}
+.button:hover{background:#692032}
+.tourism-choices .button{background:#fffdf9;border:1px solid #852638;color:#741c2d}
+.tourism-choices .button:hover{background:#f8eee8}

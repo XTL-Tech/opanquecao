@@ -32,7 +32,7 @@ assert.equal(familyStory.getAttribute('aria-labelledby'),'familyStoryTitle');
 assert.match(familyStory.textContent,/família dos Santos/i);
 assert.match(familyStory.textContent,/R\$ 500/);
 assert.match(familyStory.textContent,/O primeiro cardápio/);
-assert.match(familyStory.textContent,/À mesa/);
+assert.match(familyStory.textContent,/Praça do Trabalhador/);
 assert.ok(homeDoc.querySelector('.site-tabs a[href="#nossa-historia"]'));
 assert.match(home,/infoSections = new Set\(\[[^\]]*'nossa-historia'/);
 
