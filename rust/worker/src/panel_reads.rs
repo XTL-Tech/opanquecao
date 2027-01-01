@@ -54,15 +54,15 @@ fn session_actor(value: &Value) -> Option<(&str,&str)> {
     Some((id,email))
 }
 
-async fn session(req: &Request, env: &Env, site: &str) -> Result<Response> {
+async fn actor(req: &Request, env: &Env, site: &str) -> Result<std::result::Result<Value, Response>> {
     let Some(cookie) = req.headers().get("cookie")?.as_deref().and_then(staff_cookie) else {
-        return fail(401,"Faça login para continuar.");
+        return Ok(Err(fail(401,"Faça login para continuar.")?));
     };
     let base = env.var("NEON_AUTH_BASE_URL").ok().and_then(|v|identity::https_url(&v.to_string()));
     let customer = env.var("CUSTOMER_AUTH_BASE_URL").ok().and_then(|v|identity::https_url(&v.to_string()));
-    let (Some(base),Some(customer)) = (base,customer) else { return fail(503,DOWN); };
+    let (Some(base),Some(customer)) = (base,customer) else { return Ok(Err(fail(503,DOWN)?)); };
     if base.path()=="/" || base.as_str().trim_end_matches('/')==customer.as_str().trim_end_matches('/') {
-        return fail(503,DOWN);
+        return Ok(Err(fail(503,DOWN)?));
     }
     let headers=Headers::new();
     headers.set("accept","application/json")?;
@@ -71,23 +71,91 @@ async fn session(req: &Request, env: &Env, site: &str) -> Result<Response> {
     let endpoint=format!("{}/get-session",base.as_str().trim_end_matches('/'));
     let (value,_) = match identity::exchange(&endpoint,Method::Get,headers,None).await {
         Ok(result)=>result,
-        Err(identity::Rejection::Unauthenticated)=>return fail(401,"Sessão expirada."),
-        Err(_)=>return fail(503,DOWN),
+        Err(identity::Rejection::Unauthenticated)=>return Ok(Err(fail(401,"Sessão expirada.")?)),
+        Err(_)=>return Ok(Err(fail(503,DOWN)?)),
     };
-    let Some((id,email))=session_actor(&value) else { return fail(403,"Acesso não autorizado."); };
-    let Ok(db)=postgres::connect(env,"XTL_SESSION_DATABASE_URL").await else { return fail(503,DOWN); };
+    let Some((id,email))=session_actor(&value) else { return Ok(Err(fail(403,"Acesso não autorizado.")?)); };
+    let Ok(db)=postgres::connect(env,"XTL_SESSION_DATABASE_URL").await else { return Ok(Err(fail(503,DOWN)?)); };
     let row=match db.query_opt("SELECT email,role FROM dp.staff WHERE user_id=$1 AND active=true LIMIT 1",&[&id]).await {
         Ok(Some(row))=>row,
-        Ok(None)=>return fail(403,"Acesso não autorizado."),
-        Err(_)=>return fail(503,DOWN),
+        Ok(None)=>return Ok(Err(fail(403,"Acesso não autorizado.")?)),
+        Err(_)=>return Ok(Err(fail(503,DOWN)?)),
     };
     let stored: String=row.try_get(0).map_err(|_|worker::Error::RustError("Invalid staff record".into()))?;
     let role: String=row.try_get(1).map_err(|_|worker::Error::RustError("Invalid staff record".into()))?;
     if !stored.eq_ignore_ascii_case(OWNER) || !owner_role(&role,enabled(env,"LITE_ADMIN_ENABLED")||enabled(env,"DIGITAL_ORDERS_ENABLED")) {
-        return fail(403,"Acesso não autorizado.");
+        return Ok(Err(fail(403,"Acesso não autorizado.")?));
     }
     let name=value["user"]["name"].as_str().filter(|n|!n.is_empty()).unwrap_or("Atendente");
-    reads::reply(200,json!({"actor":{"id":id,"role":role,"email":email,"name":name}}))
+    Ok(Ok(json!({"id":id,"role":role,"email":email,"name":name})))
+}
+
+async fn session(req: &Request, env: &Env, site: &str) -> Result<Response> {
+    match actor(req,env,site).await? {
+        Ok(actor)=>reads::reply(200,json!({"actor":actor})),
+        Err(response)=>Ok(response),
+    }
+}
+
+fn catalog_role(role: &str) -> bool {
+    matches!(role,"admin"|"manager"|"attendant")
+}
+
+fn catalog_payload(data: Value, revision: i32, updated: String) -> Option<Value> {
+    if !data["categorias"].is_array() || revision < 0 || updated.is_empty() { return None; }
+    Some(json!({"catalog":{"catalog":data,"revision":revision,"updated_at":updated}}))
+}
+
+async fn catalog(req: &Request, env: &Env, site: &str) -> Result<Response> {
+    let actor=match actor(req,env,site).await? {
+        Ok(actor)=>actor,
+        Err(response)=>return Ok(response),
+    };
+    if !actor["role"].as_str().is_some_and(catalog_role) {
+        return fail(403,"Acesso não autorizado para este perfil.");
+    }
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_CATALOG_DATABASE_URL").await else {return fail(503,DOWN);};
+    let Ok(Some(row))=db.query_opt(
+        "SELECT data,revision,to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') FROM dp.catalog WHERE id=$1 LIMIT 1",
+        &[&"opanquecao"]
+    ).await else {return fail(503,DOWN);};
+    let (Ok(data),Ok(revision),Ok(updated))=(row.try_get::<_,Value>(0),row.try_get::<_,i32>(1),row.try_get::<_,String>(2)) else {
+        return fail(503,DOWN);
+    };
+    match catalog_payload(data,revision,updated) {
+        Some(body)=>reads::reply(200,body),
+        None=>fail(503,DOWN),
+    }
+}
+
+fn logout_cookies(raw: &str) -> Vec<String> {
+    if raw.len()>16384 {return Vec::new();}
+    let names:std::collections::BTreeSet<&str>=raw.split(';').filter_map(|part| {
+        let (name,_)=part.trim().split_once('=')?;
+        (name.len()<=256 && identity::auth_cookie_name(name)).then_some(name)
+    }).collect();
+    names.into_iter().map(|name|format!("{name}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0")).collect()
+}
+
+async fn logout(req: &Request, env: &Env, site: &str) -> Result<Response> {
+    let raw=req.headers().get("cookie")?.unwrap_or_default();
+    // Revocation is best effort; expiring local staff cookies is unconditional.
+    let base=env.var("NEON_AUTH_BASE_URL").ok().and_then(|v|identity::https_url(&v.to_string()));
+    let customer=env.var("CUSTOMER_AUTH_BASE_URL").ok().and_then(|v|identity::https_url(&v.to_string()));
+    if let (Some(cookie),Some(base),Some(customer))=(staff_cookie(&raw),base,customer) {
+        if base.path()!="/" && base.as_str().trim_end_matches('/')!=customer.as_str().trim_end_matches('/') {
+            let headers=Headers::new();
+            headers.set("accept","application/json")?;
+            headers.set("content-type","application/json")?;
+            headers.set("origin",site)?;
+            headers.set("cookie",&cookie)?;
+            let endpoint=format!("{}/sign-out",base.as_str().trim_end_matches('/'));
+            let _=identity::exchange(&endpoint,Method::Post,headers,Some(json!({}))).await;
+        }
+    }
+    let mut response=reads::reply(200,json!({"ok":true}))?;
+    for cookie in logout_cookies(&raw) {response.headers_mut().append("Set-Cookie",&cookie)?;}
+    Ok(response)
 }
 
 fn safe_destination(value: &str) -> Option<String> {
@@ -155,7 +223,7 @@ fn status(env: &Env) -> Result<Response> {
     reads::reply(200,json!({"enabled":enabled,"provider":"neon"}))
 }
 
-pub(super) async fn response(req: Request, env: &Env) -> Result<Response> {
+pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
     let url=req.url()?;
     let mut seen=std::collections::BTreeSet::new();
     let mut actions=Vec::new();
@@ -164,17 +232,29 @@ pub(super) async fn response(req: Request, env: &Env) -> Result<Response> {
         if key=="action" { actions.push(value.into_owned()); }
     }
     if actions.len()>1 { return fail(400,"Parâmetro repetido."); }
+    if req.method()==Method::Post {
+        if !enabled(env,"XTL_PANEL_ENABLED") {return fail(503,DOWN);}
+        let Some(site)=origin(&req,env) else {return fail(403,"Origem inválida.");};
+        if req.headers().get("origin")?.as_deref()!=Some(site.as_str()) {return fail(403,"Origem inválida.");}
+        if !req.headers().get("content-type")?.is_some_and(|v|v.split(';').next().is_some_and(|x|x.trim().eq_ignore_ascii_case("application/json"))) {return fail(415,"Envie JSON.");}
+        let Ok(stream)=req.stream() else {return fail(400,"Dados inválidos.");};
+        let Some(body)=reads::bounded(stream,120000).await else {return fail(400,"Dados inválidos.");};
+        if body["action"]!= "logout" {return fail(404,"Recurso não encontrado.");}
+        return logout(&req,env,&site).await;
+    }
     if req.method()!=Method::Get { return fail(405,"Método inválido."); }
     if actions.is_empty() || actions[0].is_empty() || actions[0]=="status" {
         return status(env);
     }
-    if !enabled(env,"XTL_PANEL_ENABLED") || !enabled(env,"BACKOFFICE_ENABLED")
+    let public_playlist=actions[0]=="ad_playlist" && enabled(env,"XTL_PUBLIC_PLAYLIST_ENABLED");
+    if (!enabled(env,"XTL_PANEL_ENABLED") && !public_playlist) || !enabled(env,"BACKOFFICE_ENABLED")
         || !env.var("BACKOFFICE_PROVIDER").is_ok_and(|v|v.to_string()=="neon") {
         return fail(503,DOWN);
     }
     let Some(site)=origin(&req,env) else { return fail(403,"Origem inválida."); };
     match actions[0].as_str() {
         "session"=>session(&req,env,&site).await,
+        "catalog"=>catalog(&req,env,&site).await,
         "ad_playlist"=>ads(env).await,
         _=>fail(404,"Recurso não encontrado."),
     }
@@ -183,6 +263,17 @@ pub(super) async fn response(req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn catalog_and_logout_projection() {
+        assert!(catalog_role("manager"));
+        assert!(catalog_role("attendant"));
+        assert!(!catalog_role("courier"));
+        assert!(!catalog_role("kitchen"));
+        assert_eq!(catalog_payload(json!({"categorias":[]}),1,"2027-01-01T00:00:00.000Z".into()).unwrap()["catalog"]["revision"],1);
+        assert!(catalog_payload(json!({}),0,"now".into()).is_none());
+        let cookies=logout_cookies("better-auth.session_token=one; __Host-dpc_0102=customer; other=a; better-auth.session_token=two");
+        assert_eq!(cookies,vec!["better-auth.session_token=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"]);
+    }
     #[test]
     fn status_configuration_isolated() {
         let staff="postgres://staff:fixture@db.neon.tech/hml";

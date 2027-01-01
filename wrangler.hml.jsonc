@@ -21,7 +21,8 @@
     "XTL_CHECKOUT_SANDBOX": "false",
     "DIGITAL_ORDERS_ENABLED": "true",
     "VERCEL_ENV": "preview",
-    "XTL_EDGE_RUNTIME": "true"
+    "XTL_EDGE_RUNTIME": "true",
+    "XTL_PUBLIC_PLAYLIST_ENABLED": "false"
   },
   "compatibility_flags": [
     "nodejs_compat"

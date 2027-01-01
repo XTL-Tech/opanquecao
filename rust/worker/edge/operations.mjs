@@ -44,7 +44,7 @@ async function readBody(request, limit) {
   return error(400, 'Dados inválidos.');
 }
 
-export async function operations(request, env) {
+export async function operations(request, env, native) {
   const url = new URL(request.url);
   const route = handlers.get(url.pathname);
   if (!route) return error(404, 'Recurso não encontrado.');
@@ -67,6 +67,11 @@ export async function operations(request, env) {
       request.headers.get('origin') !== url.origin) return error(403, 'Origem inválida.');
   const body = method === 'POST' ? await readBody(request, handler === telegram ? 262144 : 120000) : undefined;
   if (body instanceof Response) return body;
+  if (native && handler === panel && method === 'POST' && body.action === 'logout') {
+    const headers=new Headers(request.headers);
+    headers.delete('content-length');
+    return native(new Request(request.url,{method,headers,body:JSON.stringify(body)}));
+  }
   const req = {query, body, method, headers:{...Object.fromEntries(request.headers), host:url.host}};
   const headers = new Headers(privateHeaders);
   let status = 200;
@@ -93,3 +98,4 @@ export async function nightly(env) {
   const response = await operations(request,env);
   if (!response.ok) throw Error('Nightly reconciliation required');
 }
+

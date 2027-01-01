@@ -41,3 +41,15 @@ for(const cookie of r.headers.getSetCookie()) assert.match(cookie,/Secure; HttpO
 await nightly(env);
 await assert.rejects(nightly({...env,XTL_CRON_OWNER:'cloudflare'}));
 console.log('PASS Worker operations adapter, cookie isolation, origin, bounds and cron');
+let nativeLogout=false;
+const native=async request=>{
+  nativeLogout=true;
+  assert.equal(request.method,'POST');
+  assert.equal((await request.json()).action,'logout');
+  assert.equal(request.headers.get('origin'),origin);
+  return Response.json({ok:true});
+};
+const routed=await operations(new Request(origin+'/api/backoffice',logout),env,native);
+assert.equal(routed.status,200);
+assert.equal(nativeLogout,true);
+console.log('PASS native logout dispatch after bounded body and origin checks');
