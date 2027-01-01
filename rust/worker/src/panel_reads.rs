@@ -805,6 +805,23 @@ async fn treasury_settle(req:&Request,env:&Env,site:&str,body:&Value)->Result<Re
     }
 }
 
+async fn treasury_void(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response>{
+    if !enabled(env,"XTL_PANEL_TREASURY_VOID_ENABLED"){return fail(503,DOWN);}
+    if !enabled(env,"LITE_ADMIN_ENABLED")&&!enabled(env,"DIGITAL_ORDERS_ENABLED"){return fail(403,"Acesso restrito à gestão.");}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(r)=>return Ok(r)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Acesso restrito à gestão.");}
+    if body.to_string().encode_utf16().count()>30000{return fail(400,"Dados inválidos ou muito extensos.");}
+    let Some((obligation_id,reason))=purchase_void_args(body) else{return fail(400,"Informe o registro e o motivo da correção.");};
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_TREASURY_VOID_DATABASE_URL").await else{return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_treasury_void.void_record($1,$2,$3,$4)",&[&id,&owner,&obligation_id,&reason]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    match result["status"].as_u64(){
+        Some(200) if result["id"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(obligation_id))=>reads::reply(200,json!({"id":result["id"]})),
+        Some(400)=>fail(400,"Informe o registro e o motivo da correção."),Some(403)=>fail(403,"Acesso restrito à gestão."),Some(409)=>fail(409,"Registro inexistente ou com baixas; reconcilie antes de corrigir."),_=>fail(503,DOWN),
+    }
+}
+
 async fn treasury(req:&Request,env:&Env,site:&str)->Result<Response>{
     if !enabled(env,"XTL_PANEL_TREASURY_READ_ENABLED"){return fail(503,DOWN);}
     let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(r)=>return Ok(r)};
@@ -1057,6 +1074,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         if body["action"]=="order_status" {return transition_order(&req,env,&site,&body).await;}
         if body["action"]=="order_paid" {return register_paid(&req,env,&site,&body).await;}
         if body["action"]=="customer_save" {return save_customer(&req,env,&site,&body).await;}
+        if body["action"]=="treasury_void" {return treasury_void(&req,env,&site,&body).await;}
         if body["action"]=="treasury_settle" {return treasury_settle(&req,env,&site,&body).await;}
         if body["action"]=="treasury_save" {return treasury_save(&req,env,&site,&body).await;}
         if body["action"]=="operating_cost_void" {return operating_cost_void(&req,env,&site,&body).await;}
