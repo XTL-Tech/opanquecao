@@ -491,6 +491,46 @@ async fn account_search(req:&Request,env:&Env,site:&str,body:&Value)->Result<Res
     }
 }
 
+fn purchase_month_valid(s:&str)->bool {
+    let b=s.as_bytes();
+    b.len()==7&&b[4]==b'-'&&b.iter().enumerate().all(|(i,c)|i==4||c.is_ascii_digit())
+        && ("2000-01"..="2100-12").contains(&s)&&matches!(&s[5..],"01"|"02"|"03"|"04"|"05"|"06"|"07"|"08"|"09"|"10"|"11"|"12")
+}
+fn purchase_refs(total:u64,quantity:u64,unit:&str)->Option<Value> {
+    if !(1..=100000000).contains(&total)||!(1..=100000000).contains(&quantity){return None;}
+    let value=|n:u64|(total*n*2+quantity)/(2*quantity);
+    match unit{"un"=>Some(json!({"one":value(1)})),"g"|"ml"=>Some(json!({"hundred":value(100),"fiveHundred":value(500),"thousand":value(1000)})),_=>None}
+}
+fn purchases_projection(result:&Value,requested:Option<&str>)->Option<Value>{
+    let month=result["month"].as_str().filter(|m|purchase_month_valid(m)&&requested.is_none_or(|s|s==*m))?;
+    let records=result["records"].as_u64()?;let purchases=result["purchases"].as_u64().filter(|n|*n<=records)?;
+    let total=result["total_cents"].as_str().filter(|s|!s.is_empty()&&s.bytes().all(|b|b.is_ascii_digit())&&s.parse::<u64>().is_ok())?;
+    let rows=result["rows"].as_array().filter(|r|r.len()<=200&&r.len() as u64<=records)?;
+    if result["limit"]!=200{return None;}
+    let mut projected=Vec::with_capacity(rows.len());
+    for row in rows{
+        let refs=purchase_refs(row["total_cents"].as_u64()?,row["quantity_base"].as_u64()?,row["base_unit"].as_str()?)?;
+        let mut out=serde_json::Map::new();
+        for field in ["id","ingredient_id","purchased_on","supplier","buyer_cnpj","document_ref","quantity_base","total_cents","created_by","created_at","name","base_unit","voided_at","void_reason"]{
+            out.insert(field.into(),row.get(field)?.clone());
+        }
+        out.insert("references".into(),refs);projected.push(Value::Object(out));
+    }
+    Some(json!({"month":month,"rows":projected,"purchases":purchases,"total_cents":total,"records":records,"limit":200}))
+}
+async fn ingredient_purchases(req:&Request,env:&Env,site:&str)->Result<Response>{
+    if !enabled(env,"XTL_PANEL_PURCHASES_READ_ENABLED"){return fail(503,DOWN);}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(r)=>return Ok(r)};
+    if !(enabled(env,"LITE_ADMIN_ENABLED")||enabled(env,"DIGITAL_ORDERS_ENABLED"))||!matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Somente a gestão pode acessar compras.");}
+    let url=req.url()?;let month=url.query_pairs().find(|(k,_)|k=="month").map(|(_,v)|v.into_owned()).filter(|v|!v.is_empty());
+    if month.as_deref().is_some_and(|s|!purchase_month_valid(s)){return fail(400,"Mês inválido.");}
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_PURCHASES_READ_DATABASE_URL").await else{return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_purchases.list($1,$2,$3)",&[&id,&owner,&month]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    match result["status"].as_u64(){Some(200)=>match purchases_projection(&result,month.as_deref()){Some(v)=>reads::reply(200,v),None=>fail(503,DOWN)},Some(400)=>fail(400,"Mês inválido."),Some(403)=>fail(403,"Somente a gestão pode acessar compras."),_=>fail(503,DOWN)}
+}
+
 async fn change_catalog(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
     if !enabled(env,"XTL_PANEL_CATALOG_WRITE_ENABLED") {return fail(503,DOWN);}
     if !env.var("CATALOG_SOURCE").is_ok_and(|v|v.to_string()=="neon"){return fail(409,"Cardápio não vinculado ao banco.");}
@@ -747,6 +787,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         "dashboard"=>panel_dashboard(&req,env,&site).await,
         "store_operations"=>panel_store(&req,env,&site,None).await,
         "delivery_map"|"account_history"=>panel_lite_read(&req,env,&site,actions[0].as_str()).await,
+        "ingredient_purchases"=>ingredient_purchases(&req,env,&site).await,
         "customers"|"orders"|"events"=>panel_data(&req,env,&site,actions[0].as_str()).await,
         "ad_playlist"=>ads(env).await,
         _=>fail(404,"Recurso não encontrado."),
@@ -756,6 +797,16 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn purchase_month_validation_and_exact_unit_references() {
+        assert!(purchase_month_valid("2000-01"));assert!(purchase_month_valid("2100-12"));
+        for bad in ["1999-12","2101-01","2027-00","2027-13","2027-1","2027-01-01","x"]{assert!(!purchase_month_valid(bad));}
+        assert_eq!(purchase_refs(15000,5000,"g"),Some(json!({"hundred":300,"fiveHundred":1500,"thousand":3000})));
+        assert_eq!(purchase_refs(1000,3000,"ml"),Some(json!({"hundred":33,"fiveHundred":167,"thousand":333})));
+        assert_eq!(purchase_refs(1,2,"un"),Some(json!({"one":1})));
+        assert_eq!(purchase_refs(100000000,1,"g").unwrap()["thousand"],100000000000_u64);
+        assert!(purchase_refs(1,0,"un").is_none());assert!(purchase_refs(1,1,"kg").is_none());
+    }
     #[test]
     fn account_search_distinguishes_cpf_phone_and_name() {
         assert_eq!(account_search_args(&json!("  Cliente TESTE ")),Some((false,"cliente teste".into(),"".into(),None)));

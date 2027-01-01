@@ -107,3 +107,12 @@ for(const action of ['account_search','account_verify_phone']){
   assert.equal((await operations(new Request(origin+'/api/backoffice',request),env)).status,503);
 }
 console.log('PASS native account search and retired verification fail closed');
+const purchasesUrl=origin+'/api/backoffice?action=ingredient_purchases&month=2027-01';
+let purchasesNative=false;
+const purchasesResponse=await operations(new Request(purchasesUrl),env,async request=>{
+  purchasesNative=true;assert.equal(new URL(request.url).searchParams.get('month'),'2027-01');return Response.json({rows:[]});
+});
+assert.equal(purchasesResponse.status,200);assert.equal(purchasesNative,true);
+assert.equal((await operations(new Request(purchasesUrl),env)).status,503);
+assert.equal((await operations(new Request(purchasesUrl+'&month=2027-02'),env,async()=>Response.json({}))).status,400);
+console.log('PASS native purchases GET dispatch and fail closed');
