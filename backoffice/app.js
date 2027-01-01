@@ -175,7 +175,7 @@
    ranking:['Ranking anual','Classificação por categoria, sem divulgar valores.'],fiscal:['Fiscal e estornos','Solicitações e conciliação, sem execução externa.'],
    comandas:['Comandas por CPF','Controle do consumo no local.'],
    bi:['BI ao vivo','Visão executiva com atualização automática e modo TV.'],
-   reports:['Relatórios gerenciais','Resultados comerciais e indicadores operacionais.'],integrations:['Integrações XTL','Ambiente técnico restrito.'],
+   reports:['Relatórios gerenciais','Resultados comerciais e indicadores operacionais.'],integrations:['Integrações','Ambiente técnico restrito.'],
    kitchen:['Fila da cozinha','Visão de superadmin'],courier:['Entregas','Visão de superadmin'],
    'after-sales':['Pós-venda','Acompanhe a satisfação 30 minutos após a entrega.'],
    customers:['Clientes','Cadastros e relacionamento com o cliente.'],
@@ -189,7 +189,7 @@
  }
  function render(){if(!S.data)return;if(S.data.operational){renderOperational();return;}$('#todayText').textContent='📅 '+S.data.today.split('-').reverse().join('/');
   $('#staffLabel').textContent=S.actor.email||'Atendente';
-  $('#staffRole').textContent=S.actor.role==='admin'?'Superadministrador XTL':S.actor.role==='manager'?'Administração do estabelecimento':'Atendimento';
+  $('#staffRole').textContent=S.actor.role==='admin'?'Superadministrador':S.actor.role==='manager'?'Administração do estabelecimento':'Atendimento';
   document.querySelectorAll('[data-superadmin]').forEach(n=>n.hidden=S.actor.role!=='admin');
   document.querySelectorAll('[data-management]').forEach(n=>n.hidden=!['admin','manager'].includes(S.actor.role));
   if(S.data.lite){document.querySelectorAll('[data-tab]').forEach(n=>n.hidden=!liteTabAllowed(n.dataset.tab));$('#staffRole').textContent='Administração';$('#newOrder').hidden=true;$('#liteAccounts').hidden=false;}
@@ -200,7 +200,7 @@
   const isAdmin=S.actor.role==='admin';
   const kitchen=view==='kitchen';
   $('#staffLabel').textContent=S.actor.email||'Equipe';
-  $('#staffRole').textContent=isAdmin?'Superadministrador XTL':kitchen?'Cozinha':'Motoboy';
+  $('#staffRole').textContent=isAdmin?'Superadministrador':kitchen?'Cozinha':'Motoboy';
   $('#pageTitle').textContent=kitchen?'Fila da cozinha':'Entregas';
   $('#pageSubtitle').textContent=kitchen?'Pedidos aceitos e em preparo.':'Pedidos preparados e suas entregas em andamento.';
   $('#navigation').hidden=!isAdmin;
@@ -358,10 +358,10 @@
  function exportReports(){
   if(!reportData||!['admin','manager'].includes(S.actor?.role))return;
   const esc=v=>{let x=String(v??'');if(/^[=+@\-\t\r]/.test(x))x="'"+x;return '"'+x.replaceAll('"','""')+'"';};
-  const rows=[['XTL FOOD',reportData.period.from,reportData.period.to],['Receita recebida',reportMoney(reportData.sales?.revenue_cents)],['Pedidos pagos e concluídos',reportData.sales?.orders||0]];
+  const rows=[['DISK PANQUECÃO',reportData.period.from,reportData.period.to],['Receita recebida',reportMoney(reportData.sales?.revenue_cents)],['Pedidos pagos e concluídos',reportData.sales?.orders||0]];
   for(const [title,headers,data] of reportSections(reportData))rows.push([], [title],headers,...data);
   const blob=new Blob(['\ufeff'+rows.map(row=>row.map(esc).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'});
-  const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='xtl-food-relatorio-'+reportData.period.from+'-'+reportData.period.to+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='panquecao-relatorio-'+reportData.period.from+'-'+reportData.period.to+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
  let biBusy=false,biData=null,biLastOK=0,biPrivate=false;
  const biFmt=n=>Number(n||0).toLocaleString('pt-BR');

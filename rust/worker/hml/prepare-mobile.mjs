@@ -54,7 +54,7 @@ for (const file of stories) {
   const source = '/img/nova-hartz/'+file;
   const attr = 'src="'+source+'"';
   assert.ok(html.includes(attr));
-  const full = file === "panquecao-fachada.webp" ? 908 : 880;
+  const full = file === "panquecao-fachada.webp" ? 1000 : 880;
   const sizes = file === "cascata.webp" ? "(min-width: 1024px) 480px, 100vw" :
     "(min-width: 1024px) 32vw, 100vw";
   html = html.replaceAll(attr,'sizes="'+sizes+'" srcset="/img/nova-hartz-small/'+file+

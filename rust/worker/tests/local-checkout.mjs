@@ -324,9 +324,10 @@ export default worker`,
     const ads=await panel("ad_playlist");
     assert.equal(ads.status,200);
     const playlist=await ads.json();
-    assert.equal(playlist.ads.length,2);
-    assert.equal(playlist.ads[1].name,"Fixture");
-    assert.equal(playlist.ads[1].contact,undefined);
+    assert.equal(playlist.ads.length,1);
+    assert.equal(playlist.ads[0].slot,2);
+    assert.equal(playlist.ads[0].name,"Fixture");
+    assert.equal(playlist.ads[0].contact,undefined);
     assert.equal((await panel("session&action=ad_playlist")).status,400);
     console.log("PASS native panel session and public playlist");
     const config = await mf.dispatchFetch(origin+"/api/order-config");

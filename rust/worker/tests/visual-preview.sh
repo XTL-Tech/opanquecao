@@ -17,7 +17,7 @@ if [[ -n ${XTL_HML_OUTPUT:-} ]]; then
   bash rust/worker/tests/storefront-assembly.sh "$tmp/public"
 fi
 # Static comparison only. Keep backend code and configuration outside public.
-main_ref=f4fe6d6f96deb9b0e1d68b3daaf560a289aeb32d
+main_ref=$ref
 git cat-file -e "$main_ref^{commit}"
 mkdir "$tmp/public/baseline"
 git archive "$main_ref" img favicons index.html cardapio.json delivery-areas.json \

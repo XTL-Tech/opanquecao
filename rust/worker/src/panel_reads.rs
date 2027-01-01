@@ -387,7 +387,7 @@ fn safe_media(value: &str) -> bool {
 
 fn playlist(rows: &Value, now: &str) -> Option<Value> {
     let rows=rows.as_array().filter(|r|r.len()<=2)?;
-    let mut ads=vec![json!({"slot":1,"name":"XTL TECH","headline":"Tecnologia que conecta o seu pedido à nossa cozinha","description":"XTL — Feito para durar.","url":"https://xtltech.com.br/","media":"","seconds":15,"tv":true,"checkout":true,"expiresAt":"2100-01-01T00:00:00Z"})];
+    let mut ads=Vec::with_capacity(rows.len());
     let mut previous=1;
     for row in rows {
         let slot=row["slot"].as_i64().filter(|s| (2..=3).contains(s) && *s>previous)?;
@@ -537,14 +537,19 @@ mod tests {
         assert!(session_actor(&json!({"user":{"id":"abcd","email":"owner@example.test","emailVerified":true},"session":{"userId":"abcd"}}),"owner@example.test").is_some());
     }
     #[test]
+    fn empty_playlist_has_no_permanent_sponsor() {
+        assert_eq!(playlist(&json!([]),"now").unwrap()["ads"], json!([]));
+    }
+    #[test]
     fn public_projection_rejects_unsafe_media_and_hides_private_fields() {
         assert!(safe_media("/img/parceiros/logo.webp"));
         assert!(!safe_media("/img/parceiros/../logo.webp"));
         assert!(safe_destination("https://user:pass@example.test/").is_none());
         let data=json!([{"slot":2,"name":"Teste","headline":"Teste","description":"","url":"https://example.test/","media":"","seconds":10,"tv":true,"checkout":false,"expiresAt":"2027-01-02T03:00:00.000Z","contact":"private"}]);
         let result=playlist(&data,"now").unwrap();
-        assert_eq!(result["ads"].as_array().unwrap().len(),2);
-        assert!(result["ads"][1].get("contact").is_none());
+        assert_eq!(result["ads"].as_array().unwrap().len(),1);
+        assert_eq!(result["ads"][0]["slot"],2);
+        assert!(result["ads"][0].get("contact").is_none());
         assert!(playlist(&json!([data[0].clone(),data[0].clone()]),"now").is_none());
     }
 }
