@@ -738,6 +738,47 @@ async fn operating_cost_void(req:&Request,env:&Env,site:&str,body:&Value)->Resul
     }
 }
 
+struct TreasurySave<'a>{id:&'a str,payload:Value}
+impl TreasurySave<'_>{
+    fn hash(&self)->String{
+        use sha2::Digest;
+        let keys=["cnpj","kind","description","counterparty","contractRef","dueOn","principal","charges"];
+        let serialized=format!("{{{}}}",keys.iter().map(|k|format!("{}:{}",json!(k),self.payload[*k])).collect::<Vec<_>>().join(","));
+        format!("{:x}",sha2::Sha256::digest(serialized.as_bytes()))
+    }
+}
+fn treasury_save_args(body:&Value)->Option<TreasurySave<'_>>{
+    let id=body["id"].as_str().filter(|s|valid_panel_uuid(s))?;
+    let kind=body["kind"].as_str().filter(|s|matches!(*s,"loan"|"supplier"|"other_payable"|"receivable"))?;
+    let raw=match &body["cnpj"]{Value::String(s)=>s.clone(),Value::Number(n)=>n.to_string(),_=>return None};
+    let cnpj=super::treasury::cnpj(&raw)?;
+    let description=customer_text(&body["description"],2,200)?;
+    let counterparty=customer_text(&body["counterparty"],2,120)?;
+    let contract_ref=customer_text(&body["contractRef"],if kind=="loan"{1}else{0},100)?;
+    let due=body["dueOn"].as_str().filter(|s|purchase_date_valid(s))?;
+    let cents=|v:&Value|v.as_u64().or_else(||v.as_f64().filter(|n|n.fract()==0.0&&(0.0..=10000000000.0).contains(n)).map(|n|n as u64)).filter(|n|*n<=10000000000);
+    let principal=cents(&body["principalCents"]).filter(|n|*n>0)?;
+    let charges=if body["chargesCents"].is_null(){0}else{cents(&body["chargesCents"])?};
+    Some(TreasurySave{id,payload:json!({"cnpj":cnpj,"kind":kind,"description":description,"counterparty":counterparty,"contractRef":contract_ref,"dueOn":due,"principal":principal,"charges":charges})})
+}
+async fn treasury_save(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response>{
+    if !enabled(env,"XTL_PANEL_TREASURY_SAVE_ENABLED"){return fail(503,DOWN);}
+    if !enabled(env,"LITE_ADMIN_ENABLED")&&!enabled(env,"DIGITAL_ORDERS_ENABLED"){return fail(403,"Acesso restrito à gestão.");}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(r)=>return Ok(r)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Acesso restrito à gestão.");}
+    if body.to_string().encode_utf16().count()>30000{return fail(400,"Dados inválidos ou muito extensos.");}
+    let Some(v)=treasury_save_args(body) else{return fail(400,"Confira os dados da obrigação.");};
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_TREASURY_SAVE_DATABASE_URL").await else{return fail(503,DOWN);};
+    let hash=v.hash();
+    let Ok(row)=db.query_one("SELECT xtl_panel_treasury_save.save($1,$2,$3,$4,$5)",&[&id,&owner,&v.id,&v.payload,&hash]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    match result["status"].as_u64(){
+        Some(200) if result["id"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(v.id))=>reads::reply(200,json!({"id":result["id"]})),
+        Some(400)=>fail(400,"Confira os dados da obrigação."),Some(403)=>fail(403,"Acesso restrito à gestão."),Some(409)=>fail(409,"Identificador já utilizado com dados diferentes."),_=>fail(503,DOWN),
+    }
+}
+
 async fn treasury(req:&Request,env:&Env,site:&str)->Result<Response>{
     if !enabled(env,"XTL_PANEL_TREASURY_READ_ENABLED"){return fail(503,DOWN);}
     let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(r)=>return Ok(r)};
@@ -990,6 +1031,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         if body["action"]=="order_status" {return transition_order(&req,env,&site,&body).await;}
         if body["action"]=="order_paid" {return register_paid(&req,env,&site,&body).await;}
         if body["action"]=="customer_save" {return save_customer(&req,env,&site,&body).await;}
+        if body["action"]=="treasury_save" {return treasury_save(&req,env,&site,&body).await;}
         if body["action"]=="operating_cost_void" {return operating_cost_void(&req,env,&site,&body).await;}
         if body["action"]=="operating_cost_pay" {return operating_cost_pay(&req,env,&site,&body).await;}
         if body["action"]=="operating_cost_save" {return operating_cost_save(&req,env,&site,&body).await;}
@@ -1055,6 +1097,16 @@ mod tests {
         let b=json!({"id":"62345678-1234-4123-8123-123456789abc","paidOn":"2000-02-29"});
         assert_eq!(cost_pay_args(&b),Some(("62345678-1234-4123-8123-123456789abc","2000-02-29")));
         for (key,value) in [("id",json!("bad")),("paidOn",json!("2027-02-29")),("paidOn",json!("0000-01-01")),("paidOn",json!(null))]{let mut bad=b.clone();bad[key]=value;assert!(cost_pay_args(&bad).is_none());}
+    }
+    #[test]
+    fn treasury_save_preserves_legacy_hash_and_limits() {
+        let b=json!({"id":"72345678-1234-4123-8123-123456789abc","kind":"loan","cnpj":"12.345.678/0002-76","description":"  Parcela\n QA ","counterparty":" Banco QA ","contractRef":" 1/2 ","dueOn":"2099-02-28","principalCents":10000000000u64,"chargesCents":500});
+        assert_eq!(treasury_save_args(&b).unwrap().hash(),"70031bb4b7ac35d6fd9a1d643d003ca0409833e161986dffd1645a9e8940fe03");
+        for (key,value) in [("kind",json!("unknown")),("cnpj",json!("11111111111111")),("description",json!("x")),("counterparty",json!("x")),("contractRef",json!("")),("dueOn",json!("2099-02-29")),("principalCents",json!(0)),("principalCents",json!(10000000001u64)),("chargesCents",json!(-1)),("chargesCents",json!(1.5)),("id",json!("bad"))] {
+            let mut bad=b.clone();bad[key]=value;assert!(treasury_save_args(&bad).is_none(),"{key}");
+        }
+        let mut supplier=b; supplier["kind"]=json!("supplier");supplier["contractRef"]=Value::Null;supplier["chargesCents"]=Value::Null;
+        assert_eq!(treasury_save_args(&supplier).unwrap().payload["charges"],0);
     }
     #[test]
     fn cost_save_hash_matches_node_and_rejects_invalid() {

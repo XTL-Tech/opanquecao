@@ -167,3 +167,9 @@ const treasuryResponse=await operations(new Request(treasuryUrl),env,async reque
 assert.equal(treasuryResponse.status,200);assert.equal(treasuryNative,true);
 assert.equal((await operations(new Request(treasuryUrl),env)).status,503);
 assert.equal((await operations(new Request(treasuryUrl+'&cnpj=11222333000181'),env,async()=>Response.json({}))).status,400);
+const treasurySaveRequest=post(JSON.stringify({action:'treasury_save',id:'12345678-1234-4123-8123-123456789abc'}));
+const treasurySaveResponse=await operations(new Request(origin+'/api/backoffice',treasurySaveRequest),env,async request=>{
+ assert.equal((await request.json()).action,'treasury_save');return Response.json({id:'12345678-1234-4123-8123-123456789abc'});
+});
+assert.equal(treasurySaveResponse.status,200);
+assert.equal((await operations(new Request(origin+'/api/backoffice',treasurySaveRequest),env)).status,503);
