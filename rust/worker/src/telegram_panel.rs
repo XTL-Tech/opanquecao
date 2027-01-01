@@ -34,6 +34,10 @@ fn parse<'a>(data:&'a Value,chat:i64,bot:i64,username:Option<&str>)->Option<Pane
     Some(PanelRequest{update,sender,view:key,edit,callback})
 }
 fn button(text:&str,key:&str)->Value{json!({"text":text,"callback_data":format!("bo:{key}")})}
+fn render_expenses(data:&Value)->Option<String>{
+    let n=|k:&str|super::nightly::integer(data.get(k)?).map(super::nightly::money);
+    Some(format!("Despesas pagas: {}\nDespesas vencidas ou para hoje: {}\nCompras lançadas: {}\nPerdas: {}\nCompras e despesas podem se sobrepor. Este resumo não calcula lucro.",n("spent")?,n("due")?,n("purchases")?,n("losses")?))
+}
 fn render(view:&str,data:&Value)->Option<Value>{
     let mut rows=vec![];
     let text=match view{
@@ -45,7 +49,15 @@ fn render(view:&str,data:&Value)->Option<Value>{
             "🍽️ O PANQUECÃO · INÍCIO\nEscolha uma consulta.".into()
         },
         "ajuda"=>"Pedidos, cozinha, entregas, recebimento e situação da loja. Consulte o painel autenticado para ações administrativas.".into(),
-        "caixa"|"dia"=>super::nightly::render(&data["snapshot"]).unwrap_or_else(||"⚠️ Resumo indisponível. Nenhum valor foi confirmado.".into()),
+        "caixa"=>super::nightly::render(&data["snapshot"]).unwrap_or_else(||"⚠️ Resumo indisponível. Nenhum valor foi confirmado.".into()),
+        "dia"=>match (super::nightly::render(&data["snapshot"]),render_expenses(&data["expenses"])){
+            (Some(cash),Some(costs))=>{
+                let s=&data["snapshot"];
+                let n=|key|super::nightly::integer(&s[key]);
+                format!("{}\n\n📊 Operação de hoje\n{} pedidos · {} concluídos · {} cancelados\n{}",cash,n("received_orders")?,n("delivered")?,n("cancelled")?,costs)
+            },
+            _=>"⚠️ Resumo diário incompleto. Nenhum total foi confirmado.".into()
+        },
         "loja"=>match super::store_notice::current_open(&data["store"]){
             Some(true)=>"🟢 Loja aberta".into(),Some(false)=>"🔴 Loja fechada".into(),None=>"⚠️ Situação da loja indisponível.".into()
         },
@@ -80,8 +92,12 @@ pub(super) async fn process(env:&Env,data:&Value,chat:i64,token:&str)->std::resu
     let user=env.var("XTL_TELEGRAM_BOT_USERNAME").ok().map(|v|v.to_string());
     let Some(req)=parse(data,chat,bot,user.as_deref())else{return Ok(false);};
     let db=super::postgres::connect(env,"XTL_TELEGRAM_PANEL_READ_DATABASE_URL").await.map_err(|_|503u16)?;
-    let result:Value=db.query_one("SELECT xtl_tg_panel.view($1,$2,$3,$4,$5)",&[&chat,&req.update,&req.sender,&req.edit,&req.view])
-        .await.map_err(|_|503u16)?.try_get(0).map_err(|_|503u16)?;
+    let row=if req.view=="dia"{
+        db.query_one("SELECT xtl_tg_panel.daily($1,$2,$3,$4)",&[&chat,&req.update,&req.sender,&req.edit]).await
+    }else{
+        db.query_one("SELECT xtl_tg_panel.view($1,$2,$3,$4,$5)",&[&chat,&req.update,&req.sender,&req.edit,&req.view]).await
+    }.map_err(|_|503u16)?;
+    let result:Value=row.try_get(0).map_err(|_|503u16)?;
     if result["status"]!=200||result["duplicate"]==true{return Ok(true);}
     let mut payload=render(req.view,&result).ok_or(503u16)?;
     payload["chat_id"]=json!(chat);
@@ -132,5 +148,20 @@ mod tests{
     fn response_has_no_sensitive_fields_or_mutating_buttons(){
         let payload=render("fila",&json!({"orders":[{"ref":"AB12CD34","status":"accepted","total":1234,"type":"delivery","cpf":"111","name":"private"}]})).unwrap();
         let result=payload.to_string();assert!(result.contains("AB12CD34"));assert!(!result.contains("private"));assert!(!result.contains("cpf"));assert!(!result.contains("customer_save"));
+    }
+}
+
+#[cfg(test)]
+mod daily_tests{
+    use super::*;
+    #[test]
+    fn daily_costs_require_exact_complete_nonnegative_amounts(){
+        let d=json!({"spent":"5000","due":2000,"purchases":3000,"losses":100});
+        let text=render_expenses(&d).unwrap();
+        assert!(text.contains("Despesas pagas: R$\u{a0}50,00"));
+        assert!(text.contains("não calcula lucro"));
+        let mut bad=d.clone();bad["spent"]=json!(null);assert!(render_expenses(&bad).is_none());
+        bad=d.clone();bad["losses"]=json!(-1);assert!(render_expenses(&bad).is_none());
+        bad=d;bad["due"]=json!(9007199254740992u64);assert!(render_expenses(&bad).is_none());
     }
 }

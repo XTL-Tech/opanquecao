@@ -1411,6 +1411,21 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     assert.match(calls[0].text,/PANQUECÃO/);assert.match(calls[1].text,/Cozinha/);
     assert.ok(!JSON.stringify(calls).includes("customer_save"));
     console.log("PASS Telegram read-only menu, confirmed receipt and dedup, scoped navigation and denied mutation");
+    const dailyBaseline=(await c.query("SELECT xtl_tg_panel.daily(-1001234567890,705,4321,NULL) AS r")).rows[0].r;
+    assert.equal(dailyBaseline.status,200);
+    const date=dailyBaseline.snapshot.date;
+    await c.query("INSERT INTO dp.operating_cost_records(id,occurred_on,category,description,amount_cents,payment_status,paid_on,payload_hash,created_by) VALUES(gen_random_uuid(),$1,'staff','Fixture private paid',5010,'paid',$1,repeat('a',64),'staff-fixture'),(gen_random_uuid(),$1,'spoilage','Fixture private loss',450,'not_applicable',NULL,repeat('b',64),'staff-fixture')",[date]);
+    await c.query("INSERT INTO dp.operating_cost_records(id,occurred_on,category,description,amount_cents,payment_status,due_on,payload_hash,created_by) VALUES(gen_random_uuid(),$1,'rent','Fixture private due',2300,'pending',$1,repeat('c',64),'staff-fixture')",[date]);
+    await c.query("INSERT INTO dp.ingredient_purchases(id,ingredient_id,purchased_on,supplier,quantity_base,total_cents,payload_hash,created_by) VALUES(gen_random_uuid(),'12345678-1234-4123-8123-123456789abc',$1,'Fixture private supplier',1,1250,repeat('d',64),'staff-fixture')",[date]);
+    const daily=(await c.query("SELECT xtl_tg_panel.daily(-1001234567890,706,4321,NULL) AS r")).rows[0].r;
+    for(const [k,v] of Object.entries({spent:5010,due:2300,purchases:1250,losses:450}))assert.equal(Number(daily.expenses[k]),Number(dailyBaseline.expenses[k])+v);
+    const dayClick=structuredClone(panelClick);dayClick.update_id=707;dayClick.callback_query.data="bo:d:dia";
+    assert.equal((await panelSend(dayClick)).status,200);
+    const dailyCall=(await (await mf.dispatchFetch(origin+"/__qa/panel-calls")).json()).at(-1);
+    assert.match(dailyCall.text,/Despesas pagas:/);assert.match(dailyCall.text,/não calcula lucro/);
+    assert.ok(!dailyCall.text.includes("Fixture private"));
+    assert.equal((await c.query("SELECT xtl_tg_panel.daily(-1001234567890,707,4321,91) AS r")).rows[0].r.duplicate,true);
+    console.log("PASS daily report scoped aggregate, separate expenses and purchases, valid payment and loss totals");
     await c.query("UPDATE dp.staff SET role='manager',active=false WHERE user_id='staff-fixture'");
     console.log("PASS Asaas console native admin auth, sandbox provider, fixed amount, reuse, uncertain review, scoped history");
     console.log("PASS compatibility Worker: WhatsApp confirmation/uncertainty, guest delivery, scoped CPF registration, replay and closed store");
@@ -1947,6 +1962,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("neon/migrations/117_telegram_operator_links.sql"));
     await c.query(read("rust/worker/hml/149_telegram_pairing.sql"));
     await c.query(read("rust/worker/hml/150_telegram_panel_read.sql"));
+    await c.query(read("rust/worker/hml/151_telegram_daily_summary.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role,active) VALUES('service:telegram-group','telegram-group@service.invalid','manager',true) ON CONFLICT DO NOTHING");
     await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint),xtl_notify.order_message(uuid) TO xtl_notify_access");
     const callbackPass=randomBytes(16).toString("hex");
@@ -1992,7 +2008,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       assert.equal((await pairRestricted.query("SELECT xtl_pair.status('missing','owner@example.test') AS r")).rows[0].r.status,403);
     }finally{await pairRestricted.end();}
     const panelReadPass=randomBytes(16).toString("hex");
-    await c.query("CREATE ROLE telegram_panel_read_fixture LOGIN PASSWORD '"+panelReadPass+"'; GRANT USAGE ON SCHEMA xtl_tg_panel TO telegram_panel_read_fixture; GRANT EXECUTE ON FUNCTION xtl_tg_panel.view(bigint,bigint,bigint,bigint,text),xtl_tg_panel.receipt(bigint,bigint) TO telegram_panel_read_fixture");
+    await c.query("CREATE ROLE telegram_panel_read_fixture LOGIN PASSWORD '"+panelReadPass+"'; GRANT USAGE ON SCHEMA xtl_tg_panel TO telegram_panel_read_fixture; GRANT EXECUTE ON FUNCTION xtl_tg_panel.view(bigint,bigint,bigint,bigint,text),xtl_tg_panel.receipt(bigint,bigint),xtl_tg_panel.daily(bigint,bigint,bigint,bigint) TO telegram_panel_read_fixture");
     const panelReadRestricted=await db(database,"telegram_panel_read_fixture",panelReadPass);
     try{
       await assert.rejects(panelReadRestricted.query("SELECT * FROM dp.orders"),denied);

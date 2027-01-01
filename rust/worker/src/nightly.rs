@@ -7,7 +7,7 @@ const TOTALS: [&str; 6] = ["cash","pix","credit","debit","other","unclassified"]
 const FIELDS: [&str; 20] = ["received_orders","cancelled","delivered","open_orders","unpaid","unknown_fee","unpaid_cents",
     "payments","paid_cancelled","paid_total","cash","pix","credit","debit","other","unclassified","settled_orders",
     "settled_total","late_payments","undated_payments"];
-fn integer(v:&Value) -> Option<u64> {
+pub(super) fn integer(v:&Value) -> Option<u64> {
     let n = v.as_u64().or_else(|| {
         let s=v.as_str()?;
         if s.is_empty() || (s.len()>1 && s.starts_with('0')) || !s.bytes().all(|b|b.is_ascii_digit()) {return None;}
