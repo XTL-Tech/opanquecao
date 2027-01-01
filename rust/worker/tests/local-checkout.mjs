@@ -8,7 +8,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL, statusURL, paidURL) {
+async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL, statusURL, paidURL, customerWriteURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -182,6 +182,8 @@ export default worker`,
               XTL_PANEL_STATUS_WRITE_DATABASE_URL: statusURL,
               XTL_PANEL_PAID_WRITE_ENABLED: "true",
               XTL_PANEL_PAID_WRITE_DATABASE_URL: paidURL,
+              XTL_PANEL_CUSTOMER_WRITE_ENABLED: "true",
+              XTL_PANEL_CUSTOMER_WRITE_DATABASE_URL: customerWriteURL,
               XTL_PANEL_STORE_READ_ENABLED: "true",
               XTL_PANEL_STORE_WRITE_ENABLED: "true",
               XTL_PANEL_STORE_READ_DATABASE_URL: storeReadURL,
@@ -263,6 +265,29 @@ export default worker`,
     assert.ok(Number.isInteger(model.revision));
     assert.match(model.updated_at,/Z$/);
     const mutate=(body,cookie="better-auth.session_token=staff")=>mf.dispatchFetch(origin+"/api/backoffice",{method:"POST",headers:{cookie,origin,"content-type":"application/json"},body:JSON.stringify({category:"bebidas",product:"Suco",...body})});
+    {
+      const saveCustomer=(body,cookie)=>mutate({action:"customer_save",name:"Cliente   Fictício",phone:"+55 (51) 80000-0001",notes:"QA",...body},cookie);
+      assert.equal((await saveCustomer({},"__Host-dpc_0102=customer")).status,401);
+      assert.equal((await saveCustomer({name:"X"})).status,400);
+      const created=await saveCustomer({}); assert.equal(created.status,200);
+      const savedCustomer=(await created.json()).customer; assert.equal(savedCustomer.name,"Cliente Fictício");
+      const duplicate=await saveCustomer({name:"Outro nome",notes:""}); assert.equal(duplicate.status,200);
+      const same=(await duplicate.json()).customer; assert.equal(same.id,savedCustomer.id);assert.equal(same.name,savedCustomer.name);assert.equal(same.notes,"QA");
+      const second=await saveCustomer({phone:"51800000002"});assert.equal(second.status,200);
+      assert.equal((await saveCustomer({id:savedCustomer.id,phone:"51800000002"})).status,409);
+      const edited=await saveCustomer({id:savedCustomer.id,name:"Cliente Editado",notes:""});assert.equal(edited.status,200);
+      assert.equal((await edited.json()).customer.notes,"");
+      assert.equal((await saveCustomer({id:"12345678-1234-4123-8123-123456789abc"})).status,404);
+      const concurrent=await Promise.all([saveCustomer({phone:"51800000003"}),saveCustomer({phone:"51800000003"})]);
+      assert.deepEqual(concurrent.map(r=>r.status),[200,200]);
+      const concurrentRows=await Promise.all(concurrent.map(r=>r.json()));
+      assert.equal(concurrentRows[0].customer.id,concurrentRows[1].customer.id);
+      assert.equal((await c.query("SELECT count(*)::int n FROM dp.customers WHERE phone='51800000003'")).rows[0].n,1);
+      assert.equal((await c.query("SELECT count(*)::int n FROM xtl_panel_customer.events WHERE actor_id='staff-fixture'")).rows[0].n,6);
+      await c.query("UPDATE dp.staff SET role='attendant' WHERE user_id='staff-fixture'");
+      assert.equal((await saveCustomer({})).status,403);
+      await c.query("UPDATE dp.staff SET role='manager' WHERE user_id='staff-fixture'");
+    }
     assert.equal((await mutate({action:"catalog_price",revision:model.revision,variant:"preco",priceCents:1150},"__Host-dpc_0102=customer")).status,401);
     assert.equal((await mutate({action:"catalog_price",revision:model.revision,variant:"preco",priceCents:0})).status,400);
     const changed=await mutate({action:"catalog_price",revision:model.revision,variant:"preco",priceCents:1150});
@@ -903,6 +928,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     const paidSql=read("rust/worker/hml/126_panel_order_paid.sql");
     assert.deepEqual([...paidSql.match(/existing\.fulfillment->>'city' IN \(([^)]+)\)/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]),cities);
     await c.query(paidSql);
+    await c.query(read("rust/worker/hml/127_panel_customer_save.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role) VALUES('staff-fixture','owner@example.test','manager')");
     await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,amount_cents,state,headline,description,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,100,'active','Fixture','Synthetic ad','fixture','fixture')");
     const panelPass=randomBytes(16).toString("hex"), playlistPass=randomBytes(16).toString("hex"), catalogPass=randomBytes(16).toString("hex");
@@ -970,6 +996,15 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await assert.rejects(paidClient.query("SELECT * FROM dp.staff"),denied);
     assert.equal((await paidClient.query("SELECT xtl_panel_paid.register_received('missing','owner@example.test','12345678-1234-4123-8123-123456789abc','pix',true,false,NULL,NULL) AS result")).rows[0].result.status,403);
     await paidClient.end();
+    const customerWritePass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE customer_writer_fixture LOGIN PASSWORD '"+customerWritePass+"'; GRANT USAGE ON SCHEMA xtl_panel_customer TO customer_writer_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_customer.save(text,text,text,text,text,text) TO customer_writer_fixture");
+    const customerWriter=await db(database,"customer_writer_fixture",customerWritePass);
+    await assert.rejects(customerWriter.query("SELECT * FROM dp.customers"),denied);
+    await assert.rejects(customerWriter.query("UPDATE dp.customers SET notes=''"),denied);
+    await assert.rejects(customerWriter.query("SELECT * FROM xtl_panel_customer.events"),denied);
+    assert.equal((await customerWriter.query("SELECT xtl_panel_customer.save('missing','owner@example.test',NULL,'Fixture','51800000001','') AS result")).rows[0].result.status,403);
+    await customerWriter.end();
+
 
 
 
@@ -1027,6 +1062,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       "postgres://fee_fixture:" + feePass + "@127.0.0.1:55433/" + database,
       "postgres://status_fixture:" + statusPass + "@127.0.0.1:55433/" + database,
       "postgres://paid_fixture:" + paidPass + "@127.0.0.1:55433/" + database,
+      "postgres://customer_writer_fixture:" + customerWritePass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);

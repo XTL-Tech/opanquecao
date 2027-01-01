@@ -1,0 +1,8 @@
+# M18 — Cadastro administrativo de clientes
+
+M18 migra apenas `customer_save` do painel lite/digital, sem criar conta de autenticação, CPF, pedido ou operação financeira. O dispatch web não recorre ao JS para esse POST. Telegram e demais ações não mudam. UI mantém o formulário e recarrega a lista.
+
+- Rust valida nome/observação, controles ASCII, espaços ECMAScript e limites UTF-16; telefone ASCII com DDD, normalização do prefixo 55 e mesmas faixas do cadastro administrativo legado. Valores não textuais são rejeitados explicitamente em vez de coercidos. Banco continua aplicando suas restrições.
+- `127_panel_customer_save.sql` usa função `SECURITY DEFINER`, search_path vazio, papel dedicado somente EXECUTE, validação de funcionário ativo/owner/admin-manager e lock de autorização. Upsert mantém nome já cadastrado pelo telefone e não apaga observação com campo vazio; edição explícita atualiza os três campos e rejeita telefone duplicado. Atualização das notas é atômica, preservando formato da resposta legado. Auditoria contém identificador, ator, operação e data, não cópias de nome/telefone/observação.
+- Flag `XTL_PANEL_CUSTOMER_WRITE_ENABLED=false` por padrão, credencial separada; ainda não criada remotamente. Não ativa produção, não altera DNS, Vercel, main, Neon remoto ou dados reais.
+- Red: dispatch retornou 503 e Rust compilação de teste sem `customer_args`; fixture SQL sem esquema esperado. Green local: 24 Worker + 17 núcleo, edge, SQL PGlite descartável com migrações 001/004 (pgcrypto omitido apenas no fixture por UUID nativo). Teste integrado CI inclui autenticação, papel, duplicidade concorrente, edição, conflito, auditoria, privilégios negativos. PGlite não substitui PostgreSQL real e HTTP protegido; esses são gates separados.

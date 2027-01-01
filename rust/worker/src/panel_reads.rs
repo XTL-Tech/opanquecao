@@ -397,6 +397,51 @@ async fn register_paid(req:&Request,env:&Env,site:&str,body:&Value)->Result<Resp
     }
 }
 
+type CustomerArgs<'a> = (Option<&'a str>,String,String,String);
+fn customer_text(value:&Value,min:usize,max:usize)->Option<String> {
+    let raw=if value.is_null(){""}else{value.as_str()?};
+    // Match JS tidy: ASCII controls plus ECMAScript whitespace, not arbitrary Unicode separators.
+    let mut clean=String::new(); let mut pending=false;
+    for c in raw.chars(){
+        if matches!(c,'\u{0000}'..='\u{0020}'|'\u{007f}'|'\u{00a0}'|'\u{1680}'|'\u{2000}'..='\u{200a}'|'\u{2028}'|'\u{2029}'|'\u{202f}'|'\u{205f}'|'\u{3000}'|'\u{feff}') {
+            pending=!clean.is_empty();
+        }else{
+            if pending {clean.push(' ');pending=false;} clean.push(c);
+        }
+    }
+    (min..=max).contains(&clean.encode_utf16().count()).then_some(clean)
+}
+fn customer_args(body:&Value)->Option<CustomerArgs<'_>> {
+    let id=match &body["id"] { Value::Null=>None,Value::String(s) if s.is_empty()=>None,Value::String(s) if valid_panel_uuid(s)=>Some(s.as_str()),_=>return None };
+    let name=customer_text(&body["name"],2,80)?;
+    let mut phone:String=body["phone"].as_str()?.bytes().filter(u8::is_ascii_digit).map(char::from).collect();
+    if phone.starts_with("55")&&matches!(phone.len(),12|13){phone.drain(..2);}
+    if !matches!(phone.len(),10|11)||phone.starts_with('0'){return None;}
+    let notes=customer_text(&body["notes"],0,500)?;
+    Some((id,name,phone,notes))
+}
+async fn save_customer(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
+    if !enabled(env,"XTL_PANEL_CUSTOMER_WRITE_ENABLED"){return fail(503,DOWN);}
+    if !enabled(env,"LITE_ADMIN_ENABLED")&&!enabled(env,"DIGITAL_ORDERS_ENABLED"){return fail(403,"Acesso restrito à administração.");}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(response)=>return Ok(response)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Acesso restrito à administração.");}
+    let (Some(actor_id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    if body.to_string().encode_utf16().count()>30000{return fail(400,"Dados inválidos ou muito extensos.");}
+    let Some((id,name,phone,notes))=customer_args(body) else{return fail(400,"Confira o nome, telefone e observação do cliente.");};
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_CUSTOMER_WRITE_DATABASE_URL").await else{return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_customer.save($1,$2,$3,$4,$5,$6)",&[&actor_id,&owner,&id,&name,&phone,&notes]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    let c=&result["customer"];
+    match result["status"].as_u64(){
+        Some(200) if c["id"].as_str().is_some_and(|v|valid_panel_uuid(v)&&id.is_none_or(|expected|v.eq_ignore_ascii_case(expected))) && c["phone"].as_str()==Some(phone.as_str()) && c["name"].is_string() && c["notes"].is_string()=>reads::reply(200,json!({"customer":c})),
+        Some(400)=>fail(400,"Dados do cliente inválidos."),
+        Some(403)=>fail(403,"Acesso restrito à administração."),
+        Some(404)=>fail(404,"Cliente não encontrado."),
+        Some(409)=>fail(409,"Conflito de dados. Atualize o painel e reconcilie antes de tentar novamente."),
+        _=>fail(503,DOWN),
+    }
+}
+
 async fn change_catalog(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
     if !enabled(env,"XTL_PANEL_CATALOG_WRITE_ENABLED") {return fail(503,DOWN);}
     if !env.var("CATALOG_SOURCE").is_ok_and(|v|v.to_string()=="neon"){return fail(409,"Cardápio não vinculado ao banco.");}
@@ -631,6 +676,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         if body["action"]=="order_fee" {return change_fee(&req,env,&site,&body).await;}
         if body["action"]=="order_status" {return transition_order(&req,env,&site,&body).await;}
         if body["action"]=="order_paid" {return register_paid(&req,env,&site,&body).await;}
+        if body["action"]=="customer_save" {return save_customer(&req,env,&site,&body).await;}
         if body["action"]=="store_operations_save" {return panel_store(&req,env,&site,Some(&body)).await;}
         if matches!(body["action"].as_str(),Some("catalog_price"|"catalog_availability")) {return change_catalog(&req,env,&site,&body).await;}
         return staff_auth(env,&site,body).await;
@@ -660,6 +706,14 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn customer_input_preserves_legacy_normalization_and_limits() {
+        let body=json!({"id":null,"name":"  Cliente\u{00a0}\n Fictício ","phone":"+55 (51) 80000-0001","notes":"  A\u{007f}  B "});
+        assert_eq!(customer_args(&body),Some((None,"Cliente Fictício".into(),"51800000001".into(),"A B".into())));
+        for bad in [json!({"name":"X","phone":"51900000001"}),json!({"name":"Cliente","phone":"01900000001"}),json!({"name":"Cliente","phone":"51900000001","id":"bad"}),json!({"name":"😀".repeat(41),"phone":"51900000001"}),json!({"name":"Cliente","phone":"51900000001","notes":"a".repeat(501)})] {
+            assert!(customer_args(&bad).is_none());
+        }
+    }
     #[test]
     fn payment_input_requires_actual_confirmation_and_valid_method() {
         let id="12345678-1234-4123-8123-123456789abc";

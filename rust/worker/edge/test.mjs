@@ -86,3 +86,13 @@ assert.equal(paidRouted.status,200);
 assert.equal(nativePaid,true);
 assert.equal((await operations(new Request(origin+'/api/backoffice',paidRequest),env)).status,503);
 console.log('PASS native order paid dispatch and fail closed');
+const customerRequest=post(JSON.stringify({action:'customer_save',id:null,name:'Cliente Fictício',phone:'51900000001',notes:'Teste'}));
+let nativeCustomer=false;
+const customerRouted=await operations(new Request(origin+'/api/backoffice',customerRequest),env,async request=>{
+  nativeCustomer=true; assert.equal((await request.json()).action,'customer_save');
+  return Response.json({customer:{id:'12345678-1234-4123-8123-123456789abc'}});
+});
+assert.equal(customerRouted.status,200);
+assert.equal(nativeCustomer,true);
+assert.equal((await operations(new Request(origin+'/api/backoffice',customerRequest),env)).status,503);
+console.log('PASS native customer save dispatch and fail closed');
