@@ -13,6 +13,7 @@ mod telegram;
 mod telegram_callback;
 mod telegram_render;
 mod telegram_group;
+mod telegram_pairing;
 mod nightly;
 mod panel_reads;
 mod treasury;
@@ -42,6 +43,7 @@ use worker::*;
 pub async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     if req.path() == "/api/telegram-approval" {
         // The edge adapter keeps the legacy route until native parity is proved.
+        if req.url()?.query()==Some("setup=1"){return telegram_pairing::response(req,&env).await;}
         return telegram_callback::response(req,&env).await;
     }
     if req.path() == "/api/backoffice" {

@@ -75,8 +75,21 @@ import worker from './worker/shim.mjs'
 const edits=[]
 const groupReplies=[]
 const storeNotices=[]
+let pairingHook=""
 const localFetch=globalThis.fetch.bind(globalThis)
 globalThis.fetch=async req=>{
+ if(req.url.startsWith('https://telegram.invalid/botfixture/pairing/')){
+   const method=req.url.split('/').at(-1),b=await req.json()
+   if(req.method!=='POST')return Response.json({ok:false},{status:400})
+   if(method==='getWebhookInfo')return Response.json({ok:true,result:{url:pairingHook}})
+   if(method==='getMe')return Response.json({ok:true,result:{username:'Panquecao_Fixture_Bot'}})
+   if(method==='setWebhook'){
+     if(b.url!=='https://checkout.example/api/telegram-approval'||b.drop_pending_updates!==false||b.secret_token!=='q'.repeat(48))return Response.json({ok:false})
+     pairingHook=b.url;return Response.json({ok:true,result:true})
+   }
+   if(method==='sendMessage'&&b.chat_id===4321&&typeof b.text==='string')return Response.json({ok:true,result:{message_id:71,chat:{id:4321}}})
+   return Response.json({ok:false},{status:400})
+ }
  if(req.url==='https://asaas-console.invalid/v3/myAccount/status/'){
    if(req.method!=='GET'||req.headers.get('access_token')!=='fixture-console-only') return Response.json({errors:[{code:'bad_key'}]},{status:403})
    return Response.json({status:'APPROVED'})
@@ -1158,7 +1171,7 @@ export default class extends worker {
   }
   return options;
 }
-async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, consoleURL) {
+async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, consoleURL, pairingURL) {
   const worker = options.workers[0];
   // Miniflare v5 keeps bindings under worker.config.env. Preserve the
   // original options and build a distinct compatibility fixture.
@@ -1171,6 +1184,7 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     XTL_TELEGRAM_GROUP_SANDBOX:"true",XTL_TELEGRAM_GROUP_DATABASE_URL:groupURL,XTL_TELEGRAM_BOT_USERNAME:"Panquecao_Bot",
     XTL_CRON_OWNER:"cloudflare",XTL_STORE_NOTICE_ENABLED:"true",XTL_STORE_NOTICE_SANDBOX:"true",
     XTL_STORE_NOTICE_DATABASE_URL:noticeURL,XTL_STORE_NOTICE_CHAT_ID:"-1001234567890",XTL_STORE_NOTICE_BOT_TOKEN:"1:"+"a".repeat(35),
+    XTL_TELEGRAM_PAIRING_SANDBOX:"true",XTL_TELEGRAM_PAIR_DATABASE_URL:pairingURL,
     XTL_ASAAS_CONSOLE_ENABLED:"true",XTL_ASAAS_CONSOLE_NATIVE_SANDBOX:"true",XTL_ASAAS_CONSOLE_DATABASE_URL:consoleURL,ASAAS_SANDBOX_API_KEY:"fixture-console-only"
   }).map(([key,value])=>[key,{type:"text",value}]))};
   const compatOptions={...options,workers:[{...worker,config:{...worker.config,env}}]};
@@ -1334,6 +1348,33 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     const history=await (await consoleCall(null,"?view=history")).json();
     assert.equal(history.checkouts.length,2);
     assert.ok(history.checkouts.every(x=>x.provider_checkout_id===undefined&&x.id===undefined));
+    const setup=(body,session="better-auth.session_token=staff",from=origin)=>mf.dispatchFetch(origin+"/api/telegram-approval?setup=1",{
+      method:body?"POST":"GET",headers:{origin:from,cookie:session,"content-type":"application/json"},body:body?JSON.stringify(body):undefined
+    });
+    assert.equal((await setup(null,"")).status,401);
+    assert.equal((await setup({action:"begin"},"better-auth.session_token=staff","https://other.invalid")).status,403);
+    assert.deepEqual(await (await setup(null)).json(),{linked:false,canConfigure:true,webhook:"missing"});
+    const start=await setup({action:"begin"});assert.equal(start.status,200);
+    const link=(await start.json()).url;
+    assert.match(link,/^https:\/\/t\.me\/Panquecao_Fixture_Bot\?start=[A-Za-z0-9_-]{43}$/);
+    const code=new URL(link).searchParams.get("start");
+    const saved=(await c.query("SELECT pairing_hash FROM dp.telegram_operator_links WHERE staff_id='staff-fixture'")).rows[0].pairing_hash;
+    assert.match(saved,/^[0-9a-f]{64}$/);assert.notEqual(saved,code);
+    const redeem=(secret="q".repeat(48),chat=4321)=>mf.dispatchFetch(origin+"/api/telegram-approval",{
+      method:"POST",headers:{"content-type":"application/json","x-telegram-bot-api-secret-token":secret},
+      body:JSON.stringify({message:{chat:{type:"private",id:chat},from:{id:4321,is_bot:false},text:"/start "+code}})
+    });
+    assert.equal((await redeem("wrong")).status,403);
+    assert.equal((await redeem("q".repeat(48),4322)).status,200);
+    assert.equal((await (await setup(null)).json()).linked,false);
+    assert.equal((await redeem()).status,200);
+    assert.deepEqual(await (await setup(null)).json(),{linked:true,canConfigure:true,webhook:"active"});
+    assert.equal((await redeem()).status,200);
+    assert.equal((await setup({action:"revoke"})).status,400);
+    assert.equal((await setup({action:"revoke",confirmed:true})).status,200);
+    assert.equal((await redeem()).status,200);
+    assert.equal((await (await setup(null)).json()).linked,false);
+    console.log("PASS native Telegram pairing, hashed one-time code, private sender, replay and explicit revocation");
     await c.query("UPDATE dp.staff SET role='manager',active=false WHERE user_id='staff-fixture'");
     console.log("PASS Asaas console native admin auth, sandbox provider, fixed amount, reuse, uncertain review, scoped history");
     console.log("PASS compatibility Worker: WhatsApp confirmation/uncertainty, guest delivery, scoped CPF registration, replay and closed store");
@@ -1867,6 +1908,8 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("rust/worker/hml/146_telegram_group_commands.sql"));
     await c.query(read("rust/worker/hml/147_store_notice.sql"));
     await c.query(read("rust/worker/hml/148_asaas_sandbox_console.sql"));
+    await c.query(read("neon/migrations/117_telegram_operator_links.sql"));
+    await c.query(read("rust/worker/hml/149_telegram_pairing.sql"));
     await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint),xtl_notify.order_message(uuid) TO xtl_notify_access");
     const callbackPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE telegram_callback_fixture LOGIN PASSWORD '"+callbackPass+"'; GRANT USAGE ON SCHEMA xtl_telegram TO telegram_callback_fixture; GRANT EXECUTE ON FUNCTION xtl_telegram.order_action(uuid,bigint,bigint,bigint,text),xtl_telegram.order_message(uuid,bigint,bigint) TO telegram_callback_fixture");
@@ -1902,7 +1945,15 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       await assert.rejects(consoleRestricted.query("SELECT * FROM dp.orders"),denied);
       assert.equal((await consoleRestricted.query("SELECT xtl_asaas_console.history('staff-fixture','owner@example.test') AS r")).rows[0].r.status,403);
     } finally {await consoleRestricted.end();}
-    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database,"postgres://store_notice_fixture:"+noticePass+"@127.0.0.1:55433/"+database,"postgres://asaas_console_fixture:"+consolePass+"@127.0.0.1:55433/"+database);
+    const pairPass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE telegram_pair_fixture LOGIN PASSWORD '"+pairPass+"'; GRANT USAGE ON SCHEMA xtl_pair TO telegram_pair_fixture; GRANT EXECUTE ON FUNCTION xtl_pair.status(text,text),xtl_pair.begin_pair(text,text,text),xtl_pair.redeem(text,text),xtl_pair.revoke(text,text,boolean) TO telegram_pair_fixture");
+    const pairRestricted=await db(database,"telegram_pair_fixture",pairPass);
+    try{
+      await assert.rejects(pairRestricted.query("SELECT * FROM dp.telegram_operator_links"),denied);
+      await assert.rejects(pairRestricted.query("UPDATE dp.staff SET active=true"),denied);
+      assert.equal((await pairRestricted.query("SELECT xtl_pair.status('missing','owner@example.test') AS r")).rows[0].r.status,403);
+    }finally{await pairRestricted.end();}
+    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database,"postgres://store_notice_fixture:"+noticePass+"@127.0.0.1:55433/"+database,"postgres://asaas_console_fixture:"+consolePass+"@127.0.0.1:55433/"+database,"postgres://telegram_pair_fixture:"+pairPass+"@127.0.0.1:55433/"+database);
     await testNightly(c,database);
     await reader.end();
   } else

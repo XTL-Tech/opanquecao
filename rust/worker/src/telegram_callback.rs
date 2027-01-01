@@ -72,6 +72,7 @@ async fn process(mut req:Request,env:&Env)->std::result::Result<(),u16>{
         !key.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_".contains(&b)){return Err(503);}
     let data=super::reads::bounded(req.stream().map_err(|_|400u16)?,262144).await.ok_or(400u16)?;
     if data.get("message").is_some() && data.get("callback_query").is_none(){
+        if super::telegram_pairing::redeem(env,&data,&token).await?{return Ok(());}
         return super::telegram_group::process(env,&data,chat,&token).await;
     }
     let Some(command)=parse(&data,chat) else{return Ok(());};
