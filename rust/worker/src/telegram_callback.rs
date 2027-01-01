@@ -38,6 +38,18 @@ async fn answer(endpoint:&str,callback_id:&str,message:&str){
             Some(json!({"callback_query_id":callback_id,"text":message,"show_alert":true}))).await;
     }
 }
+async fn refresh_message(db:&tokio_postgres::Client,token:&str,chat:i64,command:&Callback<'_>)->Option<()>{
+    let order:Option<Value>=db.query_one("SELECT xtl_telegram.order_message($1::text::uuid,$2,$3)",
+        &[&command.request_id,&chat,&command.message]).await.ok()?.try_get(0).ok()?;
+    let mut payload=super::telegram_render::render(chat,&order?)?;
+    payload["message_id"]=json!(command.message);
+    let headers=Headers::new();
+    headers.set("content-type","application/json").ok()?;
+    let (result,_)=super::checkout_identity::exchange(&format!("https://api.telegram.org/bot{token}/editMessageText"),Method::Post,headers,Some(payload)).await.ok()?;
+    if result["ok"]!=true || result["result"]["chat"]["id"].as_i64()!=Some(chat) ||
+        result["result"]["message_id"].as_i64()!=Some(command.message){return None;}
+    Some(())
+}
 async fn process(mut req:Request,env:&Env)->std::result::Result<(),u16>{
     let enabled=|k|env.var(k).is_ok_and(|v|v.to_string()=="true");
     if !enabled("XTL_TELEGRAM_CALLBACK_SANDBOX") || !enabled("XTL_TELEGRAM_ENABLED") {
@@ -74,6 +86,12 @@ async fn process(mut req:Request,env:&Env)->std::result::Result<(),u16>{
         _=>return Err(503)
     };
     answer(&format!("https://api.telegram.org/bot{token}/answerCallbackQuery"),command.callback_id,text).await;
+    // Read the authoritative order again after commit; never rewrite it from
+    // caller-supplied message text or stale callback data. Edits are best effort.
+    if enabled("XTL_TELEGRAM_DETAIL_SANDBOX") && matches!(result["status"].as_u64(),Some(200|409)) &&
+        refresh_message(&db,&token,chat,&command).await.is_none(){
+        worker::console_warn!("telegram_message_refresh_unconfirmed");
+    }
     Ok(())
 }
 pub(super) async fn response(req:Request,env:&Env)->worker::Result<Response>{

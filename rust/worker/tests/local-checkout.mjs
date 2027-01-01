@@ -72,6 +72,7 @@ async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL,
                 type: "esm",
                 contents: `
 import worker from './worker/shim.mjs'
+const edits=[]
 const localFetch=globalThis.fetch.bind(globalThis)
 globalThis.fetch=async req=>{
  if(req.url==='https://asaas.invalid/v3/checkouts'){
@@ -90,6 +91,13 @@ globalThis.fetch=async req=>{
    if(req.method!=='POST'||!data.callback_query_id.startsWith('fixture-')||data.show_alert!==true||typeof data.text!=='string') return Response.json({ok:false})
    return Response.json({ok:true,result:true})
  }
+ if(req.url==='https://telegram.invalid/botfixture/editMessageText'){
+   const body=await req.json()
+   if(req.method!=='POST'||body.chat_id!==-1001234567890||body.message_id!==21||
+      !body.text.includes('Suco')||!body.text.includes('🧪 TESTE')||/cpf|hash/i.test(body.text)) return Response.json({ok:false})
+   edits.push({text:body.text,keyboard:body.reply_markup.inline_keyboard})
+   return Response.json({ok:true,result:{message_id:body.message_id,chat:{id:body.chat_id}}})
+ }
  if(req.url==='https://telegram.invalid/botfixture/sendMessage'){
    const body=await req.json()
    const reject=()=>Response.json({ok:false})
@@ -98,6 +106,13 @@ globalThis.fetch=async req=>{
    const id=buttons[0].callback_data.slice(7)
    if(buttons[0].callback_data!=='accept:'+id||buttons[1].callback_data!=='reject:'+id) return reject()
    if(!body.text.includes('#'+id.slice(0,8).toUpperCase())) return reject()
+   if(id.startsWith('ac1234a')) {
+     if(!body.text.includes('🧪 TESTE')||!body.text.includes('Aguardando confirmação pelo WhatsApp')||
+       !body.text.includes('Suco')||!body.text.includes('Teste')||/cpf|hash/i.test(body.text)||
+       !body.reply_markup.inline_keyboard.flat().some(b=>typeof b.url==='string'&&b.url.startsWith('https://wa.me/55'))) return reject()
+     if(id.startsWith('ac1234a2')) return Response.json({ok:true,result:{message_id:20,chat:{id:-1}}})
+     return Response.json({ok:true,result:{message_id:20+Number(id[7]),chat:{id:body.chat_id}}})
+   }
    if(/Teste|51900000000|Sintética|example.test|latitude/.test(JSON.stringify(body))) return reject()
    if(id.startsWith('edcba321')) {
      if(!body.text.includes('Entrega')||!body.text.includes('R$ 20,50')) return reject()
@@ -106,11 +121,6 @@ globalThis.fetch=async req=>{
    if(id.startsWith('f1234567')) {
      if(!body.text.includes('Retirada')||!body.text.includes('R$ 10,50')||body.text.includes('51900000001')) return reject()
      return Response.json({ok:true,result:{message_id:19,chat:{id:body.chat_id}}})
-   }
-   if(id.startsWith('ac1234a')) {
-     if(!body.text.includes('Pré-pedido WhatsApp')||!body.text.includes('aguardando cliente')) return reject()
-     if(id.startsWith('ac1234a2')) return Response.json({ok:true,result:{message_id:20,chat:{id:-1}}})
-     return Response.json({ok:true,result:{message_id:20+Number(id[7]),chat:{id:body.chat_id}}})
    }
    if(id.startsWith('abcde123')) return Response.json({ok:true,result:{message_id:18,chat:{id:-1}}})
    return new Response('invalid JSON',{status:200})
@@ -158,7 +168,12 @@ globalThis.fetch=async req=>{
  if(body.response==='account' && body.secret==='test') return Response.json({success:true,hostname:'checkout.example',action:'customer_otp'})
  return Response.json({success:body.response==='good'&&body.secret==='test',hostname:'checkout.example',action:'order_intent'})
 }
-export default worker`,
+export default class extends worker {
+ async fetch(req) {
+   if(new URL(req.url).pathname==='/__qa/telegram-edits') return Response.json(edits);
+   return super.fetch(req);
+ }
+}`,
               },
               ...Object.fromEntries(
                 ["worker/shim.mjs", "index.js", "index_bg.wasm"].map((file) => [
@@ -1124,7 +1139,7 @@ async function testCompatibility(c, options, callbackURL) {
   const env = {...worker.config.env,...Object.fromEntries(Object.entries({
     XTL_CHECKOUT_COMPAT_SANDBOX:"true",DIGITAL_ORDERS_ENABLED:"false",UNIFIED_CPF_COMANDA_ENABLED:"true",
     DELIVERY_ACCOUNT_REQUIRED:"false",PANQUECOINS_CLUB_ENABLED:"true",
-    XTL_TELEGRAM_RECEIPTS_SANDBOX:"true",XTL_TELEGRAM_CALLBACK_SANDBOX:"true",
+    XTL_TELEGRAM_RECEIPTS_SANDBOX:"true",XTL_TELEGRAM_CALLBACK_SANDBOX:"true",XTL_TELEGRAM_DETAIL_SANDBOX:"true",
     XTL_TELEGRAM_CALLBACK_SECRET:"q".repeat(48),XTL_TELEGRAM_CALLBACK_DATABASE_URL:callbackURL
   }).map(([key,value])=>[key,{type:"text",value}]))};
   const compatOptions={...options,workers:[{...worker,config:{...worker.config,env}}]};
@@ -1165,8 +1180,14 @@ async function testCompatibility(c, options, callbackURL) {
     assert.equal((await callback("accept",pickup,{},"wrong")).status,403);
     assert.equal((await callback("accept",pickup,{message:{message_id:999,chat:{id:-1001234567890,type:"supergroup"}}})).status,200);
     assert.equal((await row(pickup.requestId)).status,"pending_customer");
+    const edits=async()=>(await (await mf.dispatchFetch(origin+"/__qa/telegram-edits")).json());
+    assert.deepEqual(await edits(),[]);
     assert.equal((await callback("accept",pickup)).status,200);
     assert.equal((await row(pickup.requestId)).status,"accepted");
+    const acceptedEdit=(await edits()).at(-1);
+    assert.ok(acceptedEdit.text.includes("PEDIDO ACEITO"));
+    assert.ok(JSON.stringify(acceptedEdit.keyboard).includes("ready:"));
+    assert.ok(!JSON.stringify(acceptedEdit.keyboard).includes("accept:"));
     assert.equal((await callback("accept",pickup)).status,200);
     assert.equal((await callback("pay_cash",pickup)).status,200);
     assert.equal((await callback("pay_cash",pickup)).status,200);
@@ -1175,6 +1196,10 @@ async function testCompatibility(c, options, callbackURL) {
     assert.equal((await callback("ready",pickup)).status,200);
     assert.equal((await callback("finish",pickup)).status,200);
     assert.equal((await row(pickup.requestId)).status,"delivered");
+    const finishedEdit=(await edits()).at(-1);
+    assert.ok(finishedEdit.text.includes("PEDIDO CONCLUÍDO"));
+    assert.ok(finishedEdit.text.includes("Pagamento: Dinheiro"));
+    assert.ok(!JSON.stringify(finishedEdit.keyboard).includes("refresh:"));
     assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.order_events WHERE request_id=$1 AND actor_id='telegram:1234'",[pickup.requestId])).rows[0].n,4);
     const uncertain=payload("ac1234a2",{phone:"51900000012"});
     assert.equal((await submit(uncertain)).status,202);
@@ -1736,13 +1761,16 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await assert.rejects(notifyRestricted.query("SELECT xtl_checkout.insert_account_order($1,$2,$3,$4,$5,$6,$7,$8)",[qa,"comanda-fixture-A","Comanda QA","51999999912",JSON.stringify([{quantity:1}]),"",1000,"c".repeat(64)]),denied);
     await notifyRestricted.end();
     await c.query(read("rust/worker/hml/144_telegram_order_receipts.sql"));
-    await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint) TO xtl_notify_access");
+    await c.query(read("rust/worker/hml/145_telegram_order_message.sql"));
+    await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint),xtl_notify.order_message(uuid) TO xtl_notify_access");
     const callbackPass=randomBytes(16).toString("hex");
-    await c.query("CREATE ROLE telegram_callback_fixture LOGIN PASSWORD '"+callbackPass+"'; GRANT USAGE ON SCHEMA xtl_telegram TO telegram_callback_fixture; GRANT EXECUTE ON FUNCTION xtl_telegram.order_action(uuid,bigint,bigint,bigint,text) TO telegram_callback_fixture");
+    await c.query("CREATE ROLE telegram_callback_fixture LOGIN PASSWORD '"+callbackPass+"'; GRANT USAGE ON SCHEMA xtl_telegram TO telegram_callback_fixture; GRANT EXECUTE ON FUNCTION xtl_telegram.order_action(uuid,bigint,bigint,bigint,text),xtl_telegram.order_message(uuid,bigint,bigint) TO telegram_callback_fixture");
     const cbRestricted=await db(database,"telegram_callback_fixture",callbackPass);
     try{
       await assert.rejects(cbRestricted.query("SELECT * FROM dp.orders"),denied);
       await assert.rejects(cbRestricted.query("SELECT * FROM dp.xtl_order_telegram_receipts"),denied);
+      assert.equal((await cbRestricted.query("SELECT xtl_telegram.order_message($1,$2,$3) AS r",[qa,-1001234567890,99])).rows[0].r,null);
+      await assert.rejects(cbRestricted.query("SELECT xtl_notify.order_message($1)",[qa]),denied);
       await assert.rejects(cbRestricted.query("SELECT xtl_notify.finish_order_confirmed($1,$2,$3)",[qa,-1001234567890,99]),denied);
     } finally {await cbRestricted.end();}
     await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database);

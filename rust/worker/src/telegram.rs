@@ -1,4 +1,4 @@
-// Claim once, send a minimal summary, leave ambiguous outcomes for manual review.
+// Claim once; scoped detail can be enabled only for receipt-bound sandbox messages.
 use super::{checkout_identity, postgres};
 use serde_json::{json, Value};
 use worker::{Env, Headers, Method};
@@ -11,7 +11,8 @@ struct Target {
 impl Target {
     fn configured(env: &Env) -> Option<Self> {
         let enabled = |key: &str| env.var(key).is_ok_and(|v| v.to_string() == "true");
-        if !enabled("XTL_NOTIFY_ENABLED") || !enabled("XTL_TELEGRAM_ENABLED") {
+        if !enabled("XTL_NOTIFY_ENABLED") || !enabled("XTL_TELEGRAM_ENABLED")
+            || (enabled("XTL_TELEGRAM_DETAIL_SANDBOX") && !enabled("XTL_TELEGRAM_RECEIPTS_SANDBOX")) {
             return None;
         }
         let chat = env.secret("TELEGRAM_CHAT_ID").ok()?.to_string().parse::<i64>().ok()?;
@@ -63,6 +64,12 @@ fn payload(chat: i64, id: &str, reference: &str, items: &Value, mode: &str,
     }))
 }
 
+async fn claimed_detail(db:&tokio_postgres::Client,chat:i64,id:&str)->Option<Value>{
+    let order:Option<Value>=db.query_one("SELECT xtl_notify.order_message($1::text::uuid)",&[&id])
+        .await.ok()?.try_get(0).ok()?;
+    super::telegram_render::render(chat,&order?)
+}
+fn rich(env:&Env)->bool{env.var("XTL_TELEGRAM_DETAIL_SANDBOX").is_ok_and(|v|v.to_string()=="true")}
 async fn send(target: &Target, body: Value) -> Option<i64> {
     let headers = Headers::new();
     headers.set("content-type", "application/json").ok()?;
@@ -97,9 +104,11 @@ pub(super) async fn process(env: &Env) -> worker::Result<worker::Response> {
     ).await.map_err(fail)?;
     let Some(row) = row else { return worker::Response::ok("empty"); };
     let id: String = row.try_get(0).map_err(fail)?;
-    let body = payload(target.chat, &id, row.try_get(1).map_err(fail)?, &row.try_get(2).map_err(fail)?,
+    let body = if rich(env) {claimed_detail(&db,target.chat,&id).await} else {
+        payload(target.chat, &id, row.try_get(1).map_err(fail)?, &row.try_get(2).map_err(fail)?,
                        row.try_get(3).map_err(fail)?, row.try_get(4).map_err(fail)?,
-                       row.try_get(5).map_err(fail)?);
+                       row.try_get(5).map_err(fail)?)
+    };
     let message = match body { Some(data) => send(&target, data).await, None => None };
     match record(env,&db,&target,&id,message).await {
         Ok(outcome)=>worker::Response::ok(outcome),
@@ -127,13 +136,15 @@ pub(super) async fn process_preorder(env: &Env, id: &str) -> worker::Result<Stri
     let Some(row) = row else { return Ok("pending".into()); };
     let claimed: String = row.try_get(0).map_err(fail)?;
     if claimed != id { return Ok("uncertain".into()); }
-    let body = payload(target.chat, &claimed, row.try_get(1).map_err(fail)?, &row.try_get(2).map_err(fail)?,
-                       row.try_get(3).map_err(fail)?, row.try_get(4).map_err(fail)?, row.try_get(5).map_err(fail)?);
-    let body = body.and_then(|mut value| {
-        let text = value["text"].as_str()?;
-        value["text"] = json!(format!("Pré-pedido WhatsApp · aguardando cliente\n{text}"));
-        Some(value)
-    });
+    let body = if rich(env) {claimed_detail(&db,target.chat,&claimed).await} else {
+        payload(target.chat, &claimed, row.try_get(1).map_err(fail)?, &row.try_get(2).map_err(fail)?,
+                       row.try_get(3).map_err(fail)?, row.try_get(4).map_err(fail)?, row.try_get(5).map_err(fail)?)
+        .and_then(|mut value| {
+            let text=value["text"].as_str()?;
+            value["text"]=json!(format!("Pré-pedido WhatsApp · aguardando cliente\n{text}"));
+            Some(value)
+        })
+    };
     let message = match body { Some(data) => send(&target, data).await, None => None };
     record(env,&db,&target,id,message).await
 }
