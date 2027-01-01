@@ -1,0 +1,5 @@
+# M25 — baixa de custos operacionais
+- POST `operating_cost_pay` nativo Rust, UUID e data de calendário; pagamento não futuro no fuso de São Paulo, somente gestor autenticado ativo e proprietário configurado, com painel lite/digital habilitado.
+- SQL134 bloqueia a linha original antes de verificar elegibilidade; a correção futura deverá adquirir o mesmo lock. Somente registro pendente não corrigido, inclusão única em `dp.operating_cost_payments`, replay/conflito 409; resposta `{ok:true}`; original preservado. Leitura M23 mostra pagamento sem alterar valores.
+- SECURITY DEFINER, search_path vazio, EXECUTE exclusivo; credencial separada, sem grants diretos ou acesso a registro/correção. Teste concorrente e negativa no PostgreSQL descartável. Compatível com registros anteriores.
+- Flag `XTL_PANEL_COST_PAY_ENABLED=false`; conexão `XTL_PANEL_COST_PAY_DATABASE_URL` não provisionada remotamente. Sem mudança de main, DNS, Vercel, produção, Neon remoto, credenciais ou deploy HML. Homologação real e coexistência com legado não autorizadas ainda.

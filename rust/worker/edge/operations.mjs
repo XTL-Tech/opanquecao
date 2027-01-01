@@ -68,8 +68,8 @@ export async function operations(request, env, native) {
       request.headers.get('origin') !== url.origin) return error(403, 'Origem inválida.');
   const body = method === 'POST' ? await readBody(request, handler === telegram ? 262144 : 120000) : undefined;
   if (body instanceof Response) return body;
-  if (handler === panel && method === 'POST' && ['order_fee','order_status','order_paid','customer_save','account_search','account_verify_phone','ingredient_purchase_save','ingredient_purchase_void','operating_cost_save'].includes(body.action) && !native) return error(503);
-  if (native && handler === panel && method === 'POST' && ['logout','login','request_otp','login_otp','catalog_price','catalog_availability','store_operations_save','order_fee','order_status','order_paid','customer_save','account_search','account_verify_phone','ingredient_purchase_save','ingredient_purchase_void','operating_cost_save'].includes(body.action)) {
+  if (handler === panel && method === 'POST' && ['order_fee','order_status','order_paid','customer_save','account_search','account_verify_phone','ingredient_purchase_save','ingredient_purchase_void','operating_cost_save','operating_cost_pay'].includes(body.action) && !native) return error(503);
+  if (native && handler === panel && method === 'POST' && ['logout','login','request_otp','login_otp','catalog_price','catalog_availability','store_operations_save','order_fee','order_status','order_paid','customer_save','account_search','account_verify_phone','ingredient_purchase_save','ingredient_purchase_void','operating_cost_save','operating_cost_pay'].includes(body.action)) {
     const headers=new Headers(request.headers);
     headers.delete('content-length');
     return native(new Request(request.url,{method,headers,body:JSON.stringify(body)}));

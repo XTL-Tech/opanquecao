@@ -147,3 +147,9 @@ const costSaveResponse=await operations(new Request(origin+'/api/backoffice',cos
 });
 assert.equal(costSaveResponse.status,200);
 assert.equal((await operations(new Request(origin+'/api/backoffice',costSaveRequest),env)).status,503);
+const costPayRequest=post(JSON.stringify({action:'operating_cost_pay',id:'12345678-1234-4123-8123-123456789abc',paidOn:'2000-05-04'}));
+const costPayResponse=await operations(new Request(origin+'/api/backoffice',costPayRequest),env,async request=>{
+ assert.equal((await request.json()).action,'operating_cost_pay');return Response.json({ok:true});
+});
+assert.equal(costPayResponse.status,200);
+assert.equal((await operations(new Request(origin+'/api/backoffice',costPayRequest),env)).status,503);
