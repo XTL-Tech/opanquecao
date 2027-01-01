@@ -138,6 +138,27 @@ async fn catalog(req: &Request, env: &Env, site: &str) -> Result<Response> {
     }
 }
 
+async fn panel_dashboard(req:&Request,env:&Env,site:&str)->Result<Response>{
+    if !enabled(env,"XTL_PANEL_DASHBOARD_ENABLED"){return fail(503,DOWN);}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(response)=>return Ok(response)};
+    if !actor["role"].as_str().is_some_and(catalog_role){return fail(403,"Acesso não autorizado.");}
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let digital=enabled(env,"DIGITAL_ORDERS_ENABLED")||enabled(env,"UNIFIED_CPF_COMANDA_ENABLED");
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_DASHBOARD_DATABASE_URL").await else{return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_dashboard.get($1,$2,$3)",&[&id,&owner,&digital]).await else{return fail(503,DOWN);};
+    let Ok(v)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    if v["status"]==403{return fail(403,"Acesso não autorizado.");}
+    if v["status"]!=200{return fail(503,DOWN);}
+    let Some(mut out)=v["data"].as_object().cloned() else{return fail(503,DOWN);};
+    for k in ["orders","customers","closings"]{if !out.get(k).is_some_and(Value::is_array){return fail(503,DOWN);}}
+    for k in ["cash","formalCash","queueCounts"]{if !out.get(k).is_some_and(Value::is_object){return fail(503,DOWN);}}
+    out.insert("actor".into(),actor);
+    out.insert("lite".into(),json!(enabled(env,"LITE_ADMIN_ENABLED")||enabled(env,"DIGITAL_ORDERS_ENABLED")));
+    out.insert("presentialClub".into(),json!(enabled(env,"PANQUECOINS_PRESENTIAL_ENABLED")));
+    out.insert("unifiedCpf".into(),json!(enabled(env,"UNIFIED_CPF_COMANDA_ENABLED")));
+    reads::reply(200,Value::Object(out))
+}
+
 async fn panel_store(req:&Request,env:&Env,site:&str,body:Option<&Value>)->Result<Response>{
     let flag=if body.is_some(){"XTL_PANEL_STORE_WRITE_ENABLED"}else{"XTL_PANEL_STORE_READ_ENABLED"};
     if !enabled(env,flag){return fail(503,DOWN);}
@@ -447,6 +468,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
     match actions[0].as_str() {
         "session"=>session(&req,env,&site).await,
         "catalog"=>catalog(&req,env,&site).await,
+        "dashboard"=>panel_dashboard(&req,env,&site).await,
         "store_operations"=>panel_store(&req,env,&site,None).await,
         "customers"|"orders"|"events"=>panel_data(&req,env,&site,actions[0].as_str()).await,
         "ad_playlist"=>ads(env).await,
