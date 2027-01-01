@@ -1184,6 +1184,54 @@ async function testCompatibility(c, options) {
     console.log("PASS compatibility Worker: WhatsApp confirmation/uncertainty, guest delivery, scoped CPF registration, replay and closed store");
   } finally { await mf.dispose(); }
 }
+async function testNightly(c,database) {
+  const denied = error => error.code==="42501";
+  await c.query(read("neon/migrations/119_telegram_nightly_reports.sql"));
+  await c.query(read("rust/worker/hml/143_nightly_cash.sql"));
+  const day=async(t)=>(await c.query("SELECT xtl_nightly.report_day($1)::text AS d",[t])).rows[0].d;
+  assert.equal(await day("2030-01-02T02:05:00Z"),"2030-01-01");
+  assert.equal(await day("2030-01-02T03:59:00Z"),"2030-01-01");
+  assert.equal(await day("2030-01-02T04:00:00Z"),null);
+  assert.equal(await day("2030-01-02T01:59:00Z"),null);
+  const id=n=>"d100000"+n+"-1111-4111-8111-111111111111";
+  const add=async(n,created,paid,method,amount,status="delivered",settled="2030-01-01")=>c.query(
+    "INSERT INTO dp.orders(request_id,ref_code,customer_id,origin,status,telegram_state,items,fulfillment,subtotal_cents,payment_status,payment_method,paid_at,created_at,settled_business_date,payload_sha256) SELECT $1::text::uuid,upper(substr($1::text,1,8)),id,'site',$6,'sent','[{}]',jsonb_build_object('type','pickup'),$5,CASE WHEN $3::timestamptz IS NULL AND $4::text IS NULL THEN 'pending' ELSE 'paid' END,$4,$3,$2,$7,repeat('a',64) FROM dp.customers LIMIT 1",
+    [id(n),created,paid,method,amount,status,settled]);
+  await add(1,"2030-01-02T01:10Z","2030-01-02T01:20Z","pix",8000);
+  await add(2,"2030-01-02T01:11Z",null,null,5000,"accepted",null);
+  await add(3,"2030-01-02T01:11Z","2030-01-02T03:01Z","cash",3500);
+  await add(4,"2030-01-02T01:11Z","2030-01-02T01:30Z","credit",7000);
+  await c.query("INSERT INTO dp.reporting_order_exclusions(request_id,reason) VALUES($1,'fixture')",[id(4)]);
+  await add(5,"2030-01-02T01:10Z",null,"cash",2500);
+  const other=await db(database);
+  const claim=async(client,t)=>(await client.query("SELECT xtl_nightly.claim_at($1) AS s",[t])).rows[0].s;
+  try {
+    const race=await Promise.all([claim(c,"2030-01-02T02:05Z"),claim(other,"2030-01-02T02:05Z")]);
+    assert.equal(race.filter(x=>x!==null).length,1);
+    const snapshot=race.find(Boolean);
+    assert.equal(snapshot.paid_total,8000);assert.equal(snapshot.pix,8000);assert.equal(snapshot.cash,0);
+    assert.equal(snapshot.unpaid_cents,5000);assert.equal(snapshot.late_payments,1);assert.equal(snapshot.undated_payments,1);assert.equal(snapshot.excluded_payments,1);
+    assert.equal(await claim(c,"2030-01-02T03:10Z"),null);
+    const finish=async(date,state,message)=>(await c.query("SELECT xtl_nightly.finish($1,$2,$3) AS ok",[date,state,message])).rows[0].ok;
+    assert.equal(await finish("2030-01-01","sent",null),false);
+    assert.equal(await finish("2030-01-01","sent",123),true);
+    assert.equal(await finish("2030-01-01","uncertain",null),false);
+    assert.ok(await claim(c,"2030-01-03T02:05Z"));
+    assert.equal(await finish("2030-01-02","uncertain",123),false);
+    assert.equal(await finish("2030-01-02","uncertain",null),true);
+    assert.equal(await claim(c,"2030-01-03T03:00Z"),null);
+    const pass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE nightly_fixture LOGIN PASSWORD '"+pass+"'; GRANT USAGE ON SCHEMA xtl_nightly TO nightly_fixture; GRANT EXECUTE ON FUNCTION xtl_nightly.claim(),xtl_nightly.finish(date,text,bigint) TO nightly_fixture");
+    const restricted=await db(database,"nightly_fixture",pass);
+    try {
+      await assert.rejects(restricted.query("SELECT * FROM dp.orders"),denied);
+      await assert.rejects(restricted.query("SELECT xtl_nightly.claim_at($1)",["2030-01-04T02:05Z"]),denied);
+      await assert.rejects(restricted.query("SELECT xtl_nightly.snapshot($1)",["2030-01-01"]),denied);
+      assert.equal((await restricted.query("SELECT xtl_nightly.finish('2030-01-01','uncertain',NULL) AS ok")).rows[0].ok,false);
+    } finally {await restricted.end();}
+  } finally {await other.end();}
+  console.log("PASS nightly cash SQL: closing window, actual received totals, exclusions, concurrent single claim, uncertain no resend, least privilege");
+}
 const read = (f) => fs.readFileSync(f, "utf8");
 const sql = (f) =>
   read("rust/worker/tests/" + f)
@@ -1660,6 +1708,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await assert.rejects(notifyRestricted.query("SELECT xtl_checkout.insert_account_order($1,$2,$3,$4,$5,$6,$7,$8)",[qa,"comanda-fixture-A","Comanda QA","51999999912",JSON.stringify([{quantity:1}]),"",1000,"c".repeat(64)]),denied);
     await notifyRestricted.end();
     await testCompatibility(c,checkoutOptions);
+    await testNightly(c,database);
     await reader.end();
   } else
     await c.query(

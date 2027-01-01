@@ -18,6 +18,8 @@
     "XTL_NOTIFY_ENABLED": "false",
     "XTL_NOTIFY_AFTER_COMMIT": "false",
     "XTL_CRON_OWNER": "disabled",
+    "XTL_NIGHTLY_ENABLED": "false",
+    "XTL_NIGHTLY_SANDBOX": "false",
     "XTL_CHECKOUT_SANDBOX": "false",
     "DIGITAL_ORDERS_ENABLED": "true",
     "VERCEL_ENV": "preview",

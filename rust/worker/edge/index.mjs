@@ -19,7 +19,9 @@ export default {
   async scheduled(event,env,ctx) {
     if (event.cron === '* * * * *' && env.XTL_NOTIFY_ENABLED === 'true')
       return new RustWorker(ctx,env).scheduled(event);
-    if (event.cron === '0 3 * * *') await nightly(env);
+    if (event.cron === '5 2 * * *' && env.XTL_NIGHTLY_ENABLED === 'true')
+      return new RustWorker(ctx,env).scheduled(event);
+    if (event.cron === '0 3 * * *' && env.XTL_NIGHTLY_ENABLED !== 'true') await nightly(env);
   },
 };
 

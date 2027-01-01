@@ -8,13 +8,18 @@ mod reads;
 mod store;
 mod sandbox_hook;
 mod telegram;
+mod nightly;
 mod panel_reads;
 mod treasury;
 mod panel_store;
 
 #[event(scheduled)]
-pub async fn scheduled(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
-    if env.var("XTL_CRON_OWNER").is_ok_and(|v| v.to_string() == "cloudflare")
+pub async fn scheduled(event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
+    if event.cron()=="5 2 * * *" {
+        if nightly::process(&env).await.is_err() {console_error!("nightly_reconciliation_required");}
+        return;
+    }
+    if event.cron()=="* * * * *" && env.var("XTL_CRON_OWNER").is_ok_and(|v| v.to_string() == "cloudflare")
         && env.var("XTL_NOTIFY_ENABLED").is_ok_and(|v| v.to_string() == "true")
     {
         if !matches!(telegram::process(&env).await, Ok(r) if r.status_code() == 200) {

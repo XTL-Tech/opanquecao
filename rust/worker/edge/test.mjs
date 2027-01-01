@@ -30,6 +30,7 @@ for(const raw of ['null','[]','bad json']) assert.equal((await call('backoffice'
 assert.equal((await call('backoffice',post('a'.repeat(120001)))).status,413);
 assert.equal((await call('asaas-sandbox')).status,503);
 assert.equal((await call('telegram-approval?sector=bad')).status,404);
+assert.equal((await call('telegram-approval',{}, {...env,XTL_NIGHTLY_ENABLED:'true'})).status,503);
 assert.equal((await call('telegram-approval?setup=1',post('{}','https://other.invalid'))).status,403);
 const logout = post('{"action":"logout"}');
 logout.headers.cookie = 'better-auth.session=one; other=two; neon-auth.session=three';

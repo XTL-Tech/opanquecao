@@ -49,6 +49,9 @@ export async function operations(request, env, native) {
   const route = handlers.get(url.pathname);
   if (!route) return error(404, 'Recurso não encontrado.');
   const [handler, flag] = route;
+  // One owner for the automatic summary. Query-based operations stay independent.
+  if (handler === telegram && request.method === 'GET' && url.search === '' && env.XTL_NIGHTLY_ENABLED === 'true')
+    return error(503, 'Resumo automático sob responsabilidade do Worker Rust.');
   if (env[flag] !== 'true') {
     if (handler === panel && request.method === 'GET' &&
         (url.search === '' || url.search === '?action=status'))
