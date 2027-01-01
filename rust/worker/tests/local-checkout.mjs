@@ -8,7 +8,7 @@ const tmp = process.argv[2];
 const trackingSQL =
   "SELECT status FROM xtl_delivery.status_for($1::uuid) AS t(status) WHERE status IS NOT NULL";
 // Only the exact read contract is accepted. Never run arbitrary HTTP-supplied SQL.
-async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL) {
+async function test(c, url, reader, accountURL, notifyURL, paymentURL, panelURL, playlistURL, catalogURL, otpURL, catalogWriteURL, dataURL, storeReadURL, storeWriteURL, dashboardURL, liteReadURL, feeURL) {
   const token = randomBytes(20).toString("hex");
   const trackingURL =
     "postgres://tracker:" + token + "@fixture.local.neon.tech/test";
@@ -176,6 +176,8 @@ export default worker`,
               XTL_PANEL_DASHBOARD_DATABASE_URL: dashboardURL,
               XTL_PANEL_LITE_READ_ENABLED: "true",
               XTL_PANEL_LITE_READ_DATABASE_URL: liteReadURL,
+              XTL_PANEL_FEE_WRITE_ENABLED: "true",
+              XTL_PANEL_FEE_WRITE_DATABASE_URL: feeURL,
               XTL_PANEL_STORE_READ_ENABLED: "true",
               XTL_PANEL_STORE_WRITE_ENABLED: "true",
               XTL_PANEL_STORE_READ_DATABASE_URL: storeReadURL,
@@ -487,6 +489,25 @@ export default worker`,
     const otherHistory=await panel("account_history&subject=beta",staff);
     assert.equal(otherHistory.status,200);
     assert.deepEqual((await otherHistory.json()).orders,[]);
+    // Synthetic fee changes only; authorization, stale confirmation and atomic audit.
+    const fee=(body,cookie=staff)=>mutate({action:"order_fee",id:delivery.requestId,...body},cookie);
+    assert.equal((await fee({feeCents:1200},"__Host-dpc_0102=customer")).status,401);
+    assert.equal((await fee({feeCents:-1})).status,400);
+    assert.equal((await fee({feeCents:1200,id:"bad"})).status,400);
+    assert.equal((await fee({feeCents:1200,id:"11111111-1111-4111-8111-111111111111"})).status,404);
+    const results=await Promise.all([fee({feeCents:1200,expectedStatus:"awaiting_acceptance",expectedFee:1000}),
+      fee({feeCents:1400,expectedStatus:"awaiting_acceptance",expectedFee:1000})]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+    const newFee=(await results.find(r=>r.status===200).json()).order;
+    assert.ok([1200,1400].includes(newFee.delivery_fee_cents));
+    assert.equal(newFee.payload_sha256,undefined);
+    assert.equal(newFee.status,"awaiting_acceptance");
+    assert.equal(newFee.payment_status,"pending");
+    assert.equal((await fee({feeCents:1000,expectedStatus:"awaiting_acceptance",expectedFee:1000})).status,409);
+    assert.equal((await fee({feeCents:1000,expectedStatus:"awaiting_acceptance",expectedFee:newFee.delivery_fee_cents})).status,200);
+    const savedFee=(await c.query("SELECT delivery_fee_cents,updated_by,payment_status FROM dp.orders WHERE request_id=$1",[delivery.requestId])).rows[0];
+    assert.deepEqual(savedFee,{delivery_fee_cents:1000,updated_by:"staff-fixture",payment_status:"pending"});
+    assert.ok((await c.query("SELECT 1 FROM dp.order_events WHERE request_id=$1 AND actor_id='staff-fixture'",[delivery.requestId])).rowCount>=2);
     const panelEvents=await panel("events&id="+delivery.requestId,staff);
     assert.equal(panelEvents.status,200);
     const adminEvents=(await panelEvents.json()).events;
@@ -496,6 +517,7 @@ export default worker`,
     await c.query("UPDATE dp.staff SET active=false WHERE user_id='staff-fixture'");
     assert.equal((await panel("orders",staff)).status,403);
     assert.equal((await panel("dashboard",staff)).status,403);
+    assert.equal((await fee({feeCents:1300})).status,403);
     assert.equal((await panel("delivery_map",staff)).status,403);
     assert.equal((await panel("account_history&subject=alpha",staff)).status,403);
     assert.equal((await call("orders", null, customer("beta"))).json.orders.length, 0);
@@ -553,7 +575,7 @@ export default worker`,
           "select (select count(*)::int from dp.orders) orders,(select count(*)::int from dp.order_events) events,(select count(*)::int from dp.xtl_order_outbox where state='pending') pending",
         )
       ).rows,
-      [{ orders: 2, events: 2, pending: 2 }],
+      [{ orders: 2, events: 4, pending: 2 }], // two original events + two successful fee edits
     );
     // Start a new sign-in window in the disposable database only.
     await c.query("UPDATE dp.customer_otp_limits SET requested_at=now()-interval '2 minutes'");
@@ -672,6 +694,10 @@ export default worker`,
     assert.equal(await post(pickup),200);
     assert.equal(await post({...pickup,fulfillment:{type:"table",table:"3"}}),409);
     await track(pickup.requestId,200);
+    await c.query("UPDATE dp.staff SET active=true WHERE user_id='staff-fixture'");
+    assert.equal((await fee({feeCents:100})).status,400); // accepted and paid delivery
+    assert.equal((await fee({id:pickup.requestId,feeCents:100})).status,400);
+    await c.query("UPDATE dp.staff SET active=false WHERE user_id='staff-fixture'");
     assert.equal(await notify(),"sent");
     assert.equal(await notify(),"empty");
     assert.deepEqual((await c.query(
@@ -801,6 +827,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("rust/worker/hml/121_panel_store.sql"));
     await c.query(read("rust/worker/hml/122_panel_dashboard.sql"));
     await c.query(read("rust/worker/hml/123_panel_lite_read.sql"));
+    await c.query(read("rust/worker/hml/124_panel_fee.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role) VALUES('staff-fixture','owner@example.test','manager')");
     await c.query("INSERT INTO dp.ad_contracts(slot,advertiser,contract_ref,contact,starts_on,ends_on,due_on,amount_cents,state,headline,description,created_by,updated_by) VALUES(2,'Fixture','fixture','private',current_date-1,current_date+1,current_date,100,'active','Fixture','Synthetic ad','fixture','fixture')");
     const panelPass=randomBytes(16).toString("hex"), playlistPass=randomBytes(16).toString("hex"), catalogPass=randomBytes(16).toString("hex");
@@ -840,6 +867,19 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     assert.equal((await liteReadClient.query("SELECT xtl_panel_lite.read('staff-fixture','owner@example.test','account_history','{\"subject\":\"x\"}') AS result")).rows[0].result.status,400);
 
     await liteReadClient.end();
+    const feePass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE fee_fixture LOGIN PASSWORD '"+feePass+"'; GRANT USAGE ON SCHEMA xtl_panel_fee TO fee_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_fee.change_fee(text,text,text,integer,boolean,text,integer) TO fee_fixture");
+    const feeClient=await db(database,"fee_fixture",feePass);
+    await assert.rejects(feeClient.query("SELECT * FROM dp.orders"),denied);
+    await assert.rejects(feeClient.query("UPDATE dp.orders SET delivery_fee_cents=0"),denied);
+    await assert.rejects(feeClient.query("SELECT * FROM dp.staff"),denied);
+    assert.equal((await feeClient.query("SELECT xtl_panel_fee.change_fee('missing','owner@example.test','12345678-1234-4123-8123-123456789abc',100,false,NULL,NULL) AS result")).rows[0].result.status,403);
+    await c.query("UPDATE dp.staff SET role='attendant' WHERE user_id='staff-fixture'");
+    assert.equal((await feeClient.query("SELECT xtl_panel_fee.change_fee('staff-fixture','owner@example.test','12345678-1234-4123-8123-123456789abc',100,false,NULL,NULL) AS result")).rows[0].result.status,403);
+    await c.query("UPDATE dp.staff SET role='manager' WHERE user_id='staff-fixture'");
+    assert.equal((await feeClient.query("SELECT xtl_panel_fee.change_fee('staff-fixture','owner@example.test','12345678-1234-4123-8123-123456789abc',10001,false,NULL,NULL) AS result")).rows[0].result.status,400);
+    await feeClient.end();
+
     const dataPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE data_fixture LOGIN PASSWORD '"+dataPass+"'; GRANT USAGE ON SCHEMA xtl_panel_data TO data_fixture; GRANT EXECUTE ON FUNCTION xtl_panel_data.read(text,text,text,jsonb,boolean) TO data_fixture");
     const dataClient=await db(database,"data_fixture",dataPass);
@@ -891,6 +931,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       "postgres://store_writer_fixture:" + storeWritePass + "@127.0.0.1:55433/" + database,
       "postgres://dashboard_fixture:" + dashPass + "@127.0.0.1:55433/" + database,
       "postgres://lite_read_fixture:" + liteReadPass + "@127.0.0.1:55433/" + database,
+      "postgres://fee_fixture:" + feePass + "@127.0.0.1:55433/" + database,
     );
     // Claim concurrently in independent transactions without contacting any provider.
     const a = await db(database, "notifier", notifyPass);

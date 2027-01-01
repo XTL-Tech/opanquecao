@@ -53,3 +53,13 @@ const routed=await operations(new Request(origin+'/api/backoffice',logout),env,n
 assert.equal(routed.status,200);
 assert.equal(nativeLogout,true);
 console.log('PASS native logout dispatch after bounded body and origin checks');
+let nativeFee=false;
+const feeRequest=post(JSON.stringify({action:'order_fee',id:'12345678-1234-4123-8123-123456789abc',feeCents:1000}));
+const feeRouted=await operations(new Request(origin+'/api/backoffice',feeRequest),env,async request=>{
+  nativeFee=true;
+  assert.equal((await request.json()).action,'order_fee');
+  return Response.json({order:{delivery_fee_cents:1000}});
+});
+assert.equal(feeRouted.status,200);
+assert.equal(nativeFee,true);
+console.log('PASS native order fee dispatch');

@@ -269,6 +269,49 @@ fn formatted_price(raw:&Value)->Option<String>{
     Some(format!("R$ {},{:02}",cents/100,cents%100))
 }
 
+// Only the established lite/digital administrative delivery-fee operation.
+type FeeArgs<'a> = (&'a str, i32, bool, Option<&'a str>, Option<i32>);
+fn fee_args(body: &Value) -> Option<FeeArgs<'_>> {
+    let id=body["id"].as_str().filter(|id|valid_panel_uuid(id))?;
+    let cents=|v:&Value|v.as_i64().and_then(|n|i32::try_from(n).ok()).filter(|n|(0..=10000).contains(n));
+    let fee=cents(&body["feeCents"])?;
+    if let Some(status)=body.get("expectedStatus") {
+        let status=status.as_str().filter(|s|!s.is_empty()&&s.len()<=32)?;
+        let expected=body.get("expectedFee")?;
+        let expected=if expected.is_null(){None}else{Some(cents(expected)?)};
+        Some((id,fee,true,Some(status),expected))
+    } else {Some((id,fee,false,None,None))}
+}
+async fn change_fee(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
+    if !enabled(env,"XTL_PANEL_FEE_WRITE_ENABLED") {return fail(503,DOWN);}
+    if !enabled(env,"LITE_ADMIN_ENABLED")&&!enabled(env,"DIGITAL_ORDERS_ENABLED") {
+        return fail(403,"Acesso restrito à administração.");
+    }
+    let actor=match actor(req,env,site).await? {Ok(actor)=>actor,Err(response)=>return Ok(response)};
+    if !matches!(actor["role"].as_str(),Some("admin"|"manager")) {
+        return fail(403,"Acesso restrito à administração.");
+    }
+    let (Some(actor_id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else {return fail(503,DOWN);};
+    if body.to_string().len()>30000 {return fail(400,"Dados inválidos ou muito extensos.");}
+    let Some((order_id,fee,confirmed,expected_status,expected_fee))=fee_args(body) else {
+        return fail(400,"Dados de frete inválidos.");
+    };
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_FEE_WRITE_DATABASE_URL").await else {return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_fee.change_fee($1,$2,$3,$4,$5,$6,$7)",
+        &[&actor_id,&owner,&order_id,&fee,&confirmed,&expected_status,&expected_fee]).await else {return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else {return fail(503,DOWN);};
+    match result["status"].as_u64(){
+        Some(200) if result["order"]["request_id"].as_str().is_some_and(|id|id.eq_ignore_ascii_case(order_id))
+            && result["order"]["delivery_fee_cents"].as_i64()==Some(i64::from(fee))
+            =>reads::reply(200,json!({"order":result["order"]})),
+        Some(400)=>fail(400,"Taxa só pode ser definida antes do aceite da entrega."),
+        Some(403)=>fail(403,"Acesso restrito à administração."),
+        Some(404)=>fail(404,"Pedido não encontrado."),
+        Some(409)=>fail(409,"O pedido mudou. Abra a fila e confira antes de confirmar."),
+        _=>fail(503,DOWN),
+    }
+}
+
 async fn change_catalog(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
     if !enabled(env,"XTL_PANEL_CATALOG_WRITE_ENABLED") {return fail(503,DOWN);}
     if !env.var("CATALOG_SOURCE").is_ok_and(|v|v.to_string()=="neon"){return fail(409,"Cardápio não vinculado ao banco.");}
@@ -500,6 +543,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         let Ok(stream)=req.stream() else {return fail(400,"Dados inválidos.");};
         let Some(body)=reads::bounded(stream,120000).await else {return fail(400,"Dados inválidos.");};
         if body["action"]=="logout" {return logout(&req,env,&site).await;}
+        if body["action"]=="order_fee" {return change_fee(&req,env,&site,&body).await;}
         if body["action"]=="store_operations_save" {return panel_store(&req,env,&site,Some(&body)).await;}
         if matches!(body["action"].as_str(),Some("catalog_price"|"catalog_availability")) {return change_catalog(&req,env,&site,&body).await;}
         return staff_auth(env,&site,body).await;
@@ -529,6 +573,21 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fee_input_preserves_legacy_bounds_and_confirmation() {
+        let id="12345678-1234-4123-8123-123456789abc";
+        let body=json!({"id":id,"feeCents":0});
+        assert_eq!(fee_args(&body),Some((id,0,false,None,None)));
+        let body=json!({"id":id,"feeCents":10000,"expectedStatus":"awaiting_acceptance","expectedFee":null});
+        assert_eq!(fee_args(&body),Some((id,10000,true,Some("awaiting_acceptance"),None)));
+        let body=json!({"id":id,"feeCents":1200,"expectedStatus":"awaiting_acceptance","expectedFee":1000});
+        assert_eq!(fee_args(&body),Some((id,1200,true,Some("awaiting_acceptance"),Some(1000))));
+        for val in [json!(-1),json!(10001),json!("100"),json!(12.5),Value::Null] {
+            assert!(fee_args(&json!({"id":id,"feeCents":val})).is_none());
+        }
+        assert!(fee_args(&json!({"id":"bad","feeCents":100})).is_none());
+        assert!(fee_args(&json!({"id":id,"feeCents":100,"expectedStatus":"accepted"})).is_none());
+    }
     #[test]
     fn lite_queries_reject_invalid_subject_and_ignore_extra_map_args() {
         let url=Url::parse("https://hml.invalid/api/backoffice?action=account_history&subject=fixture-alpha").unwrap();
