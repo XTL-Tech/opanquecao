@@ -36,7 +36,7 @@ fn enabled(env:&Env)->bool{
     ["XTL_TELEGRAM_ENABLED","XTL_TELEGRAM_CALLBACK_SANDBOX","XTL_TELEGRAM_PAIRING_SANDBOX","XTL_TELEGRAM_QA_SANDBOX"].iter().all(|k|env.var(k).is_ok_and(|v|v.to_string()=="true"))
 }
 async fn provider(token:&str,method:&str,payload:Value)->Option<Value>{
-    if !matches!(method,"sendMessage"|"editMessageText"|"answerCallbackQuery"){return None;}
+    if !matches!(method,"sendMessage"|"editMessageText"|"answerCallbackQuery"|"deleteMessage"){return None;}
     let headers=Headers::new();headers.set("content-type","application/json").ok()?;
     let (data,_)=super::checkout_identity::exchange(&format!("https://api.telegram.org/bot{token}/{method}"),Method::Post,headers,Some(payload)).await.ok()?;
     if data["ok"]!=true{return None;}data.get("result").cloned()
@@ -60,6 +60,37 @@ pub(super) async fn launch(env:&Env,actor:&str,email:&str,token:&str)->worker::R
         .is_ok_and(|r|r.try_get::<_,bool>(0).unwrap_or(false));
     if !recorded||message.is_none(){return error(503,"Envio não confirmado. Confira o grupo antes de repetir.");}
     super::reads::reply(200,json!({"id":id,"reference":ref_code(id),"messageConfirmed":true,"imageConfirmed":false}))
+}
+fn deletion_confirmed(value:Option<&Value>)->bool{value==Some(&json!(true))}
+pub(super) async fn cleanup(env:&Env,actor:&str,email:&str,token:&str)->worker::Result<Response>{
+    if !enabled(env)||!env.var("XTL_TELEGRAM_QA_CLEANUP_SANDBOX").is_ok_and(|v|v.to_string()=="true"){return error(503,"Limpeza indisponível neste ambiente.");}
+    let Some(chat)=env.secret("TELEGRAM_CHAT_ID").ok().and_then(|s|s.to_string().parse::<i64>().ok()).filter(|n|(-SAFE..=-1).contains(n))else{return error(503,"Grupo de teste indisponível.");};
+    let Ok(db)=super::postgres::connect(env,"XTL_TELEGRAM_QA_CLEANUP_DATABASE_URL").await else{return error(503,"Limpeza indisponível.");};
+    let Ok(row)=db.query_one("SELECT xtl_qa_cleanup.reserve($1,$2,$3)",&[&actor,&email,&chat]).await else{return error(503,"Limpeza indisponível.");};
+    let Ok(r)=row.try_get::<_,Value>(0)else{return error(503,"Limpeza indisponível.");};
+    if r["status"]==403{return error(403,"Vincule uma conta de gestor antes da limpeza.");}
+    let Some(claims)=r["claims"].as_array().filter(|v|v.len()<=10)else{return error(503,"Reserva não confirmada.");};
+    let mut valid=Vec::with_capacity(claims.len());
+    for claim in claims{
+        let Some(id)=claim["removal_id"].as_str().filter(|s|opanquecao_core::commerce::request_id(s))else{return error(503,"Reserva não confirmada.");};
+        let Some(mid)=claim["message_id"].as_i64().filter(|n|(1..=SAFE).contains(n))else{return error(503,"Reserva não confirmada.");};
+        valid.push((id,mid));
+    }
+    use futures_util::{stream,StreamExt};
+    let results=stream::iter(valid.into_iter().map(|(id,mid)|{
+        let db=&db;
+        async move{
+            let confirmation=provider(token,"deleteMessage",json!({"chat_id":chat,"message_id":mid})).await;
+            let deleted=deletion_confirmed(confirmation.as_ref());
+            let state=if deleted{"removed"}else{"uncertain"};
+            let recorded=db.query_one("SELECT xtl_qa_cleanup.finish($1::text::uuid,$2,$3,$4)",&[&id,&chat,&mid,&state]).await
+                .is_ok_and(|r|r.try_get::<_,bool>(0).unwrap_or(false));
+            deleted&&recorded
+        }
+    })).buffer_unordered(3).collect::<Vec<_>>().await;
+    let removed=results.iter().filter(|v|**v).count();
+    let uncertain=results.len()-removed;
+    super::reads::reply(if uncertain==0{200}else{503},json!({"removed":removed,"uncertain":uncertain}))
 }
 pub(super) async fn callback(env:&Env,data:&Value,chat:i64,token:&str)->std::result::Result<bool,u16>{
     if !enabled(env){return Ok(false);}
@@ -101,5 +132,17 @@ mod tests{
         let p=parse(&q,-1001234567890,1).unwrap();assert_eq!(p.mid,42);assert_eq!(p.sender,123);assert_eq!(p.action,"accept");
         assert!(parse(&q,-1001234567891,1).is_none());assert!(parse(&q,-1001234567890,2).is_none());
         let mut bad=q;bad["callback_query"]["data"]=json!("qa:pay_pix:a1234567-1111-4111-8111-111111111111");assert!(parse(&bad,-1001234567890,1).is_none());
+    }
+}
+
+#[cfg(test)]
+mod cleanup_tests{
+    use super::*;
+    #[test]
+    fn deletion_receipt_is_exact_boolean(){
+        assert!(deletion_confirmed(Some(&json!(true))));
+        assert!(!deletion_confirmed(Some(&json!({"ok":true}))));
+        assert!(!deletion_confirmed(Some(&json!("true"))));
+        assert!(!deletion_confirmed(None));
     }
 }

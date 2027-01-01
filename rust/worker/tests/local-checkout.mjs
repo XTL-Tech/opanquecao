@@ -84,6 +84,11 @@ globalThis.fetch=async req=>{
    const method=req.url.split('/').at(-1),b=await req.json()
    if(req.method!=='POST')return Response.json({ok:false},{status:400})
    if(method==='answerCallbackQuery')return Response.json({ok:true,result:true})
+   if(method==='deleteMessage'){
+     if(b.chat_id!==-1001234567890||b.message_id!==92)return Response.json({ok:false},{status:400})
+     qaCalls.push({method,message_id:b.message_id})
+     return Response.json({ok:true,result:true})
+   }
    if(b.chat_id!==-1001234567890||!b.text.includes('NÃO PRODUZIR')||!b.text.includes('NÃO COBRAR')||!b.text.includes('NÃO ENTREGAR'))return Response.json({ok:false})
    if(method==='sendMessage'&&b.protect_content!==true)return Response.json({ok:false})
    if(method==='editMessageText'&&b.message_id!==92)return Response.json({ok:false})
@@ -1195,7 +1200,7 @@ export default class extends worker {
   }
   return options;
 }
-async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, consoleURL, pairingURL, panelReadURL, qaURL) {
+async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, consoleURL, pairingURL, panelReadURL, qaURL, qaCleanupURL) {
   const worker = options.workers[0];
   // Miniflare v5 keeps bindings under worker.config.env. Preserve the
   // original options and build a distinct compatibility fixture.
@@ -1209,6 +1214,7 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     XTL_CRON_OWNER:"cloudflare",XTL_STORE_NOTICE_ENABLED:"true",XTL_STORE_NOTICE_SANDBOX:"true",
     XTL_STORE_NOTICE_DATABASE_URL:noticeURL,XTL_STORE_NOTICE_CHAT_ID:"-1001234567890",XTL_STORE_NOTICE_BOT_TOKEN:"1:"+"a".repeat(35),
     XTL_TELEGRAM_PANEL_READ_SANDBOX:"true",XTL_TELEGRAM_PANEL_READ_DATABASE_URL:panelReadURL,
+    XTL_TELEGRAM_QA_CLEANUP_SANDBOX:"true",XTL_TELEGRAM_QA_CLEANUP_DATABASE_URL:qaCleanupURL,
     XTL_TELEGRAM_QA_SANDBOX:"true",XTL_TELEGRAM_QA_DATABASE_URL:qaURL,
     XTL_TELEGRAM_PAIRING_SANDBOX:"true",XTL_TELEGRAM_PAIR_DATABASE_URL:pairingURL,
     XTL_ASAAS_CONSOLE_ENABLED:"true",XTL_ASAAS_CONSOLE_NATIVE_SANDBOX:"true",XTL_ASAAS_CONSOLE_DATABASE_URL:consoleURL,ASAAS_SANDBOX_API_KEY:"fixture-console-only"
@@ -1418,6 +1424,15 @@ async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, c
     assert.equal(qaMessages.at(-1).method,"editMessageText");assert.match(qaMessages.at(-1).text,/Concluído/);
     assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.orders")).rows[0].n,orderCountBeforeQA);
     console.log("PASS synthetic QA launch and receipt bound transitions, no commercial order or charge");
+    await c.query("INSERT INTO dp.telegram_qa_removals(id,message_id,created_at) VALUES(gen_random_uuid(),92,now()),(gen_random_uuid(),999,now())");
+    assert.equal((await setup({action:"clean_qa"})).status,400);
+    const cleaned=await setup({action:"clean_qa",confirmed:true});assert.equal(cleaned.status,200);
+    assert.deepEqual(await cleaned.json(),{removed:1,uncertain:0});
+    assert.deepEqual(await (await setup({action:"clean_qa",confirmed:true})).json(),{removed:0,uncertain:0});
+    const deletions=(await (await mf.dispatchFetch(origin+"/__qa/qa-calls")).json()).filter(x=>x.method==="deleteMessage");
+    assert.deepEqual(deletions,[{method:"deleteMessage",message_id:92}]);
+    assert.deepEqual((await c.query("SELECT message_id::int,removed_at IS NOT NULL AS removed FROM dp.telegram_qa_removals ORDER BY message_id")).rows,[{message_id:92,removed:true},{message_id:999,removed:false}]);
+    console.log("PASS cleanup only queued QA with verified receipt, exact Telegram confirmation and no duplicate");
     assert.equal((await redeem()).status,200);
     assert.equal((await setup({action:"revoke"})).status,400);
     assert.equal((await setup({action:"revoke",confirmed:true})).status,200);
@@ -2001,6 +2016,8 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("rust/worker/hml/151_telegram_daily_summary.sql"));
     await c.query(read("neon/migrations/118_telegram_qa_orders.sql"));
     await c.query(read("rust/worker/hml/152_telegram_qa_single.sql"));
+    await c.query(read("neon/migrations/130_telegram_panel.sql"));
+    await c.query(read("rust/worker/hml/153_telegram_qa_cleanup.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role,active) VALUES('service:telegram-group','telegram-group@service.invalid','manager',true) ON CONFLICT DO NOTHING");
     await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint),xtl_notify.order_message(uuid) TO xtl_notify_access");
     const callbackPass=randomBytes(16).toString("hex");
@@ -2063,7 +2080,15 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       await assert.rejects(qaRestricted.query("SELECT * FROM dp.telegram_qa_orders"),denied);
       assert.equal((await qaRestricted.query("SELECT xtl_tg_qa.reserve('missing','owner@example.test',-1001234567890) AS r")).rows[0].r.status,403);
     }finally{await qaRestricted.end();}
-    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database,"postgres://store_notice_fixture:"+noticePass+"@127.0.0.1:55433/"+database,"postgres://asaas_console_fixture:"+consolePass+"@127.0.0.1:55433/"+database,"postgres://telegram_pair_fixture:"+pairPass+"@127.0.0.1:55433/"+database,"postgres://telegram_panel_read_fixture:"+panelReadPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_fixture:"+qaPass+"@127.0.0.1:55433/"+database);
+    const qaCleanupPass=randomBytes(16).toString("hex");
+    await c.query("CREATE ROLE telegram_qa_cleanup_fixture LOGIN PASSWORD '"+qaCleanupPass+"'; GRANT USAGE ON SCHEMA xtl_qa_cleanup TO telegram_qa_cleanup_fixture; GRANT EXECUTE ON FUNCTION xtl_qa_cleanup.reserve(text,text,bigint),xtl_qa_cleanup.finish(uuid,bigint,bigint,text) TO telegram_qa_cleanup_fixture");
+    const qaCleanupRestricted=await db(database,"telegram_qa_cleanup_fixture",qaCleanupPass);
+    try{
+      await assert.rejects(qaCleanupRestricted.query("SELECT * FROM dp.telegram_qa_removals"),denied);
+      await assert.rejects(qaCleanupRestricted.query("DELETE FROM dp.orders"),denied);
+      assert.equal((await qaCleanupRestricted.query("SELECT xtl_qa_cleanup.reserve('missing','owner@example.test',-1001234567890) AS r")).rows[0].r.status,403);
+    }finally{await qaCleanupRestricted.end();}
+    await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database,"postgres://store_notice_fixture:"+noticePass+"@127.0.0.1:55433/"+database,"postgres://asaas_console_fixture:"+consolePass+"@127.0.0.1:55433/"+database,"postgres://telegram_pair_fixture:"+pairPass+"@127.0.0.1:55433/"+database,"postgres://telegram_panel_read_fixture:"+panelReadPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_fixture:"+qaPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_cleanup_fixture:"+qaCleanupPass+"@127.0.0.1:55433/"+database);
     await testNightly(c,database);
     await reader.end();
   } else
