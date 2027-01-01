@@ -159,3 +159,11 @@ const costVoidResponse=await operations(new Request(origin+'/api/backoffice',cos
 });
 assert.equal(costVoidResponse.status,200);
 assert.equal((await operations(new Request(origin+'/api/backoffice',costVoidRequest),env)).status,503);
+const treasuryUrl=origin+'/api/backoffice?action=treasury&cnpj=12345678000195';
+let treasuryNative=false;
+const treasuryResponse=await operations(new Request(treasuryUrl),env,async request=>{
+ treasuryNative=true;assert.equal(new URL(request.url).searchParams.get('cnpj'),'12345678000195');return Response.json({rows:[]});
+});
+assert.equal(treasuryResponse.status,200);assert.equal(treasuryNative,true);
+assert.equal((await operations(new Request(treasuryUrl),env)).status,503);
+assert.equal((await operations(new Request(treasuryUrl+'&cnpj=11222333000181'),env,async()=>Response.json({}))).status,400);

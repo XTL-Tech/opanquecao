@@ -63,7 +63,7 @@ export async function operations(request, env, native) {
     if (Object.hasOwn(query,key)) return error(400, 'Parâmetro repetido.');
     query[key] = value;
   }
-  if (handler === panel && method === 'GET' && ['ingredient_purchases','operating_costs'].includes(query.action)) return native ? native(request) : error(503);
+  if (handler === panel && method === 'GET' && ['ingredient_purchases','operating_costs','treasury'].includes(query.action)) return native ? native(request) : error(503);
   if (method === 'POST' && (handler !== telegram || query.setup === '1') &&
       request.headers.get('origin') !== url.origin) return error(403, 'Origem inválida.');
   const body = method === 'POST' ? await readBody(request, handler === telegram ? 262144 : 120000) : undefined;

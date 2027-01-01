@@ -1,0 +1,483 @@
+[
+  {
+    "rows": [
+      {
+        "kind": "loan",
+        "due_on": "2026-12-13",
+        "remaining_cents": "2000",
+        "remaining_principal": "1800",
+        "description": "Parcela"
+      },
+      {
+        "kind": "receivable",
+        "due_on": "2026-12-13",
+        "remaining_cents": "50000",
+        "remaining_principal": "50000",
+        "description": "receivable"
+      },
+      {
+        "kind": "supplier",
+        "due_on": "2026-12-18",
+        "remaining_cents": "9000",
+        "remaining_principal": "9000",
+        "description": "supplier"
+      },
+      {
+        "kind": "other_payable",
+        "due_on": null,
+        "remaining_cents": "1000",
+        "remaining_principal": "1000",
+        "description": "other_payable"
+      }
+    ],
+    "snap": {
+      "amount_cents": "10000",
+      "reserve_cents": "3000"
+    },
+    "today": "2026-12-14",
+    "stale": false,
+    "expected": {
+      "payables": 12000,
+      "receivables": 50000,
+      "loanPrincipal": 1800,
+      "overdue": 2000,
+      "points": [
+        {
+          "days": 0,
+          "date": "2026-12-14",
+          "balanceCents": 8000,
+          "inCents": 0,
+          "outCents": 2000,
+          "minimumCents": 8000
+        },
+        {
+          "days": 7,
+          "date": "2026-12-21",
+          "balanceCents": -1000,
+          "inCents": 0,
+          "outCents": 11000,
+          "minimumCents": -1000
+        },
+        {
+          "days": 30,
+          "date": "2027-01-13",
+          "balanceCents": -1000,
+          "inCents": 0,
+          "outCents": 11000,
+          "minimumCents": -1000
+        },
+        {
+          "days": 60,
+          "date": "2027-02-12",
+          "balanceCents": -1000,
+          "inCents": 0,
+          "outCents": 11000,
+          "minimumCents": -1000
+        },
+        {
+          "days": 90,
+          "date": "2027-03-14",
+          "balanceCents": -1000,
+          "inCents": 0,
+          "outCents": 11000,
+          "minimumCents": -1000
+        }
+      ],
+      "alerts": [
+        {
+          "level": "critical",
+          "code": "overdue",
+          "message": "Parcela — pagamento vencido"
+        },
+        {
+          "level": "critical",
+          "code": "cash_negative",
+          "message": "Déficit previsto em até 90 dias (saídas antes das entradas do mesmo dia)."
+        },
+        {
+          "level": "warning",
+          "code": "overdue",
+          "message": "receivable — recebimento vencido"
+        },
+        {
+          "level": "warning",
+          "code": "due_soon",
+          "message": "supplier — vence nos próximos 7 dias"
+        },
+        {
+          "level": "warning",
+          "code": "no_due",
+          "message": "1 registro(s) sem vencimento: projeção incompleta."
+        }
+      ]
+    }
+  },
+  {
+    "rows": [
+      {
+        "kind": "supplier",
+        "due_on": "2026-12-14",
+        "remaining_cents": "12000",
+        "remaining_principal": "12000",
+        "description": "supplier"
+      },
+      {
+        "kind": "receivable",
+        "due_on": "2026-12-14",
+        "remaining_cents": "12000",
+        "remaining_principal": "12000",
+        "description": "receivable"
+      }
+    ],
+    "snap": {
+      "amount_cents": "10000",
+      "reserve_cents": "3000"
+    },
+    "today": "2026-12-14",
+    "stale": false,
+    "expected": {
+      "payables": 12000,
+      "receivables": 12000,
+      "loanPrincipal": 0,
+      "overdue": 0,
+      "points": [
+        {
+          "days": 0,
+          "date": "2026-12-14",
+          "balanceCents": 10000,
+          "inCents": 12000,
+          "outCents": 12000,
+          "minimumCents": -2000
+        },
+        {
+          "days": 7,
+          "date": "2026-12-21",
+          "balanceCents": 10000,
+          "inCents": 12000,
+          "outCents": 12000,
+          "minimumCents": -2000
+        },
+        {
+          "days": 30,
+          "date": "2027-01-13",
+          "balanceCents": 10000,
+          "inCents": 12000,
+          "outCents": 12000,
+          "minimumCents": -2000
+        },
+        {
+          "days": 60,
+          "date": "2027-02-12",
+          "balanceCents": 10000,
+          "inCents": 12000,
+          "outCents": 12000,
+          "minimumCents": -2000
+        },
+        {
+          "days": 90,
+          "date": "2027-03-14",
+          "balanceCents": 10000,
+          "inCents": 12000,
+          "outCents": 12000,
+          "minimumCents": -2000
+        }
+      ],
+      "alerts": [
+        {
+          "level": "critical",
+          "code": "due_today",
+          "message": "supplier — vence hoje"
+        },
+        {
+          "level": "critical",
+          "code": "cash_negative",
+          "message": "Déficit previsto em até 90 dias (saídas antes das entradas do mesmo dia)."
+        },
+        {
+          "level": "warning",
+          "code": "due_soon",
+          "message": "receivable — vence nos próximos 7 dias"
+        }
+      ]
+    }
+  },
+  {
+    "rows": [
+      {
+        "kind": "supplier",
+        "due_on": "2026-12-14",
+        "remaining_cents": "8000",
+        "remaining_principal": "8000",
+        "description": "supplier"
+      }
+    ],
+    "snap": {
+      "amount_cents": "10000",
+      "reserve_cents": "3000"
+    },
+    "today": "2026-12-14",
+    "stale": false,
+    "expected": {
+      "payables": 8000,
+      "receivables": 0,
+      "loanPrincipal": 0,
+      "overdue": 0,
+      "points": [
+        {
+          "days": 0,
+          "date": "2026-12-14",
+          "balanceCents": 2000,
+          "inCents": 0,
+          "outCents": 8000,
+          "minimumCents": 2000
+        },
+        {
+          "days": 7,
+          "date": "2026-12-21",
+          "balanceCents": 2000,
+          "inCents": 0,
+          "outCents": 8000,
+          "minimumCents": 2000
+        },
+        {
+          "days": 30,
+          "date": "2027-01-13",
+          "balanceCents": 2000,
+          "inCents": 0,
+          "outCents": 8000,
+          "minimumCents": 2000
+        },
+        {
+          "days": 60,
+          "date": "2027-02-12",
+          "balanceCents": 2000,
+          "inCents": 0,
+          "outCents": 8000,
+          "minimumCents": 2000
+        },
+        {
+          "days": 90,
+          "date": "2027-03-14",
+          "balanceCents": 2000,
+          "inCents": 0,
+          "outCents": 8000,
+          "minimumCents": 2000
+        }
+      ],
+      "alerts": [
+        {
+          "level": "critical",
+          "code": "due_today",
+          "message": "supplier — vence hoje"
+        },
+        {
+          "level": "warning",
+          "code": "reserve_low",
+          "message": "Caixa projetado abaixo da reserva mínima."
+        }
+      ]
+    }
+  },
+  {
+    "rows": [],
+    "snap": null,
+    "today": "2026-12-14",
+    "stale": false,
+    "expected": {
+      "payables": 0,
+      "receivables": 0,
+      "loanPrincipal": 0,
+      "overdue": 0,
+      "points": [],
+      "alerts": [
+        {
+          "level": "warning",
+          "code": "no_snapshot",
+          "message": "Informe o saldo atual conciliado para projetar caixa."
+        }
+      ]
+    }
+  },
+  {
+    "rows": [],
+    "snap": {
+      "amount_cents": "10000",
+      "reserve_cents": "3000"
+    },
+    "today": "2026-12-14",
+    "stale": true,
+    "expected": {
+      "payables": 0,
+      "receivables": 0,
+      "loanPrincipal": 0,
+      "overdue": 0,
+      "points": [],
+      "alerts": [
+        {
+          "level": "warning",
+          "code": "stale_snapshot",
+          "message": "Saldo desatualizado: reconcilie o caixa após os movimentos registrados."
+        }
+      ]
+    }
+  },
+  {
+    "rows": [
+      {
+        "kind": "loan",
+        "due_on": "2027-03-01",
+        "remaining_cents": "500",
+        "remaining_principal": "500",
+        "description": "loan"
+      },
+      {
+        "kind": "receivable",
+        "due_on": "2027-01-02",
+        "remaining_cents": "300",
+        "remaining_principal": "300",
+        "description": "receivable"
+      },
+      {
+        "kind": "supplier",
+        "due_on": "2027-03-15",
+        "remaining_cents": "800",
+        "remaining_principal": "800",
+        "description": "supplier"
+      },
+      {
+        "kind": "supplier",
+        "due_on": "2026-12-15",
+        "remaining_cents": "0",
+        "remaining_principal": "0",
+        "description": "supplier"
+      }
+    ],
+    "snap": {
+      "amount_cents": "10000",
+      "reserve_cents": "3000"
+    },
+    "today": "2026-12-14",
+    "stale": false,
+    "expected": {
+      "payables": 1300,
+      "receivables": 300,
+      "loanPrincipal": 500,
+      "overdue": 0,
+      "points": [
+        {
+          "days": 0,
+          "date": "2026-12-14",
+          "balanceCents": 10000,
+          "inCents": 0,
+          "outCents": 0,
+          "minimumCents": 10000
+        },
+        {
+          "days": 7,
+          "date": "2026-12-21",
+          "balanceCents": 10000,
+          "inCents": 0,
+          "outCents": 0,
+          "minimumCents": 10000
+        },
+        {
+          "days": 30,
+          "date": "2027-01-13",
+          "balanceCents": 10300,
+          "inCents": 300,
+          "outCents": 0,
+          "minimumCents": 10000
+        },
+        {
+          "days": 60,
+          "date": "2027-02-12",
+          "balanceCents": 10300,
+          "inCents": 300,
+          "outCents": 0,
+          "minimumCents": 10000
+        },
+        {
+          "days": 90,
+          "date": "2027-03-14",
+          "balanceCents": 9800,
+          "inCents": 300,
+          "outCents": 500,
+          "minimumCents": 9800
+        }
+      ],
+      "alerts": []
+    }
+  },
+  {
+    "rows": [
+      {
+        "kind": "supplier",
+        "due_on": "2028-02-29",
+        "remaining_cents": "1000",
+        "remaining_principal": "1000",
+        "description": "supplier"
+      }
+    ],
+    "snap": {
+      "amount_cents": "10000",
+      "reserve_cents": "3000"
+    },
+    "today": "2028-02-28",
+    "stale": false,
+    "expected": {
+      "payables": 1000,
+      "receivables": 0,
+      "loanPrincipal": 0,
+      "overdue": 0,
+      "points": [
+        {
+          "days": 0,
+          "date": "2028-02-28",
+          "balanceCents": 10000,
+          "inCents": 0,
+          "outCents": 0,
+          "minimumCents": 10000
+        },
+        {
+          "days": 7,
+          "date": "2028-03-06",
+          "balanceCents": 9000,
+          "inCents": 0,
+          "outCents": 1000,
+          "minimumCents": 9000
+        },
+        {
+          "days": 30,
+          "date": "2028-03-29",
+          "balanceCents": 9000,
+          "inCents": 0,
+          "outCents": 1000,
+          "minimumCents": 9000
+        },
+        {
+          "days": 60,
+          "date": "2028-04-28",
+          "balanceCents": 9000,
+          "inCents": 0,
+          "outCents": 1000,
+          "minimumCents": 9000
+        },
+        {
+          "days": 90,
+          "date": "2028-05-28",
+          "balanceCents": 9000,
+          "inCents": 0,
+          "outCents": 1000,
+          "minimumCents": 9000
+        }
+      ],
+      "alerts": [
+        {
+          "level": "warning",
+          "code": "due_soon",
+          "message": "supplier — vence nos próximos 7 dias"
+        }
+      ]
+    }
+  }
+]

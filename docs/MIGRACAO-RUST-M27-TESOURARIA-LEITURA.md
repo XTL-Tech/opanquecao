@@ -1,0 +1,6 @@
+# M27 — consulta e projeção de tesouraria
+- GET `treasury` nativo Rust: CNPJ normalizado (14 dígitos, não repetidos), sessão ativa do proprietário configurado e gestão admin/manager, modo lite/digital.
+- SQL136 STABLE SECURITY DEFINER (search_path vazio), snapshot de leitura consistente, EXECUTE exclusivo. Obrigações e saldos parciais, custos pendentes (sem pagamento/correção), fotografia de caixa, movimentos posteriores e data BRT. Tipos legados de bigint/numeric preservados como strings; custos integer como números.
+- Cálculo Rust com centavos inteiros e verificação de limite seguro: total a pagar/receber, principal de empréstimos, vencidos, alertas e horizonte 0/7/30/60/90 dias, saídas antes de entradas, recebíveis vencidos excluídos da projeção, saldo desatualizado sem previsão. Fixtures produzidas pelo compute Node e comparadas em Rust/CI.
+- Todas as linhas entram no cálculo; resposta mostra até 300. Acima de 5.000 registros a consulta falha explicitamente (413) sem emitir totais parciais. Custos agora ordenados por vencimento/UUID, determinístico onde o legado não definia ordem.
+- `XTL_PANEL_TREASURY_READ_ENABLED=false`; credencial dedicada `XTL_PANEL_TREASURY_READ_DATABASE_URL`. SQL não aplicado remotamente; nenhum dado real, alteração de produção, DNS, main, Vercel ou deploy. Escritas da tesouraria e homologação protegida ainda pendentes.

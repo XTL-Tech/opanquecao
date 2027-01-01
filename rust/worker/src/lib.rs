@@ -9,6 +9,7 @@ mod store;
 mod sandbox_hook;
 mod telegram;
 mod panel_reads;
+mod treasury;
 mod panel_store;
 
 #[event(scheduled)]

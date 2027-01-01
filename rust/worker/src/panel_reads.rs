@@ -738,6 +738,23 @@ async fn operating_cost_void(req:&Request,env:&Env,site:&str,body:&Value)->Resul
     }
 }
 
+async fn treasury(req:&Request,env:&Env,site:&str)->Result<Response>{
+    if !enabled(env,"XTL_PANEL_TREASURY_READ_ENABLED"){return fail(503,DOWN);}
+    let actor=match actor(req,env,site).await?{Ok(actor)=>actor,Err(r)=>return Ok(r)};
+    if !(enabled(env,"LITE_ADMIN_ENABLED")||enabled(env,"DIGITAL_ORDERS_ENABLED"))||!matches!(actor["role"].as_str(),Some("admin"|"manager")){return fail(403,"Acesso restrito à gestão.");}
+    let url=req.url()?;let Some(company)=url.query_pairs().find(|(k,_)|k=="cnpj").and_then(|(_,v)|super::treasury::cnpj(&v)) else{return fail(400,"Informe o CNPJ responsável com 14 dígitos.");};
+    let (Some(id),Some(owner))=(actor["id"].as_str(),configured_owner(env)) else{return fail(503,DOWN);};
+    let Ok(db)=postgres::connect(env,"XTL_PANEL_TREASURY_READ_DATABASE_URL").await else{return fail(503,DOWN);};
+    let Ok(row)=db.query_one("SELECT xtl_panel_treasury.list($1,$2,$3)",&[&id,&owner,&company]).await else{return fail(503,DOWN);};
+    let Ok(result)=row.try_get::<_,Value>(0) else{return fail(503,DOWN);};
+    match result["status"].as_u64(){
+        Some(200)=>match super::treasury::projection(&result,&company){Some(v)=>reads::reply(200,v),None=>fail(503,DOWN)},
+        Some(400)=>fail(400,"Informe o CNPJ responsável com 14 dígitos."),Some(403)=>fail(403,"Acesso restrito à gestão."),
+        Some(413)=>fail(413,"Volume de registros excede o limite seguro da consulta. Nenhum total parcial foi apresentado."),
+        _=>fail(503,DOWN),
+    }
+}
+
 async fn change_catalog(req:&Request,env:&Env,site:&str,body:&Value)->Result<Response> {
     if !enabled(env,"XTL_PANEL_CATALOG_WRITE_ENABLED") {return fail(503,DOWN);}
     if !env.var("CATALOG_SOURCE").is_ok_and(|v|v.to_string()=="neon"){return fail(409,"Cardápio não vinculado ao banco.");}
@@ -1001,6 +1018,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         "delivery_map"|"account_history"=>panel_lite_read(&req,env,&site,actions[0].as_str()).await,
         "ingredient_purchases"=>ingredient_purchases(&req,env,&site).await,
         "operating_costs"=>operating_costs(&req,env,&site).await,
+        "treasury"=>treasury(&req,env,&site).await,
         "customers"|"orders"|"events"=>panel_data(&req,env,&site,actions[0].as_str()).await,
         "ad_playlist"=>ads(env).await,
         _=>fail(404,"Recurso não encontrado."),
