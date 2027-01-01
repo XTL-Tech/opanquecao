@@ -125,7 +125,7 @@ const query=(s,p=[])=>pool.query(s,p);
  const scoped=await cash.snapshot(today);assert.equal(Number(scoped.received_orders),1);
  assert.equal((await query('SELECT count(*)::int AS n FROM dp.orders')).rows[0].n,2);
  assert.equal((await query('SELECT count(*)::int AS n FROM dp.reporting_orders')).rows[0].n,1);
- const output=cash.render({...summary,cash:12000,pix:35000,credit:20000,debit:8000,paid_total:75000});
+ const output=cash.render({...summary,payments:4,cash:12000,pix:35000,credit:20000,debit:8000,paid_total:75000});
  assert.ok(output.includes('Dinheiro:'));
  assert.ok(output.includes('Pix:'));
  assert.ok(output.includes('Total registrado:'));

@@ -44,7 +44,25 @@ const invoke=async(text,{chat=-100999,user=33,cb,secret='z'.repeat(40),botUser=f
  await assert.rejects(auth.login(null,null,{email:'other@test.invalid',password:'12345678'}),e=>e.status===403);
  assert.equal((await invoke('/painel',{secret:'x'})),403);
  await invoke('/painel',{chat:-1});await invoke('/painel',{botUser:true});assert.equal(calls.length,0);
- await invoke('/painel');assert.ok(calls.at(-1).body.reply_markup.inline_keyboard.length>=4);
+ await invoke('/painel');const home=calls.at(-1).body.reply_markup.inline_keyboard;
+ assert.ok(home.length>=4&&home.length<=5,'Início cabe em até cinco linhas');
+ assert.deepEqual(home.flat().map(b=>b.callback_data),[
+  'bo:op:manual_order','bo:d:fila','bo:d:cozinha','bo:d:entrega','bo:d:mesas','bo:d:receber',
+  'bo:d:caixa','bo:d:dia','bo:d:loja','bo:more'
+ ]);
+ assert.equal(writes,0);
+ await invoke('menu',{cb:'bo:more'});
+ const more=calls.at(-1).body.reply_markup.inline_keyboard.flat();
+ assert.match(calls.at(-1).body.text,/Gestão/);
+ assert.deepEqual(more.map(b=>b.callback_data),['bo:pedidos','bo:clientes','bo:menu','bo:loja','bo:compras','bo:custos','bo:d:despesas','bo:caixa','bo:d:ajuda','bo:home']);
+ await invoke('Gestão',{cb:'bo:d:ajuda'});assert.match(calls.at(-1).body.text,/Pedidos/);
+ assert.match(calls.at(-1).body.text,/Receber/);assert.match(calls.at(-1).body.text,/Caixa/);
+ await invoke('Gestão',{cb:'bo:home'});assert.deepEqual(calls.at(-1).body.reply_markup.inline_keyboard,home);
+ assert.equal(writes,0,'Navegar entre atalhos não executa operações');
+ process.env.PANQUECOINS_PRESENTIAL_ENABLED='false';
+ await invoke('/menu');assert.ok(!calls.at(-1).body.reply_markup.inline_keyboard.flat().some(b=>b.callback_data==='bo:d:mesas'),'Não oferece função desativada');
+ process.env.PANQUECOINS_PRESENTIAL_ENABLED='true';
+
  await invoke('menu',{cb:'bo:op:customer_save'});assert.match(calls.at(-1).body.text,/Qual é o nome/);
  await invoke('menu',{cb:'bo:pedidos'});assert.match(calls.at(-1).body.text,/Pedidos/);
  await invoke('/painel customers {"term":"teste"}');assert.match(calls.at(-1).body.text,/Cliente fictício/);assert.doesNotMatch(calls.at(-1).body.text,/hidden/);
