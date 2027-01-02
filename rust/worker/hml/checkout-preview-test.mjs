@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import {decorateCheckout} from "./checkout-preview.mjs";
+const html='<body>\n<input id="customerName"><input id="customerPhone">';
+const cart="orderStatus.textContent = 'Pré-pedido de teste registrado.';\nbyId('sendOrder').textContent='Enviar pedido à loja';\n if(cpfComanda&&localMode){";
+const x=decorateCheckout(html,cart);
+assert.match(x.html,/HOMOLOGAÇÃO/);
+assert.match(x.cart,/if\(c\.hmlGuestCheckout===true\)/);
+assert.match(x.cart,/customerName\.value='Cliente de teste'/);
+assert.match(x.cart,/customerPhone\.value='51900000000'/);
+assert.match(x.cart,/fulfillmentType\.value='pickup'/);
+assert.match(x.cart,/Pedido de teste #/);
+assert.match(x.cart,/Enviar pedido de teste/);
+assert.throws(()=>decorateCheckout("<body>",""),/fixture/);
+console.log("PASS protected HML fixture checkout labels and fixed guest identity");

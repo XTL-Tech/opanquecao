@@ -324,6 +324,10 @@ async fn submit(mut req: Request, env: &Env) -> Result<Registration, Failure> {
     {
         return Err(Failure::Unavailable);
     }
+    let hml_guest = super::order_config::hml_guest_requested(env);
+    if hml_guest && !super::order_config::hml_guest_allowed(env) {
+        return Err(Failure::Unavailable);
+    }
     let origin = identity::origin_guard(&req, env)?;
     let content_type = req
         .headers()
@@ -344,6 +348,10 @@ async fn submit(mut req: Request, env: &Env) -> Result<Registration, Failure> {
         .await
         .ok_or(Failure::Invalid)?;
     let raw: CheckoutIntent = serde_json::from_value(value).map_err(|_| Failure::Invalid)?;
+    if hml_guest && !super::hml_guest_policy::fixture_identity(&raw.name,raw.phone.as_deref(),
+        raw.fulfillment["type"].as_str().unwrap_or(""),raw.link_account) {
+        return Err(Failure::Forbidden);
+    }
     if !request_id(&raw.request_id) {
         return Err(Failure::Invalid);
     }

@@ -5,6 +5,7 @@ cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 assembler=rust/worker/hml/assemble-storefront.sh
+node rust/worker/hml/checkout-preview-test.mjs
 first=${1:-"$tmp/first"}
 if [[ $# == 0 ]]; then bash "$assembler" "$first"; fi
 bash "$assembler" "$tmp/second"

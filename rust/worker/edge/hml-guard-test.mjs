@@ -36,3 +36,19 @@ for(const path of ['/','/backoffice/','/anuncios/']){
 const api=await protect(new Request(origin+'/health',{headers:{authorization:auth}}),env,async()=>new Response('{}',{headers:{'content-type':'application/json','content-security-policy':"default-src 'none'; frame-ancestors 'none'"}}));
 assert.equal(api.headers.get('content-security-policy'),"default-src 'none'; frame-ancestors 'none'");
 console.log('PASS security headers independent of asset platform');
+
+// Only the explicitly enabled HML checkout may reach the isolated bot challenge.
+// Other pages and every incomplete configuration retain the strict default.
+const checkoutEnv={...env,VERCEL_ENV:'preview',XTL_HML_CHECKOUT_GUEST:'true',XTL_CHECKOUT_ENABLED:'true',XTL_CHECKOUT_SANDBOX:'true'};
+const getCsp=async(path,e)=>(await protect(new Request(origin+path,{headers:{authorization:auth}}),e,asset)).headers.get('content-security-policy');
+const checkoutCsp=await getCsp('/',checkoutEnv);
+assert.ok(checkoutCsp.includes("frame-src https://challenges.cloudflare.com"));
+assert.match(checkoutCsp,/script-src[^;]*https:\/\/challenges\.cloudflare\.com/);
+assert.ok(!checkoutCsp.includes("frame-src *"));
+for(const path of ['/backoffice/','/minha-conta.html','/anuncios/']){
+  assert.ok(!(await getCsp(path,checkoutEnv)).includes('challenges.cloudflare.com'),path);
+}
+for(const field of ['VERCEL_ENV','XTL_HML_CHECKOUT_GUEST','XTL_CHECKOUT_ENABLED','XTL_CHECKOUT_SANDBOX']){
+  assert.ok(!(await getCsp('/',{...checkoutEnv,[field]:'false'})).includes('challenges.cloudflare.com'),field);
+}
+console.log('PASS limited HML checkout challenge policy');

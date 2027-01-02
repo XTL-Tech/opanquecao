@@ -4,6 +4,7 @@ import {join} from "node:path";
 import assert from "node:assert/strict";
 import chrome from "@sparticuz/chromium";
 import {chromium} from "playwright-core";
+import {decorateCheckout} from "./checkout-preview.mjs";
 
 const root = process.argv[2];
 const original = join(root,"img/cardapio-lite");
@@ -78,4 +79,7 @@ const testBlock = cart.match(/        if \(registration\.test\) \{\n[^}]+\n     
 assert.equal(testBlock?.length,1);
 const digital = "        if(registration.digital){";
 assert.equal(cart.split(digital).length,2);
-writeFileSync(cartPath,cart.replace(testBlock[0],"").replace(digital,testBlock[0]+"\n"+digital));
+const preview=decorateCheckout(readFileSync(path,"utf8"),
+  cart.replace(testBlock[0],"").replace(digital,testBlock[0]+"\n"+digital));
+writeFileSync(path,preview.html);
+writeFileSync(cartPath,preview.cart);

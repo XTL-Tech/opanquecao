@@ -28,6 +28,26 @@ pub(super) fn compat_policy(env: &Env) -> Option<CheckoutPolicy> {
         optional_account_links: enabled("PANQUECOINS_CLUB_ENABLED"),
     })
 }
+// The interactive HML guest checkout must use its dedicated database role and
+// exact preview hostname. Missing or mismatched configuration fails closed.
+pub(super) fn hml_guest_requested(env: &Env) -> bool {
+    env.var("XTL_HML_CHECKOUT_GUEST").is_ok_and(|v| v.to_string()=="true")
+}
+pub(super) fn hml_guest_allowed(env: &Env) -> bool {
+    let get=|key: &str| env.var(key).ok().map(|v|v.to_string());
+    let db_ok=env.secret("XTL_ORDER_DATABASE_URL").ok()
+        .and_then(|v|Url::parse(&v.to_string()).ok())
+        .is_some_and(|u| matches!(u.scheme(),"postgres"|"postgresql")
+            && u.username()=="opq_hml_checkout_api"
+            && u.password().is_some_and(|p| !p.is_empty())
+            && u.path()=="/panquecao_worker_hml"
+            && u.port().unwrap_or(5432)==5432
+            && u.host_str().is_some_and(|h|h.ends_with(".neon.tech")
+                && get("XTL_HML_DB_HOST").as_deref()==Some(h)));
+    let guard=env.secret("XTL_HML_ACCESS_SECRET").ok()
+        .is_some_and(|v|{let s=v.to_string();s.len()==64 && s.bytes().all(|b| b.is_ascii_hexdigit())});
+    super::hml_guest_policy::allowed(get,db_ok&&guard)
+}
 pub async fn response(method: Method, env: &Env) -> Result<Response> {
     let headers = Headers::new();
 
@@ -48,20 +68,22 @@ pub async fn response(method: Method, env: &Env) -> Result<Response> {
     let active = |key| get(key).as_deref() == Some("true");
     let present = |key| env.secret(key).is_ok_and(|v| !v.to_string().trim().is_empty());
     let policy = compat_policy(env);
+    let hml_guest = hml_guest_requested(env) && hml_guest_allowed(env);
     let site = get("TURNSTILE_SITE_KEY").filter(|v| {
         !v.trim().is_empty()
             && active("XTL_CHECKOUT_ENABLED")
             && active("XTL_CHECKOUT_SANDBOX")
             && ((!active("CPF_COMANDA_ENABLED") && !active("UNIFIED_CPF_COMANDA_ENABLED")) || policy.is_some())
             && (policy.is_none_or(|p| p.digital) || super::telegram::available(env))
-            && active("XTL_ACCOUNT_SANDBOX")
-            && active("CUSTOMER_ACCOUNTS_ENABLED")
             && present("XTL_ORDER_DATABASE_URL")
-            && present("XTL_ACCOUNT_DATABASE_URL")
             && present("TURNSTILE_SECRET_KEY")
-            && present("CUSTOMER_OTP_HMAC_KEY")
-            && present("CUSTOMER_CPF_HMAC_KEY")
             && get("CUSTOMER_ACCOUNT_ORIGIN").is_some_and(|s| s.starts_with("https://"))
+            && (hml_guest || (!hml_guest_requested(env)
+                && active("XTL_ACCOUNT_SANDBOX")
+                && active("CUSTOMER_ACCOUNTS_ENABLED")
+                && present("XTL_ACCOUNT_DATABASE_URL")
+                && present("CUSTOMER_OTP_HMAC_KEY")
+                && present("CUSTOMER_CPF_HMAC_KEY")))
     });
 
     let body = json!({
@@ -72,6 +94,7 @@ pub async fn response(method: Method, env: &Env) -> Result<Response> {
         "panqueCoinsEnrollment": site.is_some() && policy.is_some_and(|p| p.optional_account_links),
         "panqueCoinsIssuance": false,
         "testMode": true,
+        "hmlGuestCheckout": hml_guest && site.is_some(),
         "deliveryEstimateMinutes": estimate(get("ORDER_ESTIMATE_DELIVERY_MIN")),
         "pickupEstimateMinutes": estimate(get("ORDER_ESTIMATE_PICKUP_MIN"))
     });
