@@ -3,6 +3,7 @@ import { Miniflare } from "miniflare";
 import assert from "node:assert/strict";
 import http from "node:http";
 import pg from "pg";
+import {testCommercialFence} from "./commercial-fence.mjs";
 import legacyPurchases from "../../../lib/ingredient-purchases.js";
 import legacyCosts from "../../../lib/operating-costs.js";
 import legacyTreasury from "../../../lib/treasury.js";
@@ -2217,6 +2218,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database,"postgres://store_notice_fixture:"+noticePass+"@127.0.0.1:55433/"+database,"postgres://asaas_console_fixture:"+consolePass+"@127.0.0.1:55433/"+database,"postgres://telegram_pair_fixture:"+pairPass+"@127.0.0.1:55433/"+database,"postgres://telegram_panel_read_fixture:"+panelReadPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_fixture:"+qaPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_cleanup_fixture:"+qaCleanupPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_image_fixture:"+qaImagePass+"@127.0.0.1:55433/"+database);
     await testNightly(c,database);
     await testCommercialRehearsal(c,checkoutOptions);
+    await testCommercialFence(c,database,db);
     await reader.end();
   } else
     await c.query(
