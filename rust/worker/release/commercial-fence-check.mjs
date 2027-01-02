@@ -25,6 +25,10 @@ try{
  VALUES(true,'legacy',ARRAY['opq_legacy_fence_fixture']::name[],ARRAY['opq_rust_fence_fixture']::name[]);`);
  assert.equal((await q("SELECT xtl_cutover.transition(1,'paused') AS changed")).changed,false);
  await db.exec('SELECT xtl_cutover.install_fence()');
+ await db.exec('GRANT USAGE ON SCHEMA xtl_cutover TO opq_rust_fence_fixture; GRANT EXECUTE ON FUNCTION xtl_cutover.authorize_writer(bigint,text,text) TO opq_rust_fence_fixture;');
+ const database=(await q('SELECT current_database() AS db')).db;
+ const authorize=async(revision,name=database,role='opq_rust_fence_fixture')=>as('opq_rust_fence_fixture',async()=>(await q('SELECT xtl_cutover.authorize_writer($1,$2,$3) AS ok',[revision,name,role])).ok);
+ assert.equal(await authorize(1),false);
  const mutate=async(role,id,note)=>as(role,()=>q('INSERT INTO dp.orders VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id',[id,note]));
  assert.equal((await mutate('opq_legacy_fence_fixture',1,'legacy')).id,1);
  await assert.rejects(mutate('opq_rust_fence_fixture',2,'blocked'),denied);
@@ -41,6 +45,13 @@ try{
  assert.equal((await q("SELECT xtl_cutover.transition(1,'paused') AS changed")).changed,false);
  await db.exec('ALTER TABLE dp.order_events ENABLE ALWAYS TRIGGER xtl_commercial_fence');
  assert.equal((await q("SELECT xtl_cutover.transition(2,'rust') AS changed")).changed,true);
+ assert.equal(await authorize(3),true);
+ assert.equal(await authorize(2),false);
+ assert.equal(await authorize(3,'wrong-db'),false);
+ assert.equal(await authorize(3,database,'opq_legacy_fence_fixture'),false);
+ await db.exec('ALTER TABLE dp.order_events DISABLE TRIGGER xtl_commercial_fence');
+ assert.equal(await authorize(3),false);
+ await db.exec('ALTER TABLE dp.order_events ENABLE ALWAYS TRIGGER xtl_commercial_fence');
  assert.equal((await mutate('opq_rust_fence_fixture',2,'rust')).id,2);
  await assert.rejects(mutate('opq_legacy_fence_fixture',3,'blocked'),denied);
  await as('opq_rust_fence_fixture',async()=>{
@@ -48,6 +59,7 @@ try{
    await assert.rejects(q("UPDATE xtl_cutover.control SET mode='legacy'"),denied);
  });
  assert.equal((await q("SELECT xtl_cutover.transition(3,'paused') AS changed")).changed,true);
+ assert.equal(await authorize(3),false);
  assert.equal((await q("SELECT xtl_cutover.transition(4,'legacy') AS changed")).changed,true);
  assert.equal(await mutate('opq_legacy_fence_fixture',2,'duplicate'),undefined);
  assert.equal((await mutate('opq_legacy_fence_fixture',3,'rollback')).id,3);

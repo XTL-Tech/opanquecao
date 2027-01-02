@@ -69,7 +69,7 @@ pub async fn response(method: Method, env: &Env) -> Result<Response> {
     let present = |key| env.secret(key).is_ok_and(|v| !v.to_string().trim().is_empty());
     let policy = compat_policy(env);
     let hml_guest = hml_guest_requested(env) && hml_guest_allowed(env);
-    let site = get("TURNSTILE_SITE_KEY").filter(|v| {
+    let mut site = get("TURNSTILE_SITE_KEY").filter(|v| {
         !v.trim().is_empty()
             && super::release_policy::checkout_allowed(env)
             && ((!active("CPF_COMANDA_ENABLED") && !active("UNIFIED_CPF_COMANDA_ENABLED")) || policy.is_some())
@@ -83,6 +83,16 @@ pub async fn response(method: Method, env: &Env) -> Result<Response> {
                 && present("CUSTOMER_OTP_HMAC_KEY")
                 && present("CUSTOMER_CPF_HMAC_KEY")))
     });
+
+    if site.is_some() {
+        if let Some(expected)=super::release_policy::checkout_fence(env) {
+            let permitted=match super::postgres::connect_checkout(env).await {
+                Ok(client)=>super::postgres::authorize_fence(&client,&expected).await,
+                Err(_)=>false,
+            };
+            if !permitted { site=None; }
+        }
+    }
 
     let body = json!({
         "siteKey": site.as_deref(),

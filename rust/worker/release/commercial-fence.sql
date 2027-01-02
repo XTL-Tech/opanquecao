@@ -63,6 +63,36 @@ BEGIN
 END;
 $$;
 
+-- Authority proof used in the same transaction as a commercial write.
+CREATE FUNCTION xtl_cutover.fence_complete() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT (SELECT count(*) FROM pg_catalog.pg_trigger t
+      JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+      JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='dp' AND c.relname IN ('orders','order_events','xtl_order_outbox',
+        'xtl_order_telegram_receipts','telegram_nightly_reports')
+      AND t.tgname='xtl_commercial_fence' AND t.tgenabled='A'
+      AND t.tgfoid='xtl_cutover.guard_write()'::regprocedure AND t.tgtype=62)=5;
+$$;
+
+CREATE FUNCTION xtl_cutover.authorize_writer(p_revision bigint,p_database text,p_role text) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE c xtl_cutover.control%ROWTYPE;
+BEGIN
+ IF p_revision IS NULL OR p_revision<1 OR p_database IS DISTINCT FROM current_database()::text
+    OR p_role IS DISTINCT FROM session_user::text THEN RETURN false; END IF;
+ SELECT * INTO c FROM xtl_cutover.control WHERE singleton FOR SHARE;
+ IF NOT FOUND OR c.mode<>'rust' OR c.revision<>p_revision
+    OR NOT(session_user=ANY(c.rust_roles)) OR NOT xtl_cutover.fence_complete() THEN RETURN false; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=session_user AND rolcanlogin
+    AND NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolbypassrls) THEN RETURN false; END IF;
+ -- Application logins must not inherit ownership of the order table.
+ IF EXISTS(SELECT 1 FROM pg_catalog.pg_class t JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace
+   WHERE n.nspname='dp' AND t.relname='orders' AND pg_catalog.pg_has_role(session_user,t.relowner,'MEMBER')) THEN RETURN false; END IF;
+ RETURN true;
+END;
+$$;
+
 -- Explicit owner-only compare-and-swap; never transition directly between
 -- active writers. Pausing drains transactions that already hold the guard.
 -- External notification/webhook draining is a separate operational precondition.
@@ -71,15 +101,7 @@ LANGUAGE plpgsql SET search_path='' AS $$
 DECLARE n integer;
 BEGIN
  IF p_revision IS NULL OR p_mode IS NULL OR p_mode NOT IN ('legacy','paused','rust') THEN RETURN false; END IF;
- IF (SELECT count(*) FROM pg_catalog.pg_trigger t
-      JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
-      JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname='dp' AND c.relname IN ('orders','order_events','xtl_order_outbox',
-        'xtl_order_telegram_receipts','telegram_nightly_reports')
-      AND t.tgname='xtl_commercial_fence' AND t.tgenabled='A'
-      AND t.tgfoid='xtl_cutover.guard_write()'::regprocedure AND t.tgtype=62)<>5 THEN
-   RETURN false;
- END IF;
+ IF NOT xtl_cutover.fence_complete() THEN RETURN false; END IF;
  UPDATE xtl_cutover.control SET mode=p_mode,revision=revision+1,
    changed_by=session_user,changed_at=clock_timestamp()
  WHERE singleton AND revision=p_revision AND (

@@ -119,12 +119,40 @@ fn commercial_fixture(
     )
 }
 
-pub(super) fn commercial_rehearsal(env: &Env) -> bool {
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub(super) struct FenceExpectation {
+    pub revision: i64,
+    pub database: String,
+    pub role: String,
+}
+
+fn exact_revision(value: &str) -> Option<i64> {
+    if value.is_empty() || value.starts_with('0') || !value.bytes().all(|b| b.is_ascii_digit()) { return None; }
+    value.parse::<i64>().ok().filter(|v| *v>0)
+}
+
+fn rehearsal_settings(env: &Env, fenced: bool) -> bool {
     if !LOCAL_FIXTURE_BUILD { return false; }
+    let stage=if fenced { "commercial-fenced-rehearsal-v1" } else { "commercial-rehearsal-v1" };
+    if configured(env,"XTL_RELEASE_STAGE").as_deref()!=Some(stage) { return false; }
+    if fenced && configured(env,"XTL_CUTOVER_REVISION").as_deref().and_then(exact_revision).is_none() { return false; }
+    if !fenced && configured(env,"XTL_CUTOVER_REVISION").is_some() { return false; }
     let Ok(order)=env.secret("XTL_ORDER_DATABASE_URL") else { return false; };
     let Ok(account)=env.secret("XTL_ACCOUNT_DATABASE_URL") else { return false; };
-    commercial_fixture(|key| configured(env,key),&order.to_string(),&account.to_string(),
-        LOCAL_FIXTURE_BUILD,env.secret("XTL_HML_ACCESS_SECRET").is_ok())
+    commercial_fixture(|key|if key=="XTL_RELEASE_STAGE" {Some("commercial-rehearsal-v1".into())}else{configured(env,key)},
+        &order.to_string(),&account.to_string(),LOCAL_FIXTURE_BUILD,env.secret("XTL_HML_ACCESS_SECRET").is_ok())
+}
+
+pub(super) fn commercial_rehearsal(env: &Env) -> bool {
+    rehearsal_settings(env,false) || rehearsal_settings(env,true)
+}
+
+pub(super) fn checkout_fence(env: &Env) -> Option<FenceExpectation> {
+    if !rehearsal_settings(env,true) { return None; }
+    let revision=exact_revision(&configured(env,"XTL_CUTOVER_REVISION")?)?;
+    let order=env.secret("XTL_ORDER_DATABASE_URL").ok()?.to_string();
+    let url=Url::parse(&order).ok()?;
+    Some(FenceExpectation{revision,database:url.path().strip_prefix('/')?.to_owned(),role:url.username().to_owned()})
 }
 
 pub(super) fn checkout_allowed(env: &Env) -> bool {
@@ -225,6 +253,24 @@ pub(super) fn production_preflight(
         return Denied;
     }
     ConfigShapeOnly
+}
+
+// Explicit typed production candidate. This is not an execution token and
+// cannot activate a route. The actual gate must be checked on the same SQL
+// transaction as the commercial operation; packaged routes remain disabled.
+#[allow(dead_code)]
+fn production_checkout_candidate(
+    get: impl Fn(&str)->Option<String>,
+    order: &str,
+    account: &str,
+    hml_secret: bool,
+) -> Option<FenceExpectation> {
+    if production_preflight(&get,order,account,hml_secret)!=ProductionPreflight::ConfigShapeOnly { return None; }
+    Some(FenceExpectation {
+        revision:exact_revision(&get("XTL_CUTOVER_REVISION")?)?,
+        database:get("XTL_PRODUCTION_DB_NAME")?,
+        role:"opq_prod_checkout_api".into(),
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -360,6 +406,22 @@ mod tests {
             let mut bad=s.clone();bad.insert(key,value);
             assert!(!check(&bad,order,account,true,false),"{key}");
         }
+    }
+
+    #[test]
+    fn commercial_candidate_requires_exact_cutover_revision() {
+        let mut s=shape();
+        s.insert("XTL_CUTOVER_REVISION","7");
+        let gate=production_checkout_candidate(|key|s.get(key).map(|v|v.to_string()),ORDER,ACCOUNT,false).unwrap();
+        assert_eq!(gate.revision,7);
+        assert_eq!(gate.database,"panquecao");
+        assert_eq!(gate.role,"opq_prod_checkout_api");
+        for bad in ["","0","-1","01"," 7","7.0","9223372036854775808"]{
+            s.insert("XTL_CUTOVER_REVISION",bad);
+            assert!(production_checkout_candidate(|key|s.get(key).map(|v|v.to_string()),ORDER,ACCOUNT,false).is_none());
+        }
+        s.insert("XTL_CUTOVER_REVISION","7");
+        assert!(production_checkout_candidate(|key|s.get(key).map(|v|v.to_string()),ACCOUNT,ORDER,false).is_none());
     }
 
     #[test]

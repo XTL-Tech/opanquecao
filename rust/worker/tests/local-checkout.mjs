@@ -1292,6 +1292,55 @@ async function testCommercialRehearsal(c,options) {
     console.log("PASS separate commercial rehearsal: normal receipt projection, actual SQL write/replay, closed store and unsafe config denied, no notifications");
   }finally{await mf.dispose();}
 }
+async function testCommercialFencedCheckout(c,options){
+  const worker=options.workers[0],origin="https://checkout.example";
+  const variables={
+    VERCEL_ENV:"preview",XTL_RELEASE_STAGE:"commercial-fenced-rehearsal-v1",XTL_CUTOVER_REVISION:"7",
+    XTL_CHECKOUT_SANDBOX:"false",XTL_ACCOUNT_SANDBOX:"false",XTL_CHECKOUT_COMPAT_SANDBOX:"false",
+    ASAAS_SANDBOX_ENABLED:"false",XTL_ASAAS_HOOK_ENABLED:"false",XTL_NOTIFY_ENABLED:"false",
+    XTL_NOTIFY_AFTER_COMMIT:"false",XTL_TELEGRAM_ENABLED:"false"
+  };
+  const make=overrides=>new Miniflare({...options,workers:[{...worker,config:{...worker.config,env:{
+    ...worker.config.env,...Object.fromEntries(Object.entries({...variables,...overrides}).map(([key,value])=>[key,{type:"text",value}]))
+  }}}]});
+  const mf=make({}), stale=make({XTL_CUTOVER_REVISION:"6"});
+  const req={requestId:"face6300-1111-4111-8111-111111111111",name:"Teste",phone:"51900000011",
+    note:"",challenge:"good",fulfillment:{type:"pickup"},
+    lines:[{category:"bebidas",product:"Suco",option:"Único",quantity:1,note:""}]};
+  const post=instance=>instance.dispatchFetch(origin+"/api/whatsapp-intent",{method:"POST",
+    headers:{origin,"content-type":"application/json"},body:JSON.stringify(req)});
+  const config=async instance=>(await (await instance.dispatchFetch(origin+"/api/order-config")).json());
+  const count=async()=>(await c.query("SELECT count(*)::int AS n FROM dp.orders WHERE request_id=$1",[req.requestId])).rows[0].n;
+  const move=async(rev,mode)=>(await c.query("SELECT xtl_cutover.transition($1,$2) AS ok",[rev,mode])).rows[0].ok;
+  try{
+    assert.equal((await c.query("SELECT revision::int AS rev FROM xtl_cutover.control")).rows[0].rev,5);
+    assert.equal((await config(mf)).siteKey,null);
+    assert.equal((await post(mf)).status,503);assert.equal(await count(),0);
+    assert.equal(await move(5,"paused"),true);
+    assert.equal((await post(mf)).status,503);
+    assert.equal(await move(6,"rust"),true);
+    assert.equal((await config(stale)).siteKey,null);
+    assert.equal((await post(stale)).status,503);assert.equal(await count(),0);
+    assert.equal((await config(mf)).siteKey,"fixture");
+    const saved=await post(mf);assert.equal(saved.status,201);
+    assert.equal((await saved.json()).rehearsal,true);assert.equal(await count(),1);
+    const replay=await post(mf);assert.equal(replay.status,200);assert.equal((await replay.json()).replayed,true);
+    // The old code may have a valid request ID, but no longer has the write epoch.
+    assert.equal((await post(stale)).status,503);
+    await c.query("ALTER TABLE dp.order_events DISABLE TRIGGER xtl_commercial_fence");
+    assert.equal((await config(mf)).siteKey,null);assert.equal((await post(mf)).status,503);
+    await c.query("ALTER TABLE dp.order_events ENABLE ALWAYS TRIGGER xtl_commercial_fence");
+    await c.query("REVOKE EXECUTE ON FUNCTION xtl_cutover.authorize_writer(bigint,text,text) FROM checkout_login");
+    assert.equal((await config(mf)).siteKey,null);assert.equal((await post(mf)).status,503);
+    await c.query("GRANT EXECUTE ON FUNCTION xtl_cutover.authorize_writer(bigint,text,text) TO checkout_login");
+    assert.equal(await move(7,"paused"),true);
+    assert.equal((await post(mf)).status,503);assert.equal(await count(),1);
+    assert.equal(await move(8,"legacy"),true);
+    assert.equal((await config(mf)).siteKey,null);assert.equal((await post(mf)).status,503);
+    assert.equal(await count(),1);
+    console.log("PASS Worker commercial fence: database identity and epoch enforced before replay, paused/stale/tampered configurations denied, committed order retained");
+  }finally{await stale.dispose();await mf.dispose();}
+}
 async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, consoleURL, pairingURL, panelReadURL, qaURL, qaCleanupURL, qaImageURL) {
   const worker = options.workers[0];
   // Miniflare v5 keeps bindings under worker.config.env. Preserve the
@@ -2219,6 +2268,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await testNightly(c,database);
     await testCommercialRehearsal(c,checkoutOptions);
     await testCommercialFence(c,database,db);
+    await testCommercialFencedCheckout(c,checkoutOptions);
     await reader.end();
   } else
     await c.query(

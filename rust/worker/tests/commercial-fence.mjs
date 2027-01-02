@@ -14,13 +14,15 @@ export async function testCommercialFence(c,database,connect){
     GRANT SELECT(request_id,note),UPDATE(note) ON dp.orders TO opq_legacy_fence_fixture;`);
   await c.query(fs.readFileSync(new URL('../release/commercial-fence.sql',import.meta.url),'utf8'));
   await c.query(`INSERT INTO xtl_cutover.control(singleton,mode,legacy_roles,rust_roles)
-    VALUES(true,'legacy',ARRAY['opq_legacy_fence_fixture']::name[],ARRAY['opq_rust_fence_fixture']::name[]);
+    VALUES(true,'legacy',ARRAY['opq_legacy_fence_fixture']::name[],ARRAY['opq_rust_fence_fixture','checkout_login']::name[]);
     CREATE FUNCTION xtl_cutover.fixture_write(p_id uuid,p_note text) RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$ BEGIN
       UPDATE dp.orders SET note=p_note WHERE request_id=p_id; RETURN FOUND; END; $$;
     REVOKE ALL ON FUNCTION xtl_cutover.fixture_write(uuid,text) FROM PUBLIC;
     GRANT USAGE ON SCHEMA xtl_cutover TO opq_rust_fence_fixture;
-    GRANT EXECUTE ON FUNCTION xtl_cutover.fixture_write(uuid,text) TO opq_rust_fence_fixture;`);
+    GRANT EXECUTE ON FUNCTION xtl_cutover.fixture_write(uuid,text) TO opq_rust_fence_fixture;
+    GRANT USAGE ON SCHEMA xtl_cutover TO checkout_login;
+    GRANT EXECUTE ON FUNCTION xtl_cutover.authorize_writer(bigint,text,text) TO checkout_login;`);
   const transition=async(client,revision,mode)=>(await client.query(
     'SELECT xtl_cutover.transition($1,$2) AS changed',[revision,mode])).rows[0].changed;
   assert.equal(await transition(c,1,'paused'),false);

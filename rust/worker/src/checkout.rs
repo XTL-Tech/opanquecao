@@ -141,6 +141,7 @@ async fn register(
     actor: Option<&str>,
     areas: &Value,
     plan: CheckoutPlan,
+    fence: Option<super::release_policy::FenceExpectation>,
 ) -> Result<Registration, Failure> {
     if !request_id(&raw.request_id) {
         return Err(Failure::Invalid);
@@ -158,6 +159,9 @@ async fn register(
     let tx = client.transaction().await?;
     tx.batch_execute("SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='5s';")
         .await?;
+    if let Some(expected)=fence.as_ref() {
+        if !super::postgres::authorize_fence(&tx,expected).await { return Err(Failure::Unavailable); }
+    }
     // Serialize repeated IDs. Existing legacy hashes intentionally conflict
     // rather than creating a duplicate or silently accepting a different payload.
     tx.query_one(
@@ -379,6 +383,7 @@ async fn submit(mut req: Request, env: &Env) -> Result<Registration, Failure> {
         actor.as_ref().map(identity::Actor::subject),
         &areas,
         plan,
+        super::release_policy::checkout_fence(env),
     )
     .await
 }

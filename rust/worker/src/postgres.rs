@@ -24,6 +24,19 @@ pub(super) async fn account(env: &Env) -> Result<Client> {
     connect(env, "XTL_ACCOUNT_DATABASE_URL").await
 }
 
+// Call through the same transaction as registration, including replay. A
+// separate autocommit check is suitable only for UI availability indication.
+pub(super) async fn authorize_fence(
+    db: &impl tokio_postgres::GenericClient,
+    expected: &super::release_policy::FenceExpectation,
+) -> bool {
+    match db.query_one("SELECT xtl_cutover.authorize_writer($1,$2,$3)",
+        &[&expected.revision,&expected.database,&expected.role]).await {
+        Ok(row)=>row.try_get::<_,bool>(0).unwrap_or(false),
+        Err(_)=>false,
+    }
+}
+
 pub(super) async fn connect(env: &Env, secret: &str) -> Result<Client> {
     let unavailable = || Error::RustError("Database unavailable".into());
     let connection = env
