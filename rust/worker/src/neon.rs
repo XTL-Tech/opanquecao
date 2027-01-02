@@ -15,6 +15,27 @@ pub(crate) async fn tracking(env: &Env, id: &str) -> Result<Value> {
     .await
 }
 
+// Customer qualification has a dedicated read-only database credential. It
+// must never depend on whether the administration panel is enabled or fall
+// back to an owner/checkout credential. Other modes preserve the legacy gate.
+fn database_read_enabled(
+    provider:&str, backoffice:bool, customer_hml:bool, customer_gate:bool,
+    secret:&str, connection:&str, hml_host:Option<&str>,
+)->bool {
+    if provider!="neon"{return false;}
+    if !customer_hml{return backoffice;}
+    if !customer_gate||secret!="DATABASE_URL"{return false;}
+    let Some(host)=hml_host else{return false;};
+    let Ok(url)=Url::parse(connection) else{return false;};
+    matches!(url.scheme(),"postgres"|"postgresql")
+        && url.host_str()==Some(host) && host.starts_with("ep-") && host.ends_with(".neon.tech")
+        && url.username()=="opq_hml_read_login" && url.password().is_some_and(|p|!p.is_empty())
+        && url.path()=="/panquecao_worker_hml" && url.port().unwrap_or(5432)==5432
+        && url.fragment().is_none()
+        && url.query_pairs().all(|(key,value)|key=="sslmode"&&value=="require")
+        && url.query_pairs().filter(|(key,_)|key=="sslmode").count()<=1
+}
+
 async fn query_with_secret(
     env: &Env,
     statement: &str,
@@ -23,13 +44,15 @@ async fn query_with_secret(
 ) -> Result<Value> {
     let unavailable = || Error::RustError("Database unavailable".into());
 
-    if env.var("BACKOFFICE_ENABLED")?.to_string() != "true"
-        || env.var("BACKOFFICE_PROVIDER")?.to_string() != "neon"
-    {
+    let connection = env.secret(secret)?.to_string();
+    let customer_hml=super::release_policy::hml_customer_requested(env);
+    let provider=env.var("BACKOFFICE_PROVIDER")?.to_string();
+    let backoffice=env.var("BACKOFFICE_ENABLED").is_ok_and(|v|v.to_string()=="true");
+    let hml_host=env.var("XTL_HML_DB_HOST").ok().map(|v|v.to_string());
+    if !database_read_enabled(&provider,backoffice,customer_hml,
+        customer_hml&&super::release_policy::account_allowed(env),secret,&connection,hml_host.as_deref()){
         return Err(unavailable());
     }
-
-    let connection = env.secret(secret)?.to_string();
     let parsed = Url::parse(&connection).map_err(|_| unavailable())?;
 
     if !matches!(parsed.scheme(), "postgres" | "postgresql")
@@ -112,4 +135,27 @@ pub async fn load_catalog(env: &Env) -> Result<Value> {
     }
 
     Ok(catalog)
+}
+
+#[cfg(test)]
+mod read_boundary_tests {
+    use super::*;
+    const HOST:&str="ep-preview.c-2.sa-east-1.aws.neon.tech";
+    const READ:&str="postgresql://opq_hml_read_login:fixture@ep-preview.c-2.sa-east-1.aws.neon.tech/panquecao_worker_hml?sslmode=require";
+    #[test]
+    fn customer_only_keeps_public_reads_without_granting_private_api(){
+        assert!(database_read_enabled("neon",false,true,true,"DATABASE_URL",READ,Some(HOST)));
+        assert!(database_read_enabled("neon",true,true,true,"DATABASE_URL",READ,Some(HOST)));
+        assert!(!database_read_enabled("neon",true,true,false,"DATABASE_URL",READ,Some(HOST)));
+        for bad in [READ.replace("opq_hml_read_login","opq_hml_owner"),READ.replace("panquecao_worker_hml","neondb"),
+                    READ.replace("ep-preview","ep-other"),READ.replace("sslmode=require","sslmode=disable")]{
+            assert!(!database_read_enabled("neon",true,true,true,"DATABASE_URL",&bad,Some(HOST)));
+        }
+        assert!(!database_read_enabled("neon",true,true,true,"XTL_DELIVERY_DATABASE_URL",READ,Some(HOST)));
+        assert!(!database_read_enabled("neon",false,true,true,"DATABASE_URL",READ,None));
+        assert!(!database_read_enabled("legacy",true,true,true,"DATABASE_URL",READ,Some(HOST)));
+        assert!(!database_read_enabled("neon",false,false,false,"DATABASE_URL",READ,Some(HOST)));
+        assert!(database_read_enabled("neon",true,false,false,"DATABASE_URL",READ,None));
+        assert!(database_read_enabled("neon",true,false,false,"XTL_DELIVERY_DATABASE_URL",READ,None));
+    }
 }
