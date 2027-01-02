@@ -17,6 +17,9 @@ fn estimate(value: Option<String>) -> Option<u16> {
 
 pub(super) fn compat_policy(env: &Env) -> Option<CheckoutPolicy> {
     let enabled = |key| env.var(key).is_ok_and(|v| v.to_string() == "true");
+    if super::release_policy::commercial_parity_rehearsal(env) {
+        return Some(CheckoutPolicy{digital:false,cpf_comanda:true,delivery_account_required:false,optional_account_links:true});
+    }
     // Explicit sandbox opt-in. No policy change or activation in deployed environments.
     if !super::release_policy::checkout_sandbox(env) || !enabled("XTL_CHECKOUT_COMPAT_SANDBOX") {
         return None;
@@ -94,12 +97,16 @@ pub async fn response(method: Method, env: &Env) -> Result<Response> {
         }
     }
 
+    if site.is_some() && policy.is_some_and(|p| !p.digital)
+        && !super::telegram::preorder_available(env).await { site=None; }
+
     let body = json!({
         "siteKey": site.as_deref(),
         "deliveryAccountRequired": policy.map_or(true, |p| p.delivery_account_required || p.digital),
         "digitalOrders": site.is_some() && policy.is_none_or(|p| p.digital),
         "cpfComanda": site.is_some() && policy.is_some_and(|p| p.cpf_comanda),
-        "panqueCoinsEnrollment": site.is_some() && policy.is_some_and(|p| p.optional_account_links),
+        "panqueCoinsEnrollment": site.is_some() && policy.is_some_and(|p| p.optional_account_links) && !super::release_policy::commercial_parity_rehearsal(env),
+        "optionalAccountLink": site.is_some() && policy.is_some_and(|p| p.optional_account_links),
         "panqueCoinsIssuance": false,
         "testMode": !super::release_policy::commercial_rehearsal(env),
         "rehearsal": super::release_policy::commercial_rehearsal(env),

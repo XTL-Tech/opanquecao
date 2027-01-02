@@ -194,6 +194,13 @@ globalThis.fetch=async req=>{
      if(id.startsWith('ac1234a2')) return Response.json({ok:true,result:{message_id:20,chat:{id:-1}}})
      return Response.json({ok:true,result:{message_id:20+Number(id[7]),chat:{id:body.chat_id}}})
    }
+   if(id.startsWith('face640')) {
+     if(!body.text.includes('🧪 TESTE')||!body.text.includes('Aguardando confirmação pelo WhatsApp')||
+       !body.text.includes('Suco')||!body.text.includes('Teste')||
+       !body.reply_markup.inline_keyboard.flat().some(b=>typeof b.url==='string'&&b.url.startsWith('https://wa.me/55'))) return reject()
+     if(id.startsWith('face6402')) return Response.json({ok:true,result:{message_id:302,chat:{id:-1}}})
+     return Response.json({ok:true,result:{message_id:300+Number(id[7]),chat:{id:body.chat_id}}})
+   }
    if(/Teste|51900000000|Sintética|example.test|latitude/.test(JSON.stringify(body))) return reject()
    if(id.startsWith('edcba321')) {
      if(!body.text.includes('Entrega')||!body.text.includes('R$ 20,50')) return reject()
@@ -1341,6 +1348,63 @@ async function testCommercialFencedCheckout(c,options){
     console.log("PASS Worker commercial fence: database identity and epoch enforced before replay, paused/stale/tampered configurations denied, committed order retained");
   }finally{await stale.dispose();await mf.dispose();}
 }
+async function testCommercialParity(c,options){
+  const worker=options.workers[0],origin="https://checkout.example";
+  const variables={
+    VERCEL_ENV:"preview",XTL_RELEASE_STAGE:"commercial-parity-rehearsal-v1",XTL_CUTOVER_REVISION:"11",
+    DIGITAL_ORDERS_ENABLED:"false",UNIFIED_CPF_COMANDA_ENABLED:"true",DELIVERY_ACCOUNT_REQUIRED:"false",
+    XTL_COMMERCIAL_ACCOUNT_LINKS:"true",XTL_CHECKOUT_SANDBOX:"false",XTL_ACCOUNT_SANDBOX:"false",
+    XTL_CHECKOUT_COMPAT_SANDBOX:"false",ASAAS_SANDBOX_ENABLED:"false",XTL_ASAAS_HOOK_ENABLED:"false",
+    XTL_NOTIFY_ENABLED:"true",XTL_NOTIFY_AFTER_COMMIT:"false",XTL_TELEGRAM_ENABLED:"true"
+  };
+  const make=overrides=>new Miniflare({...options,workers:[{...worker,config:{...worker.config,env:{
+    ...worker.config.env,...Object.fromEntries(Object.entries({...variables,...overrides}).map(([key,value])=>[key,{type:"text",value}]))
+  }}}]});
+  const mf=make({}),blocked=make({TELEGRAM_CHAT_ID:"-1"});
+  const cookie="__Host-dpc_"+Buffer.from("better-auth.session_token").toString("hex")+"=alpha";
+  const payload=(n,patch={})=>({requestId:"face640"+n+"-1111-4111-8111-111111111111",name:"Teste",phone:"5190000010"+n,
+    note:"",challenge:"good",fulfillment:{type:"pickup"},
+    lines:[{category:"bebidas",product:"Suco",option:"Único",quantity:1,note:""}],...patch});
+  const post=async(instance,body,session="")=>{const r=await instance.dispatchFetch(origin+"/api/whatsapp-intent",{
+    method:"POST",headers:{origin,cookie:session,"content-type":"application/json"},body:JSON.stringify(body)});
+    return {status:r.status,data:await r.json()};};
+  const row=async(id)=>(await c.query("SELECT o.status,o.account_subject,o.comanda_id,q.state,q.attempts FROM dp.orders o JOIN dp.xtl_order_outbox q USING(request_id) WHERE request_id=$1",[id])).rows[0];
+  const move=async(rev,mode)=>(await c.query("SELECT xtl_cutover.transition($1,$2) AS ok",[rev,mode])).rows[0].ok;
+  try{
+    assert.equal(await move(9,"paused"),true);assert.equal(await move(10,"rust"),true);
+    const cfg=await (await mf.dispatchFetch(origin+"/api/order-config")).json();
+    assert.equal(cfg.digitalOrders,false);assert.equal(cfg.cpfComanda,true);
+    assert.equal(cfg.deliveryAccountRequired,false);assert.equal(cfg.optionalAccountLink,true);
+    assert.equal(cfg.panqueCoinsEnrollment,false);assert.equal(cfg.panqueCoinsIssuance,false);
+    assert.equal(cfg.testMode,false);assert.equal(cfg.rehearsal,true);assert.equal(cfg.siteKey,"fixture");
+    assert.equal((await post(blocked,payload(1))).status,503);assert.equal(await row(payload(1).requestId),undefined);
+    const pickup=payload(1),ok=await post(mf,pickup);assert.equal(ok.status,201);
+    assert.equal(ok.data.digital,false);assert.equal(ok.data.telegramConfirmed,true);assert.equal(ok.data.tracking,true);
+    assert.equal(ok.data.rehearsal,true);assert.equal((await row(pickup.requestId)).state,"sent");
+    assert.equal((await post(mf,pickup)).status,201);assert.equal((await row(pickup.requestId)).attempts,1);
+    const uncertain=payload(2);assert.equal((await post(mf,uncertain)).status,202);
+    assert.equal((await post(mf,uncertain)).status,202);assert.equal((await row(uncertain.requestId)).state,"uncertain");
+    assert.equal((await row(uncertain.requestId)).attempts,1);
+    const delivery=payload(3,{fulfillment:{type:"delivery",city:"Nova Hartz",neighborhood:"Centro",street:"Rua Sintética",number:"3",complement:"",reference:""}});
+    const delivered=await post(mf,delivery);assert.equal(delivered.status,201);assert.equal(delivered.data.deliveryFeeCents,1000);assert.equal((await row(delivery.requestId)).account_subject,null);
+    const table=payload(4,{phone:"51900000000",fulfillment:{type:"table"}});
+    assert.equal((await post(mf,table)).status,401);
+    const comanda=await post(mf,table,cookie);assert.equal(comanda.status,201);assert.equal(comanda.data.digital,true);
+    assert.equal((await row(table.requestId)).status,"awaiting_acceptance");assert.ok((await row(table.requestId)).comanda_id);
+    assert.equal((await post(mf,table,cookie)).status,200);
+    const linked=payload(5,{phone:"51900000000",linkAccount:true});
+    assert.equal((await post(mf,linked)).status,401);
+    assert.equal((await post(mf,linked,cookie)).status,201);assert.equal((await row(linked.requestId)).account_subject,"alpha");
+    await c.query("REVOKE EXECUTE ON FUNCTION xtl_cutover.authorize_writer(bigint,text,text) FROM notifier");
+    assert.equal((await (await mf.dispatchFetch(origin+"/api/order-config")).json()).siteKey,null);
+    assert.equal((await post(mf,payload(6))).status,503);assert.equal(await row(payload(6).requestId),undefined);
+    await c.query("GRANT EXECUTE ON FUNCTION xtl_cutover.authorize_writer(bigint,text,text) TO notifier");
+    assert.equal(await move(11,"paused"),true);
+    assert.equal((await post(mf,payload(6))).status,503);assert.equal(await row(payload(6).requestId),undefined);
+    assert.equal(await move(12,"legacy"),true);
+    console.log("PASS observed commercial modes with database fence: preorder confirmed/uncertain, guest delivery, CPF comanda, optional account link without loyalty, no real provider");
+  }finally{await blocked.dispose();await mf.dispose();}
+}
 async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, consoleURL, pairingURL, panelReadURL, qaURL, qaCleanupURL, qaImageURL) {
   const worker = options.workers[0];
   // Miniflare v5 keeps bindings under worker.config.env. Preserve the
@@ -2269,6 +2333,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await testCommercialRehearsal(c,checkoutOptions);
     await testCommercialFence(c,database,db);
     await testCommercialFencedCheckout(c,checkoutOptions);
+    await testCommercialParity(c,checkoutOptions);
     await reader.end();
   } else
     await c.query(

@@ -323,7 +323,7 @@ async fn submit(mut req: Request, env: &Env) -> Result<Registration, Failure> {
     let enabled = |key| env.var(key).is_ok_and(|v| v.to_string() == "true");
     // Only isolated integration environments with a dedicated database.
     if !super::release_policy::checkout_allowed(env)
-        || ((enabled("CPF_COMANDA_ENABLED") || enabled("UNIFIED_CPF_COMANDA_ENABLED")) && !enabled("XTL_CHECKOUT_COMPAT_SANDBOX"))
+        || ((enabled("CPF_COMANDA_ENABLED") || enabled("UNIFIED_CPF_COMANDA_ENABLED")) && !enabled("XTL_CHECKOUT_COMPAT_SANDBOX") && !super::release_policy::commercial_parity_rehearsal(env))
     {
         return Err(Failure::Unavailable);
     }
@@ -362,7 +362,7 @@ async fn submit(mut req: Request, env: &Env) -> Result<Registration, Failure> {
         .map_err(|_| Failure::Unavailable)?;
     let policy = super::order_config::compat_policy(env);
     let plan = CheckoutPlan::select(policy, &raw.fulfillment, raw.link_account)?;
-    if plan.needs_exact_notification() && !super::telegram::available(env) {
+    if plan.needs_exact_notification() && !super::telegram::preorder_available(env).await {
         return Err(Failure::Unavailable);
     }
     fulfillment_for_mode(&raw.fulfillment, &areas, plan.mode)

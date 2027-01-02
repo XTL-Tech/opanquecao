@@ -75,6 +75,17 @@ pub(super) fn account_sandbox(env: &Env) -> bool {
 // This path exercises commercial receipts and SQL in the same disposable
 // Workerd build as the isolated integration suite. No configuration can turn
 // it on in a distributed binary, and it cannot access a remote database.
+fn local_database(raw: &str, role: &str) -> Option<String> {
+        let url=Url::parse(raw).ok()?;
+        let path=url.path().strip_prefix("/migrations")?;
+        if !matches!(url.scheme(),"postgres"|"postgresql")
+            || url.host_str()!=Some("127.0.0.1") || url.port()!=Some(55433)
+            || url.username()!=role || url.password().is_none_or(|v|v.is_empty())
+            || url.query().is_some() || url.fragment().is_some()
+            || path.is_empty() || path.len()>20 || !path.bytes().all(|b|b.is_ascii_digit())
+        { return None; }
+        Some(url.path().to_owned())
+    }
 fn commercial_fixture(
     get: impl Fn(&str) -> Option<String>,
     order: &str,
@@ -102,17 +113,6 @@ fn commercial_fixture(
         ].iter().any(|key| !off(&get,key))
         || get("XTL_HML_DB_HOST").is_some()
     { return false; }
-    fn local_database(raw: &str, role: &str) -> Option<String> {
-        let url=Url::parse(raw).ok()?;
-        let path=url.path().strip_prefix("/migrations")?;
-        if !matches!(url.scheme(),"postgres"|"postgresql")
-            || url.host_str()!=Some("127.0.0.1") || url.port()!=Some(55433)
-            || url.username()!=role || url.password().is_none_or(|v|v.is_empty())
-            || url.query().is_some() || url.fragment().is_some()
-            || path.is_empty() || path.len()>20 || !path.bytes().all(|b|b.is_ascii_digit())
-        { return None; }
-        Some(url.path().to_owned())
-    }
     matches!(
         (local_database(order,"checkout_login"),local_database(account,"account_login")),
         (Some(o),Some(a)) if o==a
@@ -143,16 +143,67 @@ fn rehearsal_settings(env: &Env, fenced: bool) -> bool {
         &order.to_string(),&account.to_string(),LOCAL_FIXTURE_BUILD,env.secret("XTL_HML_ACCESS_SECRET").is_ok())
 }
 
+// The existing store actually uses WhatsApp preorders and CPF tabs. The
+// optional account link is independent of removed loyalty/points functions.
+// All provider credentials/hosts below are exclusively disposable fixtures.
+fn parity_fixture(
+    get: impl Fn(&str)->Option<String>,order:&str,account:&str,notify:&str,
+    token:&str,chat:&str,disposable:bool,hml_secret:bool,
+) -> bool {
+    if !disposable || hml_secret || token!=format!("1:{}", "a".repeat(35))
+        || chat!="-1001234567890" || [
+            ("XTL_RELEASE_STAGE","commercial-parity-rehearsal-v1"),
+            ("DIGITAL_ORDERS_ENABLED","false"),
+            ("UNIFIED_CPF_COMANDA_ENABLED","true"),
+            ("DELIVERY_ACCOUNT_REQUIRED","false"),
+            ("XTL_COMMERCIAL_ACCOUNT_LINKS","true"),
+            ("XTL_NOTIFY_ENABLED","true"),("XTL_TELEGRAM_ENABLED","true"),
+        ].iter().any(|(k,v)|get(k).as_deref()!=Some(*v))
+        || get("XTL_CUTOVER_REVISION").as_deref().and_then(exact_revision).is_none()
+        || !matches!(get("XTL_CRON_OWNER").as_deref(),None|Some("disabled"))
+        || ["PANQUECOINS_PRESENTIAL_ENABLED","PANQUECOINS_RANKING_ENABLED","XTL_TELEGRAM_DETAIL_SANDBOX","XTL_TELEGRAM_RECEIPTS_SANDBOX","XTL_TELEGRAM_GROUP_SANDBOX",
+            "XTL_TELEGRAM_PAIRING_SANDBOX","XTL_TELEGRAM_PANEL_READ_SANDBOX","XTL_TELEGRAM_QA_SANDBOX",
+            "XTL_TELEGRAM_QA_CLEANUP_SANDBOX","XTL_TELEGRAM_QA_IMAGE_SANDBOX"]
+            .iter().any(|key|!off(&get,key))
+    { return false; }
+    if !commercial_fixture(|key|match key {
+        "XTL_RELEASE_STAGE"=>Some("commercial-rehearsal-v1".into()),
+        "DIGITAL_ORDERS_ENABLED"=>Some("true".into()),
+        "UNIFIED_CPF_COMANDA_ENABLED"|"XTL_NOTIFY_ENABLED"|"XTL_TELEGRAM_ENABLED"=>Some("false".into()),
+        _=>get(key),
+    },order,account,disposable,hml_secret) { return false; }
+    matches!((local_database(order,"checkout_login"),local_database(notify,"notifier")),(Some(o),Some(n)) if o==n)
+}
+
+pub(super) fn commercial_parity_rehearsal(env:&Env)->bool {
+    if !LOCAL_FIXTURE_BUILD || configured(env,"XTL_RELEASE_STAGE").as_deref()!=Some("commercial-parity-rehearsal-v1") {return false;}
+    let get=|key: &str|configured(env,key);
+    let (Ok(order),Ok(account),Ok(notify),Ok(token),Ok(chat))=(env.secret("XTL_ORDER_DATABASE_URL"),
+        env.secret("XTL_ACCOUNT_DATABASE_URL"),env.secret("XTL_NOTIFY_DATABASE_URL"),
+        env.secret("TELEGRAM_BOT_TOKEN"),env.secret("TELEGRAM_CHAT_ID")) else{return false;};
+    parity_fixture(get,&order.to_string(),&account.to_string(),&notify.to_string(),
+        &token.to_string(),&chat.to_string(),LOCAL_FIXTURE_BUILD,env.secret("XTL_HML_ACCESS_SECRET").is_ok())
+}
+
+fn fence_from_url(env:&Env,key:&str)->Option<FenceExpectation>{
+    let revision=exact_revision(&configured(env,"XTL_CUTOVER_REVISION")?)?;
+    let raw=env.secret(key).ok()?.to_string();
+    let url=Url::parse(&raw).ok()?;
+    Some(FenceExpectation{revision,database:url.path().strip_prefix('/')?.to_owned(),role:url.username().to_owned()})
+}
+
+pub(super) fn notification_fence(env:&Env)->Option<FenceExpectation> {
+    if !commercial_parity_rehearsal(env){return None;}
+    fence_from_url(env,"XTL_NOTIFY_DATABASE_URL")
+}
+
 pub(super) fn commercial_rehearsal(env: &Env) -> bool {
-    rehearsal_settings(env,false) || rehearsal_settings(env,true)
+    rehearsal_settings(env,false) || rehearsal_settings(env,true) || commercial_parity_rehearsal(env)
 }
 
 pub(super) fn checkout_fence(env: &Env) -> Option<FenceExpectation> {
-    if !rehearsal_settings(env,true) { return None; }
-    let revision=exact_revision(&configured(env,"XTL_CUTOVER_REVISION")?)?;
-    let order=env.secret("XTL_ORDER_DATABASE_URL").ok()?.to_string();
-    let url=Url::parse(&order).ok()?;
-    Some(FenceExpectation{revision,database:url.path().strip_prefix('/')?.to_owned(),role:url.username().to_owned()})
+    if !rehearsal_settings(env,true) && !commercial_parity_rehearsal(env) { return None; }
+    fence_from_url(env,"XTL_ORDER_DATABASE_URL")
 }
 
 pub(super) fn checkout_allowed(env: &Env) -> bool {
@@ -204,16 +255,21 @@ pub(super) fn production_preflight(
             ("CATALOG_SOURCE", "neon"),
             ("BACKOFFICE_PROVIDER", "neon"),
             ("BACKOFFICE_ENABLED", "true"),
-            ("DIGITAL_ORDERS_ENABLED", "true"),
+            ("DIGITAL_ORDERS_ENABLED", "false"),
+            ("UNIFIED_CPF_COMANDA_ENABLED","true"), ("DELIVERY_ACCOUNT_REQUIRED","false"),
+            ("XTL_COMMERCIAL_ACCOUNT_LINKS","true"),
             ("CUSTOMER_ACCOUNTS_ENABLED", "true"),
         ].iter().any(|(key, value)| get(key).as_deref() != Some(*value))
         || ["XTL_CHECKOUT_ENABLED", "XTL_CHECKOUT_SANDBOX", "XTL_ACCOUNT_SANDBOX",
             "XTL_HML_CHECKOUT_GUEST", "XTL_HML_STAFF_TEST", "XTL_HML_LOCAL_TEST",
             "XTL_CHECKOUT_COMPAT_SANDBOX", "ASAAS_SANDBOX_ENABLED", "PANQUECOINS_CLUB_ENABLED",
             "PANQUECOINS_ISSUANCE_ENABLED", "PANQUECOINS_ENROLLMENT_ENABLED",
+            "PANQUECOINS_PRESENTIAL_ENABLED","PANQUECOINS_RANKING_ENABLED","CPF_COMANDA_ENABLED",
             "XTL_NOTIFY_ENABLED", "XTL_NOTIFY_AFTER_COMMIT", "XTL_TELEGRAM_ENABLED",
             "XTL_NIGHTLY_ENABLED", "XTL_STORE_NOTICE_ENABLED", "XTL_ASAAS_HOOK_ENABLED",
-            "XTL_ASAAS_CONSOLE_ENABLED", "XTL_TELEGRAM_CALLBACK_SANDBOX"]
+            "XTL_ASAAS_CONSOLE_ENABLED", "XTL_TELEGRAM_CALLBACK_SANDBOX", "XTL_TELEGRAM_DETAIL_SANDBOX",
+            "XTL_TELEGRAM_RECEIPTS_SANDBOX","XTL_TELEGRAM_GROUP_SANDBOX","XTL_TELEGRAM_PAIRING_SANDBOX",
+            "XTL_TELEGRAM_PANEL_READ_SANDBOX","XTL_TELEGRAM_QA_SANDBOX","XTL_TELEGRAM_QA_CLEANUP_SANDBOX","XTL_TELEGRAM_QA_IMAGE_SANDBOX"]
             .iter().any(|key| !off(&get, key))
         || get("XTL_HML_DB_HOST").is_some()
         || get("XTL_CRON_OWNER").as_deref() != Some("disabled")
@@ -263,12 +319,16 @@ fn production_checkout_candidate(
     get: impl Fn(&str)->Option<String>,
     order: &str,
     account: &str,
+    notify: &str,
     hml_secret: bool,
 ) -> Option<FenceExpectation> {
     if production_preflight(&get,order,account,hml_secret)!=ProductionPreflight::ConfigShapeOnly { return None; }
+    let host=get("XTL_PRODUCTION_DB_HOST")?;
+    let database=get("XTL_PRODUCTION_DB_NAME")?;
+    if !postgres_scope(notify,&host,&database,"opq_prod_notify_api"){return None;}
     Some(FenceExpectation {
         revision:exact_revision(&get("XTL_CUTOVER_REVISION")?)?,
-        database:get("XTL_PRODUCTION_DB_NAME")?,
+        database,
         role:"opq_prod_checkout_api".into(),
     })
 }
@@ -304,7 +364,8 @@ mod tests {
             ("VERCEL_ENV", "production"), ("XTL_RELEASE_STAGE", "production-preflight-v1"),
             ("XTL_PUBLIC_ORIGIN", PUBLIC), ("CUSTOMER_ACCOUNT_ORIGIN", PUBLIC),
             ("CATALOG_SOURCE", "neon"), ("BACKOFFICE_PROVIDER", "neon"),
-            ("BACKOFFICE_ENABLED", "true"), ("DIGITAL_ORDERS_ENABLED", "true"),
+            ("BACKOFFICE_ENABLED", "true"), ("DIGITAL_ORDERS_ENABLED", "false"),
+            ("UNIFIED_CPF_COMANDA_ENABLED","true"), ("DELIVERY_ACCOUNT_REQUIRED","false"), ("XTL_COMMERCIAL_ACCOUNT_LINKS","true"),
             ("CUSTOMER_ACCOUNTS_ENABLED", "true"), ("XTL_CRON_OWNER", "disabled"),
             ("XTL_PRODUCTION_DB_HOST", "ep-release.c-2.sa-east-1.aws.neon.tech"),
             ("XTL_PRODUCTION_DB_NAME", "panquecao"),
@@ -314,6 +375,8 @@ mod tests {
     }
     const ORDER: &str = "postgresql://opq_prod_checkout_api:fixture@ep-release.c-2.sa-east-1.aws.neon.tech/panquecao?sslmode=require";
     const ACCOUNT: &str = "postgresql://opq_prod_account_api:fixture@ep-release.c-2.sa-east-1.aws.neon.tech/panquecao?sslmode=require";
+
+    const NOTIFY: &str = "postgresql://opq_prod_notify_api:fixture@ep-release.c-2.sa-east-1.aws.neon.tech/panquecao?sslmode=require";
 
     fn preflight(s: &Settings, order: &str, account: &str, secret: bool) -> ProductionPreflight {
         production_preflight(|key| s.get(key).map(|value| value.to_string()), order, account, secret)
@@ -409,19 +472,51 @@ mod tests {
     }
 
     #[test]
+    fn observed_parity_profile_never_accepts_real_provider_or_loyalty_flags() {
+        let mut s=fixture();
+        s.extend([
+            ("VERCEL_ENV","preview"),("XTL_RELEASE_STAGE","commercial-parity-rehearsal-v1"),
+            ("XTL_CUTOVER_REVISION","11"),("DIGITAL_ORDERS_ENABLED","false"),
+            ("UNIFIED_CPF_COMANDA_ENABLED","true"),("DELIVERY_ACCOUNT_REQUIRED","false"),
+            ("XTL_COMMERCIAL_ACCOUNT_LINKS","true"),("XTL_CHECKOUT_ENABLED","true"),
+            ("CUSTOMER_ACCOUNTS_ENABLED","true"),("CATALOG_SOURCE","neon"),
+            ("CUSTOMER_AUTH_BASE_URL","https://customer.example/auth"),
+            ("NEON_AUTH_BASE_URL","https://staff.example/auth"),
+            ("XTL_NOTIFY_ENABLED","true"),("XTL_TELEGRAM_ENABLED","true"),
+        ]);
+        let order="postgresql://checkout_login:fixture@127.0.0.1:55433/migrations123";
+        let account="postgresql://account_login:fixture@127.0.0.1:55433/migrations123";
+        let notify="postgresql://notifier:fixture@127.0.0.1:55433/migrations123";
+        let token=format!("1:{}", "a".repeat(35));let chat="-1001234567890";
+        let check=|s:&Settings,notify:&str,token:&str,chat:&str,disposable:bool|
+            parity_fixture(|k|s.get(k).map(|v|v.to_string()),order,account,notify,token,chat,disposable,false);
+        assert!(check(&s,notify,&token,chat,true));
+        assert!(!check(&s,notify,&token,chat,false));
+        assert!(!check(&s,notify,"2:fixture",chat,true));
+        assert!(!check(&s,notify,&token,"-1",true));
+        assert!(!check(&s,&notify.replace("migrations123","migrations124"),&token,chat,true));
+        for (k,v) in [("PANQUECOINS_CLUB_ENABLED","true"),("DIGITAL_ORDERS_ENABLED","true"),
+            ("UNIFIED_CPF_COMANDA_ENABLED","false"),("XTL_TELEGRAM_DETAIL_SANDBOX","true"),
+            ("XTL_NOTIFY_AFTER_COMMIT","true"),("XTL_CUTOVER_REVISION","0"),("CUSTOMER_ACCOUNT_ORIGIN",PUBLIC)] {
+            let mut bad=s.clone();bad.insert(k,v);assert!(!check(&bad,notify,&token,chat,true),"{k}");
+        }
+    }
+
+    #[test]
     fn commercial_candidate_requires_exact_cutover_revision() {
         let mut s=shape();
         s.insert("XTL_CUTOVER_REVISION","7");
-        let gate=production_checkout_candidate(|key|s.get(key).map(|v|v.to_string()),ORDER,ACCOUNT,false).unwrap();
+        let gate=production_checkout_candidate(|key|s.get(key).map(|v|v.to_string()),ORDER,ACCOUNT,NOTIFY,false).unwrap();
         assert_eq!(gate.revision,7);
         assert_eq!(gate.database,"panquecao");
         assert_eq!(gate.role,"opq_prod_checkout_api");
         for bad in ["","0","-1","01"," 7","7.0","9223372036854775808"]{
             s.insert("XTL_CUTOVER_REVISION",bad);
-            assert!(production_checkout_candidate(|key|s.get(key).map(|v|v.to_string()),ORDER,ACCOUNT,false).is_none());
+            assert!(production_checkout_candidate(|key|s.get(key).map(|v|v.to_string()),ORDER,ACCOUNT,NOTIFY,false).is_none());
         }
         s.insert("XTL_CUTOVER_REVISION","7");
-        assert!(production_checkout_candidate(|key|s.get(key).map(|v|v.to_string()),ACCOUNT,ORDER,false).is_none());
+        assert!(production_checkout_candidate(|key|s.get(key).map(|v|v.to_string()),ACCOUNT,ORDER,NOTIFY,false).is_none());
+        assert!(production_checkout_candidate(|key|s.get(key).map(|v|v.to_string()),ORDER,ACCOUNT,ORDER,false).is_none());
     }
 
     #[test]
