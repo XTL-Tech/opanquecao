@@ -4,6 +4,7 @@ cd "$(git rev-parse --show-toplevel)"
 export WRANGLER_SEND_METRICS=false
 node rust/worker/edge/test.mjs
 node rust/worker/edge/hml-guard-test.mjs
+node rust/worker/edge/release-features-test.mjs
 for test in after-sales asaas-sandbox-matrix backoffice-otp live-bi-comandas management-reports neon-backoffice operational-roles telegram-approval telegram-daily telegram-panel; do
   node "tests/$test.cjs"
 done

@@ -1,9 +1,13 @@
 import RustWorker from '../build/worker/shim.mjs';
 import {protect} from './hml-guard.mjs';
 import {operational,operations,nightly} from './operations.mjs';
+import {expandFeatures} from './release-features.mjs';
 
 export default {
   async fetch(request,env,ctx) {
+    try{env=expandFeatures(env);}catch{
+      return new Response(null,{status:503,headers:{'cache-control':'no-store','x-robots-tag':'noindex, nofollow, noarchive','x-content-type-options':'nosniff'}});
+    }
     return protect(request,env,async request => {
     const {pathname} = new URL(request.url);
     const actions = new URL(request.url).searchParams.getAll("action");
@@ -17,6 +21,7 @@ export default {
     });
   },
   async scheduled(event,env,ctx) {
+    try{env=expandFeatures(env);}catch{return;}
     if (event.cron === '* * * * *' && (env.XTL_NOTIFY_ENABLED === 'true' || env.XTL_STORE_NOTICE_ENABLED === 'true'))
       return new RustWorker(ctx,env).scheduled(event);
     if (event.cron === '5 2 * * *' && env.XTL_NIGHTLY_ENABLED === 'true')
