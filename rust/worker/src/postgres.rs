@@ -10,7 +10,7 @@ pub async fn connect_checkout(env: &Env) -> Result<Client> {
         Error::RustError("PostgreSQL checkout unavailable".into())
     };
 
-    if !super::release_policy::checkout_sandbox(env) {
+    if !super::release_policy::checkout_allowed(env) {
         return Err(unavailable());
     }
 
@@ -18,7 +18,7 @@ pub async fn connect_checkout(env: &Env) -> Result<Client> {
 }
 
 pub(super) async fn account(env: &Env) -> Result<Client> {
-    if !super::release_policy::account_sandbox(env) {
+    if !super::release_policy::account_allowed(env) {
         return Err(Error::RustError("Account disabled".into()));
     }
     connect(env, "XTL_ACCOUNT_DATABASE_URL").await

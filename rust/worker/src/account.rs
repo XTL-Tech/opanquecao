@@ -147,7 +147,7 @@ async fn run(mut req: Request, env: &Env, output: &mut Vec<String>) -> Outcome<V
     let method = req.method();
     if !matches!(method, Method::Post | Method::Get) { return Err(405); }
     let var = |name: &str| env.var(name).map(|s| s.to_string()).map_err(|_| DOWN);
-    if !super::release_policy::account_sandbox(env) {
+    if !super::release_policy::account_allowed(env) {
         return Err(DOWN);
     }
     let origin = var("CUSTOMER_ACCOUNT_ORIGIN")?;

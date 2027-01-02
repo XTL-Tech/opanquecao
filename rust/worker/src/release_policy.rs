@@ -72,6 +72,69 @@ pub(super) fn account_sandbox(env: &Env) -> bool {
         && sandbox_context(get, LOCAL_FIXTURE_BUILD) == Some(SandboxContext::LocalFixture)
 }
 
+// This path exercises commercial receipts and SQL in the same disposable
+// Workerd build as the isolated integration suite. No configuration can turn
+// it on in a distributed binary, and it cannot access a remote database.
+fn commercial_fixture(
+    get: impl Fn(&str) -> Option<String>,
+    order: &str,
+    account: &str,
+    disposable: bool,
+    hml_secret: bool,
+) -> bool {
+    if !disposable || hml_secret
+        || [
+            ("VERCEL_ENV", "preview"), ("XTL_RELEASE_STAGE", "commercial-rehearsal-v1"),
+            ("CUSTOMER_ACCOUNT_ORIGIN", FIXTURE), ("XTL_PUBLIC_ORIGIN", FIXTURE),
+            ("XTL_CHECKOUT_ENABLED", "true"), ("CUSTOMER_ACCOUNTS_ENABLED", "true"),
+            ("DIGITAL_ORDERS_ENABLED", "true"), ("CATALOG_SOURCE", "neon"),
+            ("CUSTOMER_AUTH_BASE_URL", "https://customer.example/auth"),
+            ("NEON_AUTH_BASE_URL", "https://staff.example/auth"),
+        ].iter().any(|(key,value)| get(key).as_deref()!=Some(*value))
+        || [
+            "XTL_CHECKOUT_SANDBOX", "XTL_ACCOUNT_SANDBOX", "XTL_CHECKOUT_COMPAT_SANDBOX",
+            "XTL_HML_CHECKOUT_GUEST", "XTL_HML_STAFF_TEST", "XTL_HML_LOCAL_TEST",
+            "CPF_COMANDA_ENABLED", "UNIFIED_CPF_COMANDA_ENABLED",
+            "PANQUECOINS_CLUB_ENABLED", "PANQUECOINS_ISSUANCE_ENABLED", "PANQUECOINS_ENROLLMENT_ENABLED",
+            "ASAAS_SANDBOX_ENABLED", "XTL_ASAAS_HOOK_ENABLED", "XTL_ASAAS_CONSOLE_ENABLED",
+            "XTL_NOTIFY_ENABLED", "XTL_NOTIFY_AFTER_COMMIT", "XTL_TELEGRAM_ENABLED",
+            "XTL_NIGHTLY_ENABLED", "XTL_STORE_NOTICE_ENABLED", "XTL_TELEGRAM_CALLBACK_SANDBOX",
+        ].iter().any(|key| !off(&get,key))
+        || get("XTL_HML_DB_HOST").is_some()
+    { return false; }
+    fn local_database(raw: &str, role: &str) -> Option<String> {
+        let url=Url::parse(raw).ok()?;
+        let path=url.path().strip_prefix("/migrations")?;
+        if !matches!(url.scheme(),"postgres"|"postgresql")
+            || url.host_str()!=Some("127.0.0.1") || url.port()!=Some(55433)
+            || url.username()!=role || url.password().is_none_or(|v|v.is_empty())
+            || url.query().is_some() || url.fragment().is_some()
+            || path.is_empty() || path.len()>20 || !path.bytes().all(|b|b.is_ascii_digit())
+        { return None; }
+        Some(url.path().to_owned())
+    }
+    matches!(
+        (local_database(order,"checkout_login"),local_database(account,"account_login")),
+        (Some(o),Some(a)) if o==a
+    )
+}
+
+pub(super) fn commercial_rehearsal(env: &Env) -> bool {
+    if !LOCAL_FIXTURE_BUILD { return false; }
+    let Ok(order)=env.secret("XTL_ORDER_DATABASE_URL") else { return false; };
+    let Ok(account)=env.secret("XTL_ACCOUNT_DATABASE_URL") else { return false; };
+    commercial_fixture(|key| configured(env,key),&order.to_string(),&account.to_string(),
+        LOCAL_FIXTURE_BUILD,env.secret("XTL_HML_ACCESS_SECRET").is_ok())
+}
+
+pub(super) fn checkout_allowed(env: &Env) -> bool {
+    checkout_sandbox(env) || commercial_rehearsal(env)
+}
+
+pub(super) fn account_allowed(env: &Env) -> bool {
+    account_sandbox(env) || commercial_rehearsal(env)
+}
+
 // Shape qualification does not prove grants, endpoint ownership, authentication,
 // single-writer cutover or restore. No request handler calls this as authorization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,6 +328,38 @@ mod tests {
             assert_eq!(preflight(&s, &order, ACCOUNT, false), ProductionPreflight::Denied);
         }
         assert_eq!(preflight(&s, ORDER, ORDER, false), ProductionPreflight::Denied);
+    }
+
+    #[test]
+    fn commercial_rehearsal_is_separate_from_sandbox_and_only_disposable() {
+        let mut s = fixture();
+        s.extend([
+            ("VERCEL_ENV", "preview"),
+            ("XTL_RELEASE_STAGE", "commercial-rehearsal-v1"),
+            ("XTL_CHECKOUT_ENABLED", "true"),
+            ("CUSTOMER_ACCOUNTS_ENABLED", "true"),
+            ("DIGITAL_ORDERS_ENABLED", "true"),
+            ("CATALOG_SOURCE", "neon"),
+            ("CUSTOMER_AUTH_BASE_URL", "https://customer.example/auth"),
+            ("NEON_AUTH_BASE_URL", "https://staff.example/auth"),
+        ]);
+        let order="postgresql://checkout_login:fixture@127.0.0.1:55433/migrations123";
+        let account="postgresql://account_login:fixture@127.0.0.1:55433/migrations123";
+        let check=|s: &Settings, o: &str, a: &str, disposable, hml|
+            commercial_fixture(|key|s.get(key).map(|v|v.to_string()), o, a, disposable, hml);
+        assert!(check(&s,order,account,true,false));
+        assert!(!check(&s,order,account,false,false));
+        assert!(!check(&s,order,account,true,true));
+        assert!(!check(&s,account,order,true,false));
+        assert!(!check(&s,order,&account.replace("migrations123","migrations124"),true,false));
+        assert!(!check(&s,&order.replace("127.0.0.1","example.com"),account,true,false));
+        assert!(!check(&s,&format!("{order}?sslmode=disable"),account,true,false));
+        for (key,value) in [("CUSTOMER_ACCOUNT_ORIGIN",PUBLIC),("VERCEL_ENV","production"),("XTL_CHECKOUT_SANDBOX","true"),
+            ("XTL_ACCOUNT_SANDBOX","true"),("XTL_CHECKOUT_COMPAT_SANDBOX","true"),("XTL_HML_CHECKOUT_GUEST","true"),
+            ("XTL_NOTIFY_ENABLED","true"),("ASAAS_SANDBOX_ENABLED","true"),("PANQUECOINS_CLUB_ENABLED","true")] {
+            let mut bad=s.clone();bad.insert(key,value);
+            assert!(!check(&bad,order,account,true,false),"{key}");
+        }
     }
 
     #[test]

@@ -71,14 +71,14 @@ pub async fn response(method: Method, env: &Env) -> Result<Response> {
     let hml_guest = hml_guest_requested(env) && hml_guest_allowed(env);
     let site = get("TURNSTILE_SITE_KEY").filter(|v| {
         !v.trim().is_empty()
-            && super::release_policy::checkout_sandbox(env)
+            && super::release_policy::checkout_allowed(env)
             && ((!active("CPF_COMANDA_ENABLED") && !active("UNIFIED_CPF_COMANDA_ENABLED")) || policy.is_some())
             && (policy.is_none_or(|p| p.digital) || super::telegram::available(env))
             && present("XTL_ORDER_DATABASE_URL")
             && present("TURNSTILE_SECRET_KEY")
             && get("CUSTOMER_ACCOUNT_ORIGIN").is_some_and(|s| s.starts_with("https://"))
             && (hml_guest || (!hml_guest_requested(env)
-                && super::release_policy::account_sandbox(env)
+                && super::release_policy::account_allowed(env)
                 && present("XTL_ACCOUNT_DATABASE_URL")
                 && present("CUSTOMER_OTP_HMAC_KEY")
                 && present("CUSTOMER_CPF_HMAC_KEY")))
@@ -91,7 +91,8 @@ pub async fn response(method: Method, env: &Env) -> Result<Response> {
         "cpfComanda": site.is_some() && policy.is_some_and(|p| p.cpf_comanda),
         "panqueCoinsEnrollment": site.is_some() && policy.is_some_and(|p| p.optional_account_links),
         "panqueCoinsIssuance": false,
-        "testMode": true,
+        "testMode": !super::release_policy::commercial_rehearsal(env),
+        "rehearsal": super::release_policy::commercial_rehearsal(env),
         "hmlGuestCheckout": hml_guest && site.is_some(),
         "deliveryEstimateMinutes": estimate(get("ORDER_ESTIMATE_DELIVERY_MIN")),
         "pickupEstimateMinutes": estimate(get("ORDER_ESTIMATE_PICKUP_MIN"))

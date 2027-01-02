@@ -318,7 +318,7 @@ impl From<identity::Rejection> for Failure {
 async fn submit(mut req: Request, env: &Env) -> Result<Registration, Failure> {
     let enabled = |key| env.var(key).is_ok_and(|v| v.to_string() == "true");
     // Only isolated integration environments with a dedicated database.
-    if !super::release_policy::checkout_sandbox(env)
+    if !super::release_policy::checkout_allowed(env)
         || ((enabled("CPF_COMANDA_ENABLED") || enabled("UNIFIED_CPF_COMANDA_ENABLED")) && !enabled("XTL_CHECKOUT_COMPAT_SANDBOX"))
     {
         return Err(Failure::Unavailable);
@@ -398,13 +398,17 @@ pub(super) async fn response(req: Request, env: &Env) -> worker::Result<Response
                     }
                 }
                 let status = order.plan.receipt_status(&order.notification, order.replayed);
-                let receipt=super::release_policy::sandbox_receipt();
+                let rehearsal=super::release_policy::commercial_rehearsal(env);
+                let receipt=if rehearsal {
+                    super::release_policy::live_receipt_projection(status,true)
+                        .ok_or_else(|| worker::Error::RustError("Invalid receipt status".into()))?
+                } else { super::release_policy::sandbox_receipt() };
                 if status == 202 {
-                    Response::from_json(&json!({"id":order.reference,"pending":true,"test":receipt.test,
+                    Response::from_json(&json!({"id":order.reference,"pending":true,"test":receipt.test,"rehearsal":rehearsal,
                         "error":"Pré-pedido registrado. Confirme o envio com a loja antes de repetir."}))?.with_status(202)
                 } else {
                     Response::from_json(&json!({
-                        "id":order.reference,"status":"registered","digital":!order.plan.needs_exact_notification(),"test":receipt.test,
+                        "id":order.reference,"status":"registered","digital":!order.plan.needs_exact_notification(),"test":receipt.test,"rehearsal":rehearsal,
                         "tracking":receipt.tracking,"replayed":order.replayed,"telegramConfirmed":order.notification=="sent",
                         "prepaidPix":order.prepaid,"deliveryFeeCents":order.fee,
                         "paymentStatus":order.payment_status,"orderStatus":order.order_status

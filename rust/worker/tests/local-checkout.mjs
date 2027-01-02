@@ -1238,6 +1238,59 @@ async function testReleaseBoundary(c, options) {
   assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.orders")).rows[0].n,initial);
   console.log("PASS sandbox credentials and fixture transport never enable commercial origins or production stage");
 }
+async function testCommercialRehearsal(c,options) {
+  const worker=options.workers[0], origin="https://checkout.example";
+  const base={...worker.config.env};
+  const bindings=Object.fromEntries(Object.entries({
+    VERCEL_ENV:"preview",XTL_RELEASE_STAGE:"commercial-rehearsal-v1",
+    XTL_CHECKOUT_SANDBOX:"false",XTL_ACCOUNT_SANDBOX:"false",
+    XTL_CHECKOUT_COMPAT_SANDBOX:"false",ASAAS_SANDBOX_ENABLED:"false",
+    XTL_ASAAS_HOOK_ENABLED:"false",XTL_NOTIFY_ENABLED:"false",
+    XTL_NOTIFY_AFTER_COMMIT:"false",XTL_TELEGRAM_ENABLED:"false"
+  }).map(([key,value])=>[key,{type:"text",value}]));
+  const env={...base,...bindings};
+  const make=(overrides={})=>new Miniflare({...options,workers:[{...worker,config:{...worker.config,env:{...env,...overrides}}}]});
+  const mf=make();
+  const req={requestId:"face1234-1111-4111-8111-111111111111",name:"Teste",phone:"51900000011",
+    note:"",challenge:"good",fulfillment:{type:"pickup"},
+    lines:[{category:"bebidas",product:"Suco",option:"Único",quantity:1,note:""}]};
+  const post=(instance,body=req,from=origin)=>instance.dispatchFetch(origin+"/api/whatsapp-intent",{
+    method:"POST",headers:{origin:from,"content-type":"application/json"},body:JSON.stringify(body)
+  });
+  const count=async()=>(await c.query("SELECT count(*)::int AS n FROM dp.orders WHERE request_id=$1",[req.requestId])).rows[0].n;
+  try{
+    await c.query("UPDATE dp.store_operations SET manual_state='open',manual_override_until=now()+interval '1 hour' WHERE restaurant_id='opanquecao'");
+    const flags=await (await mf.dispatchFetch(origin+"/api/order-config")).json();
+    assert.equal(flags.siteKey,"fixture");assert.equal(flags.digitalOrders,true);
+    assert.equal(flags.testMode,false);assert.equal(flags.rehearsal,true);
+    const account=await mf.dispatchFetch(origin+"/api/customer-account?action=config");
+    assert.equal(account.status,200);assert.equal((await account.json()).enabled,true);
+    assert.equal(await count(),0);
+    assert.equal((await post(mf,req,"https://opanquecao.com.br")).status,403);
+    assert.equal((await post(mf,{...req,challenge:"bad"})).status,403);
+    await c.query("UPDATE dp.store_operations SET manual_state='closed' WHERE restaurant_id='opanquecao'");
+    assert.equal((await post(mf)).status,423);assert.equal(await count(),0);
+    await c.query("UPDATE dp.store_operations SET manual_state='open' WHERE restaurant_id='opanquecao'");
+    const first=await post(mf), receipt=await first.json();
+    assert.equal(first.status,201);assert.equal(receipt.test,false);
+    assert.equal(receipt.rehearsal,true);assert.equal(receipt.tracking,true);
+    assert.equal(receipt.id,"FACE1234");assert.equal(receipt.telegramConfirmed,false);
+    const repeat=await post(mf);assert.equal(repeat.status,200);
+    assert.equal((await repeat.json()).replayed,true);assert.equal(await count(),1);
+    const row=(await c.query("SELECT o.status,o.payment_status,q.state,q.attempts FROM dp.orders o JOIN dp.xtl_order_outbox q USING(request_id) WHERE request_id=$1",[req.requestId])).rows[0];
+    assert.equal(row.status,"awaiting_acceptance");assert.equal(row.payment_status,"pending");
+    assert.equal(row.state,"pending");assert.equal(row.attempts,0);
+    for(const [key,value] of [["XTL_CHECKOUT_SANDBOX","true"],["XTL_NOTIFY_ENABLED","true"],["XTL_RELEASE_STAGE","production-preflight-v1"],["CUSTOMER_AUTH_BASE_URL","https://unknown.example/auth"]]){
+      const wrong=make({[key]:{type:"text",value}});
+      try{
+        assert.equal((await post(wrong,{...req,requestId:"face5678-1111-4111-8111-111111111111"})).status,503);
+        assert.equal((await (await wrong.dispatchFetch(origin+"/api/order-config")).json()).siteKey,null);
+      }finally{await wrong.dispose();}
+    }
+    assert.equal(await count(),1);
+    console.log("PASS separate commercial rehearsal: normal receipt projection, actual SQL write/replay, closed store and unsafe config denied, no notifications");
+  }finally{await mf.dispose();}
+}
 async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, consoleURL, pairingURL, panelReadURL, qaURL, qaCleanupURL, qaImageURL) {
   const worker = options.workers[0];
   // Miniflare v5 keeps bindings under worker.config.env. Preserve the
@@ -2163,6 +2216,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await testReleaseBoundary(c,checkoutOptions);
     await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database,"postgres://store_notice_fixture:"+noticePass+"@127.0.0.1:55433/"+database,"postgres://asaas_console_fixture:"+consolePass+"@127.0.0.1:55433/"+database,"postgres://telegram_pair_fixture:"+pairPass+"@127.0.0.1:55433/"+database,"postgres://telegram_panel_read_fixture:"+panelReadPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_fixture:"+qaPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_cleanup_fixture:"+qaCleanupPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_image_fixture:"+qaImagePass+"@127.0.0.1:55433/"+database);
     await testNightly(c,database);
+    await testCommercialRehearsal(c,checkoutOptions);
     await reader.end();
   } else
     await c.query(
