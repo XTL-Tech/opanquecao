@@ -36,6 +36,18 @@ JS
 pid=$!
 curl -fsS -u "xtl-hml:$(printf 'a%.0s' {1..64})" --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8796/health >/dev/null
 node rust/worker/edge/smoke.mjs
+# Exercise the actual Rust/WASM boundary with packed flags, and fail closed
+# before any asset or API when the packed document is invalid. No network/DB
+# secrets are used; local origin checks still prevent panel access.
+kill "$pid"; wait "$pid" || true; pid=''
+node rust/worker/edge/release-runtime-smoke.mjs prepare "$work/wrangler-local.json"
+for mode in compact invalid; do
+  "$wrangler" dev --local --ip 127.0.0.1 --port 8796 --config "$work/wrangler-local-$mode.json" &
+  pid=$!
+  curl -sS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8796/health >/dev/null
+  node rust/worker/edge/release-runtime-smoke.mjs "$mode"
+  kill "$pid"; wait "$pid" || true; pid=''
+done
 # Preserve the exact integrated dry-run alongside the separate visual baseline.
 if [[ ${GITHUB_ACTIONS:-} == true && -n ${RUNNER_TEMP:-} ]]; then
   node - "$work" <<'JS'
