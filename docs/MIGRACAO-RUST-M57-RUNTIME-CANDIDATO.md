@@ -1,0 +1,9 @@
+# M57 — runtime candidato de leitura, sem ativação
+
+A M57 cria um entrypoint separado, construído exclusivamente em diretório temporário, que executa o Worker Rust/WASM com o pacote visual M56. Não há configuração de publicação no repositório, rota, domínio, worker público, cron, credencial ou banco novo. O build Wrangler é dry-run com workers.dev e previews desativados.
+
+Somente o modo `candidate-readonly-v1`, a origem oficial e um binding ASSETS são aceitos. Uma credencial ou variável adicional, modo de produção, origem não autorizada, API privada, método de escrita ou arquivo fora do manifesto é negado antes de chegar ao backend. O domínio alternativo redireciona GET/HEAD para a origem oficial; não redireciona escrita. Os assets são servidos sem repassar cookies, credenciais ou parâmetros ao binding. A política pública M56 é aplicada e endurecida na execução candidata: noindex, no-store, sem frames/formulários/terceiros, sem sessão real. A abertura do catálogo usa o Rust compilado e somente a fonte imutável em arquivo; não usa banco real.
+
+Prova local: Wrangler dry-run ~831,91 KiB comprimidos (não é consumo de CPU/custo), runtime Workerd via Miniflare 5 pinado no lockfile, 368 recursos estáticos com igualdade byte a byte, incluindo 22 páginas HTML; catálogo Rust com as 12 categorias e igualdade JSON à fonte filtrada, redirecionamentos, HEAD, rejeição de origens, de API privada e de toda escrita. Segunda instância com binding DATABASE_URL sintético permanece bloqueada. Não houve tráfego aos domínios reais; dispatchFetch foi executado internamente no runtime local.
+
+A nova etapa é incorporada ao CI. O candidato continua offline e não é uma versão comercial; liberar pedidos reais exige contrato separado, modo explicitamente distinto dos `SANDBOX`, autenticação e credenciais segregadas, integração comprovada e plano de recuperação. Os testes não pretendem demonstrar capacidade em produção, performance real ou venda.

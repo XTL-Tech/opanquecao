@@ -15,6 +15,7 @@ for mode in first second; do
 done
 cmp "$work/first.sha" "$work/second.sha"
 echo "Public candidate: $(wc -l < "$work/first.sha") byte-identical files across two builds"
+bash rust/worker/release/verify-candidate-runtime.sh "$work/first"
 # Only the distinct candidate artifact; it has no worker entrypoint or deploy configuration.
 if [[ -n ${XTL_RELEASE_ASSET_OUTPUT:-} ]]; then
   mkdir -m 700 "$XTL_RELEASE_ASSET_OUTPUT"
