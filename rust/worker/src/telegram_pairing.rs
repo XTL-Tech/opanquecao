@@ -27,19 +27,36 @@ fn token(env:&Env)->Option<String>{
     Some(token)
 }
 async fn provider(token:&str,method:&str,payload:Value)->Option<Value>{
-    if !matches!(method,"getWebhookInfo"|"getMe"|"setWebhook"|"sendMessage"){return None;}
+    if !matches!(method,"getWebhookInfo"|"getMe"|"getChat"|"getChatMemberCount"|"setWebhook"|"sendMessage"){return None;}
     let headers=Headers::new();headers.set("content-type","application/json").ok()?;
     let (data,_)=super::checkout_identity::exchange(&format!("https://api.telegram.org/bot{token}/{method}"),Method::Post,headers,Some(payload)).await.ok()?;
     if data["ok"]!=true{return None;}data.get("result").cloned()
 }
+fn hml_provider_identity(bot:&Value,chat:&Value,count:&Value,bot_id:i64,username:&str,chat_id:i64,title:&str)->bool{
+    bot["id"].as_i64()==Some(bot_id)&&bot["is_bot"]==true&&bot["username"].as_str()==Some(username)
+        &&chat["id"].as_i64()==Some(chat_id)&&matches!(chat["type"].as_str(),Some("group"|"supergroup"))
+        &&chat["title"].as_str()==Some(title)&&chat["username"].is_null()
+        &&chat["active_usernames"].as_array().is_none_or(|v|v.is_empty())&&count.as_i64()==Some(2)
+}
+async fn hml_provider_confirmed(env:&Env,token:&str)->bool {
+    let Some(bot_id)=env.var("XTL_HML_TELEGRAM_BOT_ID").ok().and_then(|v|v.to_string().parse::<i64>().ok())else{return false;};
+    let Some(chat_id)=env.var("XTL_HML_TELEGRAM_CHAT_ID").ok().and_then(|v|v.to_string().parse::<i64>().ok())else{return false;};
+    let Some(username)=env.var("XTL_HML_TELEGRAM_BOT_USERNAME").ok().map(|v|v.to_string())else{return false;};
+    let Some(title)=env.var("XTL_HML_TELEGRAM_GROUP_TITLE").ok().map(|v|v.to_string())else{return false;};
+    let Some(bot)=provider(token,"getMe",json!({})).await else{return false;};
+    let Some(chat)=provider(token,"getChat",json!({"chat_id":chat_id})).await else{return false;};
+    let Some(count)=provider(token,"getChatMemberCount",json!({"chat_id":chat_id})).await else{return false;};
+    hml_provider_identity(&bot,&chat,&count,bot_id,&username,chat_id,&title)
+}
 fn failure(code:u16,msg:&str)->worker::Result<Response>{super::reads::reply(code,json!({"error":msg}))}
 pub(super) async fn response(mut req:Request,env:&Env)->worker::Result<Response>{
-    if !enabled(env){return failure(503,"Integração temporariamente indisponível.");}
+    if !enabled(env)|| (env.var("XTL_HML_TELEGRAM_TEST").is_ok_and(|v|v.to_string()=="true")&&!super::panel_reads::telegram_hml_allowed(env)){return failure(503,"Integração temporariamente indisponível.");}
     let Some(site)=super::panel_reads::origin(&req,env)else{return failure(403,"Origem inválida.");};
     let actor=match super::panel_reads::actor(&req,env,&site).await?{Ok(a)=>a,Err(r)=>return Ok(r)};
     if !matches!(actor["role"].as_str(),Some("admin"|"manager")){return failure(403,"Acesso restrito.");}
     let (Some(id),Some(email))=(actor["id"].as_str(),actor["email"].as_str())else{return failure(403,"Acesso restrito.");};
     let Some(token)=token(env)else{return failure(503,"Integração temporariamente indisponível.");};
+    if env.var("XTL_HML_TELEGRAM_TEST").is_ok_and(|v|v.to_string()=="true")&&!hml_provider_confirmed(env,&token).await{return failure(503,"Bot ou grupo de homologação não confirmado.");}
     let Ok(db)=super::postgres::connect(env,"XTL_TELEGRAM_PAIR_DATABASE_URL").await else{return failure(503,"Integração temporariamente indisponível.");};
     let Ok(row)=db.query_one("SELECT xtl_pair.status($1,$2)",&[&id,&email]).await else{return failure(503,"Integração temporariamente indisponível.");};
     let Ok(status)=row.try_get::<_,Value>(0)else{return failure(503,"Integração temporariamente indisponível.");};
@@ -93,6 +110,7 @@ pub(super) async fn response(mut req:Request,env:&Env)->worker::Result<Response>
 }
 pub(super) async fn redeem(env:&Env,data:&Value,token:&str)->std::result::Result<bool,u16>{
     if !enabled(env){return Ok(false);}
+    if env.var("XTL_HML_TELEGRAM_TEST").is_ok_and(|v|v.to_string()=="true")&&!super::panel_reads::telegram_hml_allowed(env){return Err(503);}
     let Some((id,code))=parse(data)else{return Ok(false);};
     let db=super::postgres::connect(env,"XTL_TELEGRAM_PAIR_DATABASE_URL").await.map_err(|_|503u16)?;
     let linked:bool=db.query_one("SELECT xtl_pair.redeem($1,$2)",&[&id.to_string(),&hash(code)]).await.map_err(|_|503u16)?.try_get(0).map_err(|_|503u16)?;
@@ -121,5 +139,22 @@ mod tests {
         assert_eq!(a.len(),43);assert_ne!(a,b);assert!(valid_code(&a));
         assert_eq!(hash(&a).len(),64);assert_ne!(hash(&a),a);
         assert!(!valid_code(&"a/".repeat(22)));
+    }
+}
+
+#[cfg(test)]
+mod hml_identity_tests{
+    use super::*;
+    #[test]
+    fn provider_identity_must_match_the_private_fixture_group(){
+        let bot=json!({"id":345,"username":"fixture_bot","is_bot":true});
+        let chat=json!({"id":-123,"type":"group","title":"Grupo de teste"});
+        assert!(hml_provider_identity(&bot,&chat,&json!(2),345,"fixture_bot",-123,"Grupo de teste"));
+        assert!(!hml_provider_identity(&bot,&chat,&json!(3),345,"fixture_bot",-123,"Grupo de teste"));
+        assert!(!hml_provider_identity(&bot,&chat,&json!(2),346,"fixture_bot",-123,"Grupo de teste"));
+        assert!(!hml_provider_identity(&bot,&chat,&json!(2),345,"fixture_bot",-124,"Grupo de teste"));
+        assert!(!hml_provider_identity(&bot,&chat,&json!(2),345,"other_bot",-123,"Grupo de teste"));
+        let public=json!({"id":-123,"type":"supergroup","title":"Grupo de teste","username":"publico"});
+        assert!(!hml_provider_identity(&bot,&public,&json!(2),345,"fixture_bot",-123,"Grupo de teste"));
     }
 }

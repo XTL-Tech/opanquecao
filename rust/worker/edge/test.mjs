@@ -237,3 +237,17 @@ for(const [path,options] of [
 ])assert.equal((await operations(new Request(origin+'/api/'+path,options),staffHml,staffNative)).status,200,path);
 assert.equal(staffCalls,3);
 console.log('PASS staff HML uses native-only allowed panel operations');
+const tgHost='https://opanquecao-telegram-hml.xtl-tech-br.workers.dev';
+const tgProfile={...env,XTL_PUBLIC_ORIGIN:tgHost,VERCEL_ENV:'preview',XTL_HML_TELEGRAM_TEST:'true',XTL_HML_STAFF_TEST:'true',XTL_STAFF_AUTH_ENABLED:'true',BACKOFFICE_ENABLED:'true',XTL_TELEGRAM_ENABLED:'true',XTL_TELEGRAM_CALLBACK_SANDBOX:'true',XTL_TELEGRAM_PAIRING_SANDBOX:'true',XTL_TELEGRAM_QA_SANDBOX:'true'};
+let tgNativeCalls=0;
+const tgNative=async req=>{tgNativeCalls++;return Response.json({received:req.method});};
+const tgOp=(path,method='GET',body)=>operations(new Request(tgHost+path,{method,headers:{origin:tgHost,'content-type':'application/json'},body}),tgProfile,tgNative);
+assert.equal((await tgOp('/api/telegram-approval?setup=1')).status,200);
+assert.equal((await tgOp('/api/telegram-approval','POST','{}')).status,200);
+assert.equal((await tgOp('/api/telegram-approval','GET')).status,503);
+assert.equal((await tgOp('/api/telegram-approval?sector=1','POST','{}')).status,503);
+assert.equal((await tgOp('/api/asaas-sandbox')).status,503);
+assert.equal((await tgOp('/api/backoffice','POST','{"action":"order_status"}')).status,503);
+assert.equal((await tgOp('/api/backoffice','POST','{"action":"request_otp"}')).status,200);
+assert.equal(tgNativeCalls,3);
+console.log('PASS Telegram-only HML adapter never uses legacy or business writes');

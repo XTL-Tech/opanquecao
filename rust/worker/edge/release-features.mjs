@@ -25,6 +25,7 @@ const allowed = new Set([
   'XTL_HML_CHECKOUT_GUEST',
   'XTL_HML_CUSTOMER_TEST',
   'XTL_HML_STAFF_TEST',
+  'XTL_HML_TELEGRAM_TEST',
   'XTL_NIGHTLY_ENABLED',
   'XTL_NIGHTLY_SANDBOX',
   'XTL_NOTIFY_AFTER_COMMIT',
@@ -69,10 +70,13 @@ const allowed = new Set([
   'XTL_TELEGRAM_RECEIPTS_SANDBOX',
 ]);
 const denied=()=>{throw new Error('invalid release features');};
+export const telegramHmlOrigin='https://opanquecao-telegram-hml.xtl-tech-br.workers.dev';
+const tgRequired=['XTL_HML_STAFF_TEST','XTL_HML_TELEGRAM_TEST','XTL_PANEL_ENABLED','XTL_STAFF_AUTH_ENABLED','BACKOFFICE_ENABLED','XTL_TELEGRAM_ENABLED','XTL_TELEGRAM_CALLBACK_SANDBOX','XTL_TELEGRAM_PAIRING_SANDBOX','XTL_TELEGRAM_QA_SANDBOX'];
+export const telegramProfile=env=>env.VERCEL_ENV==='preview'&&env.XTL_PUBLIC_ORIGIN===telegramHmlOrigin&&tgRequired.every(k=>env[k]==='true');
 export function expandFeatures(env) {
   const raw=env.XTL_RELEASE_FEATURES;
-  if(raw===undefined)return env;
-  if(env.VERCEL_ENV!=='preview'||env.XTL_CRON_OWNER!=='disabled'||env.XTL_PUBLIC_ORIGIN!=='https://opanquecao-hml.xtl-tech-br.workers.dev'
+  if(raw===undefined){if(env.XTL_HML_TELEGRAM_TEST==='true'||env.XTL_PUBLIC_ORIGIN===telegramHmlOrigin)return denied();return env;}
+  if(env.VERCEL_ENV!=='preview'||env.XTL_CRON_OWNER!=='disabled'||!['https://opanquecao-hml.xtl-tech-br.workers.dev',telegramHmlOrigin].includes(env.XTL_PUBLIC_ORIGIN)
      ||typeof raw!=='string'||raw.length>8192)return denied();
   let document;
   try{document=JSON.parse(raw);}catch{return denied();}
@@ -90,6 +94,10 @@ export function expandFeatures(env) {
     const value=String(enabled);
     if(env[name]!==undefined&&env[name]!==value)return denied();
     flat[name]=value;
+  }
+  if(flat.XTL_HML_TELEGRAM_TEST==='true'||flat.XTL_PUBLIC_ORIGIN===telegramHmlOrigin){
+    if(!telegramProfile(flat)||[...allowed].some(k=>!tgRequired.includes(k)&&flat[k]==='true'))return denied();
+    return flat;
   }
   const guest=flat.XTL_HML_CHECKOUT_GUEST==='true',staff=flat.XTL_HML_STAFF_TEST==='true';
   const customer=flat.XTL_HML_CUSTOMER_TEST==='true';

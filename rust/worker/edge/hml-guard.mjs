@@ -1,5 +1,6 @@
 // Outer gate: run before routing, including static assets. No shared-cache responses.
 import {timingSafeEqual} from 'node:crypto';
+import {telegramProfile} from './release-features.mjs';
 
 const headers = {
   'cache-control':'private, no-store, max-age=0',
@@ -20,6 +21,19 @@ export async function protect(request, env, next) {
   if (!local && (url.protocol!=='https:' || url.origin!==expected)) return reject(403);
   const secret=env.XTL_HML_ACCESS_SECRET;
   if (typeof secret!=='string' || !/^[0-9a-f]{64}$/.test(secret)) return reject(503);
+  // The only non-Basic entrance is the precise POST webhook for the separate
+  // Telegram HML. Telegram sends its own secret, not browser credentials.
+  const callback=telegramProfile(env)&&url.pathname==='/api/telegram-approval'&&url.search===''&&request.method==='POST';
+  if(callback){
+    const known=env.XTL_TELEGRAM_CALLBACK_SECRET,provided=request.headers.get('x-telegram-bot-api-secret-token')||'';
+    if(typeof known!=='string'||!/^[A-Za-z0-9_-]{32,256}$/.test(known))return reject(503);
+    if(!/^[A-Za-z0-9_-]{32,256}$/.test(provided)||provided.length!==known.length||!timingSafeEqual(new TextEncoder().encode(provided),new TextEncoder().encode(known)))return reject(403);
+    const clean=new Headers(request.headers);clean.delete('authorization');clean.delete('cookie');
+    const result=await next(new Request(request,{headers:clean}));
+    const response=new Response(result.body,result);
+    for(const [key,value] of Object.entries(headers))response.headers.set(key,value);
+    return response;
+  }
   const raw=request.headers.get('authorization')||'';
   const credential='Basic '+btoa('xtl-hml:'+secret);
   if (raw.length!==credential.length || !timingSafeEqual(new TextEncoder().encode(raw),new TextEncoder().encode(credential))) return reject(401,true);

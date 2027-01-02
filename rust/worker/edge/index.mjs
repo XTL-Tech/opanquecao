@@ -1,7 +1,7 @@
 import RustWorker from '../build/worker/shim.mjs';
 import {protect} from './hml-guard.mjs';
 import {operational,operations,nightly} from './operations.mjs';
-import {expandFeatures} from './release-features.mjs';
+import {expandFeatures,telegramProfile} from './release-features.mjs';
 
 export default {
   async fetch(request,env,ctx) {
@@ -11,6 +11,12 @@ export default {
     return protect(request,env,async request => {
     const {pathname} = new URL(request.url);
     const actions = new URL(request.url).searchParams.getAll("action");
+    if(telegramProfile(env)){
+      if(operational(pathname))return operations(request,env,native=>new RustWorker(ctx,env).fetch(native));
+      if(pathname==='/health')return new RustWorker(ctx,env).fetch(request);
+      if(pathname==='/backoffice'||pathname.startsWith('/backoffice/'))return env.ASSETS.fetch(request);
+      return new Response(null,{status:404,headers:{'cache-control':'no-store'}});
+    }
     if (pathname === "/api/backoffice" && request.method === "GET" && (actions.length===0 || actions.some(a=>a==="session" || a==="ad_playlist" || a==="catalog" || a==="dashboard" || a==="store_operations" || a==="customers" || a==="orders" || a==="events" || a==="delivery_map" || a==="account_history" || a==="ingredient_purchases" || a==="operating_costs" || a==="treasury" || a==="status" || a==="")))
       return new RustWorker(ctx,env).fetch(request);
     if (operational(pathname)) return operations(request,env,(native)=>new RustWorker(ctx,env).fetch(native));

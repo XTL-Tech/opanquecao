@@ -35,3 +35,10 @@ console.log('PASS versioned compact HML flags, direct conflict/secret/production
 const customerFlags=[['XTL_HML_CUSTOMER_TEST',true],['CUSTOMER_ACCOUNTS_ENABLED',true],['XTL_ACCOUNT_SANDBOX',true],['XTL_CHECKOUT_ENABLED',false],['XTL_PANEL_ENABLED',false]];
 assert.equal(expandFeatures({...basic,XTL_RELEASE_FEATURES:pack(customerFlags)}).XTL_HML_CUSTOMER_TEST,'true');
 for(const k of ['XTL_HML_STAFF_TEST','XTL_HML_CHECKOUT_GUEST'])assert.throws(()=>expandFeatures({...basic,XTL_RELEASE_FEATURES:pack([...customerFlags,[k,true]])}),/release features/);
+const tgBase={...basic,XTL_PUBLIC_ORIGIN:'https://opanquecao-telegram-hml.xtl-tech-br.workers.dev'};
+const tgFlags=[['XTL_HML_STAFF_TEST',true],['XTL_HML_TELEGRAM_TEST',true],['XTL_PANEL_ENABLED',true],['XTL_STAFF_AUTH_ENABLED',true],['BACKOFFICE_ENABLED',true],['XTL_TELEGRAM_ENABLED',true],['XTL_TELEGRAM_CALLBACK_SANDBOX',true],['XTL_TELEGRAM_PAIRING_SANDBOX',true],['XTL_TELEGRAM_QA_SANDBOX',true]];
+assert.equal(expandFeatures({...tgBase,XTL_RELEASE_FEATURES:pack(tgFlags)}).XTL_HML_TELEGRAM_TEST,'true');
+assert.throws(()=>expandFeatures({...basic,XTL_RELEASE_FEATURES:pack(tgFlags)}),/release features/);
+for(const [name] of tgFlags)assert.throws(()=>expandFeatures({...tgBase,XTL_RELEASE_FEATURES:pack(tgFlags.filter(([k])=>k!==name))}),/release features/,name);
+for(const flag of ['XTL_HML_CUSTOMER_TEST','XTL_HML_CHECKOUT_GUEST','XTL_NOTIFY_ENABLED','XTL_NIGHTLY_ENABLED','XTL_STORE_NOTICE_ENABLED','XTL_TELEGRAM_GROUP_SANDBOX','XTL_TELEGRAM_PANEL_READ_SANDBOX','XTL_TELEGRAM_QA_CLEANUP_SANDBOX','XTL_TELEGRAM_QA_IMAGE_SANDBOX','XTL_CHECKOUT_ENABLED','CUSTOMER_ACCOUNTS_ENABLED','XTL_PANEL_STATUS_WRITE_ENABLED','ASAAS_SANDBOX_ENABLED'])assert.throws(()=>expandFeatures({...tgBase,XTL_RELEASE_FEATURES:pack([...tgFlags,[flag,true]])}),/release features/,flag);
+console.log('PASS distinct compact Telegram QA profile');

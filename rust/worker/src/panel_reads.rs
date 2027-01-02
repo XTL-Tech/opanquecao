@@ -917,7 +917,7 @@ async fn logout(req: &Request, env: &Env, site: &str) -> Result<Response> {
 
 // The staff-only HML uses the managed auth service for its isolated database,
 // never a simulated user/session or a fabricated second auth provider.
-fn hml_staff_allowed(env:&Env)->bool {
+pub(super) fn hml_staff_allowed(env:&Env)->bool {
     let get=|key:&str|env.var(key).ok().map(|v|v.to_string());
     let db=|binding:&str,role:&str|env.secret(binding).ok()
         .and_then(|v|Url::parse(&v.to_string()).ok())
@@ -925,8 +925,10 @@ fn hml_staff_allowed(env:&Env)->bool {
             && u.password().is_some_and(|p|!p.is_empty()) && u.path()=="/panquecao_worker_hml"
             && u.port().unwrap_or(5432)==5432
             && u.host_str().is_some_and(|host|get("XTL_HML_DB_HOST").as_deref()==Some(host)));
-    let bindings_ok=db("XTL_SESSION_DATABASE_URL","opq_hml_session_login")
-        && db("XTL_STAFF_OTP_DATABASE_URL","opq_hml_staff_otp_login")
+    let telegram=enabled(env,"XTL_HML_TELEGRAM_TEST");
+    let (session_role,otp_role)=if telegram{("opq_hml_telegram_session_login","opq_hml_telegram_otp_login")}else{("opq_hml_session_login","opq_hml_staff_otp_login")};
+    let bindings_ok=db("XTL_SESSION_DATABASE_URL",session_role)
+        && db("XTL_STAFF_OTP_DATABASE_URL",otp_role)
         && [
             ("XTL_PANEL_DASHBOARD_ENABLED","XTL_PANEL_DASHBOARD_DATABASE_URL","opq_hml_panel_dashboard_api"),
             ("XTL_PANEL_LITE_READ_ENABLED","XTL_PANEL_LITE_READ_DATABASE_URL","opq_hml_panel_lite_api"),
@@ -939,6 +941,25 @@ fn hml_staff_allowed(env:&Env)->bool {
         let x=v.to_string();x.len()==64&&x.bytes().all(|b|b.is_ascii_hexdigit())
     });
     super::hml_staff_policy::allowed(get,bindings_ok,guard)
+}
+pub(super) fn telegram_hml_allowed(env:&Env)->bool {
+    if !enabled(env,"XTL_HML_TELEGRAM_TEST") || !hml_staff_allowed(env) {return false;}
+    let get=|key:&str|env.var(key).ok().map(|v|v.to_string());
+    let db=|binding:&str,role:&str|env.secret(binding).ok()
+        .and_then(|v|Url::parse(&v.to_string()).ok())
+        .is_some_and(|u|matches!(u.scheme(),"postgres"|"postgresql") && u.username()==role
+            && u.password().is_some_and(|p|!p.is_empty()) && u.path()=="/panquecao_worker_hml"
+            && u.port().unwrap_or(5432)==5432
+            && u.host_str().is_some_and(|host|get("XTL_HML_DB_HOST").as_deref()==Some(host)));
+    let chat=env.secret("TELEGRAM_CHAT_ID").ok().map(|v|v.to_string());
+    let token=env.secret("TELEGRAM_BOT_TOKEN").ok().map(|v|v.to_string());
+    let expected_chat=get("XTL_HML_TELEGRAM_CHAT_ID");
+    let expected_bot=get("XTL_HML_TELEGRAM_BOT_ID");
+    let safe=9_007_199_254_740_991i64;
+    chat.as_deref()==expected_chat.as_deref() && chat.as_deref().and_then(|v|v.parse::<i64>().ok()).is_some_and(|v|(-safe..=-1).contains(&v))
+        && token.as_deref().and_then(|v|v.split_once(':')).is_some_and(|(id,_)|Some(id)==expected_bot.as_deref()&&id.parse::<i64>().ok().is_some_and(|v|(1..=safe).contains(&v)))
+        && db("XTL_TELEGRAM_PAIR_DATABASE_URL","opq_hml_telegram_pair_api")
+        && db("XTL_TELEGRAM_QA_DATABASE_URL","opq_hml_telegram_qa_api")
 }
 fn auth_base(env: &Env) -> Option<Url> {
     let base=identity::https_url(&env.var("NEON_AUTH_BASE_URL").ok()?.to_string())?;
@@ -1120,6 +1141,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
             !matches!(body["action"].as_str(),Some("logout"|"login"|"request_otp"|"login_otp"|"order_fee"|"order_status"|"order_paid"))) {
             return fail(503,DOWN);
         }
+        if enabled(env,"XTL_HML_TELEGRAM_TEST") && !matches!(body["action"].as_str(),Some("logout"|"login"|"request_otp"|"login_otp")) {return fail(503,DOWN);}
         if body["action"]=="logout" {return logout(&req,env,&site).await;}
         if body["action"]=="order_fee" {return change_fee(&req,env,&site,&body).await;}
         if body["action"]=="order_status" {return transition_order(&req,env,&site,&body).await;}
@@ -1153,6 +1175,7 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
        || !matches!(actions[0].as_str(),"session"|"catalog"|"dashboard"|"customers"|"orders"|"events"|"delivery_map"|"account_history"|"store_operations")) {
         return fail(503,DOWN);
     }
+    if enabled(env,"XTL_HML_TELEGRAM_TEST") && actions[0]!="session" {return fail(503,DOWN);}
     match actions[0].as_str() {
         "session"=>session(&req,env,&site).await,
         "catalog"=>catalog(&req,env,&site).await,

@@ -56,3 +56,20 @@ const customerEnv={...env,VERCEL_ENV:'preview',XTL_HML_CUSTOMER_TEST:'true',CUST
 assert.match(await getCsp('/minha-conta.html',customerEnv),/frame-src https:\/\/challenges\.cloudflare\.com/);
 for(const path of ['/','/backoffice/','/anuncios/'])assert.ok(!(await getCsp(path,customerEnv)).includes('challenges.cloudflare.com'));
 for(const field of ['VERCEL_ENV','XTL_HML_CUSTOMER_TEST','CUSTOMER_ACCOUNTS_ENABLED','XTL_ACCOUNT_SANDBOX'])assert.ok(!(await getCsp('/minha-conta.html',{...customerEnv,[field]:'false'})).includes('challenges.cloudflare.com'));
+
+// A distinct Telegram HML can receive genuine signed callback requests, not
+// anonymous browser traffic. Invalid methods, query strings and credentials stay closed.
+const tgOrigin='https://opanquecao-telegram-hml.xtl-tech-br.workers.dev';
+const tgSecret='b'.repeat(64);
+const tgEnv={...env,XTL_PUBLIC_ORIGIN:tgOrigin,VERCEL_ENV:'preview',XTL_HML_TELEGRAM_TEST:'true',XTL_HML_STAFF_TEST:'true',XTL_PANEL_ENABLED:'true',XTL_STAFF_AUTH_ENABLED:'true',BACKOFFICE_ENABLED:'true',XTL_TELEGRAM_ENABLED:'true',XTL_TELEGRAM_CALLBACK_SANDBOX:'true',XTL_TELEGRAM_PAIRING_SANDBOX:'true',XTL_TELEGRAM_QA_SANDBOX:'true',XTL_TELEGRAM_CALLBACK_SECRET:tgSecret};
+let tgCalls=0;
+const tgCall=(path,method='POST',headers={},e=tgEnv)=>protect(new Request(tgOrigin+path,{method,headers}),e,async req=>{tgCalls++;assert.equal(req.headers.get('authorization'),null);return new Response('fixture');});
+const signed={'x-telegram-bot-api-secret-token':tgSecret,'content-type':'application/json'};
+assert.equal((await tgCall('/api/telegram-approval','POST',signed)).status,200);
+assert.equal(tgCalls,1);
+for(const path of ['/api/telegram-approval?setup=1','/api/telegram-approval?x=1','/api/catalog','/backoffice/'])assert.equal((await tgCall(path,'POST',signed)).status,401);
+assert.equal((await tgCall('/api/telegram-approval','GET',signed)).status,401);
+for(const h of [{},{...signed,'x-telegram-bot-api-secret-token':'b'.repeat(63)+'c'}])assert.equal((await tgCall('/api/telegram-approval','POST',h)).status,403);
+for(const key of ['XTL_HML_TELEGRAM_TEST','XTL_HML_STAFF_TEST','XTL_TELEGRAM_ENABLED','XTL_TELEGRAM_CALLBACK_SANDBOX','XTL_TELEGRAM_PAIRING_SANDBOX','XTL_TELEGRAM_QA_SANDBOX','VERCEL_ENV'])assert.equal((await tgCall('/api/telegram-approval','POST',signed,{...tgEnv,[key]:'false'})).status,401,key);
+assert.equal(tgCalls,1);
+console.log('PASS exact Telegram HML callback boundary');

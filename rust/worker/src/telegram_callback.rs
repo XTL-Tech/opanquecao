@@ -55,6 +55,8 @@ async fn process(mut req:Request,env:&Env)->std::result::Result<(),u16>{
     if !enabled("XTL_TELEGRAM_CALLBACK_SANDBOX") || !enabled("XTL_TELEGRAM_ENABLED") {
         return Err(503);
     }
+    let test_only=enabled("XTL_HML_TELEGRAM_TEST");
+    if test_only&&!super::panel_reads::telegram_hml_allowed(env){return Err(503);}
     if req.method()!=Method::Post {return Err(405);}
     let origin=env.var("XTL_PUBLIC_ORIGIN").map_err(|_|503u16)?.to_string();
     let url=req.url().map_err(|_|400u16)?;
@@ -72,6 +74,8 @@ async fn process(mut req:Request,env:&Env)->std::result::Result<(),u16>{
         !key.bytes().all(|b|b.is_ascii_alphanumeric()||b"-_".contains(&b)){return Err(503);}
     let data=super::reads::bounded(req.stream().map_err(|_|400u16)?,262144).await.ok_or(400u16)?;
     if super::telegram_qa::callback(env,&data,chat,&token).await?{return Ok(());}
+    // A dedicated test receiver has no route to real order handlers.
+    if test_only {let _=super::telegram_pairing::redeem(env,&data,&token).await?;return Ok(());}
     if super::telegram_panel::process(env,&data,chat,&token).await?{return Ok(());}
     if data.get("message").is_some() && data.get("callback_query").is_none(){
         if super::telegram_pairing::redeem(env,&data,&token).await?{return Ok(());}
