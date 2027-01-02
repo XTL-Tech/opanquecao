@@ -1,0 +1,7 @@
+# M56 — assets públicos candidatos, separados da homologação
+
+Este pacote não substitui produção: não contém Worker, configuração de deploy, banco, credenciais ou código de APIs. Ele reconstrói a vitrine oficial a partir do commit fixado no manifesto de origem, preserva o checkout real sem injetar identidade/recibo fictícios, mantém consentimento, SEO, termos, privacidade e regras comerciais da fonte e adiciona as otimizações responsivas já usadas na HML. Painel e TV seguem com a identidade existente.
+
+A política de headers é compilada do vercel.json exato da fonte pública, fora do diretório de assets, com rotas e nomes de headers restritos. Testes conferem proteção do painel e da conta, sem noindex geral, política CSP da versão atual e cache de imagens. O futuro entrypoint de produção deverá aplicar a política efetiva, tratar redirecionamentos, erros, APIs e rotas canônicas, e provar segurança no ambiente real. Não aplicar esta política isolada para abrir checkout ao público.
+
+Os testes locais recompilaram 86 imagens responsivas, de 2.127.472 para 1.334.546 bytes (-37,27% nessas variantes), sem remover as originais. Esta redução não equivale ao ganho total da página. A HML continua injetando o aviso e o fluxo fictício, enquanto o candidato público mantém o cart.mjs idêntico à fonte pública. A nova etapa CI recompila duas vezes, compara hashes de todos os arquivos e guarda um artefato candidato separado do pacote protegido HML. Nenhum deploy é acionado.

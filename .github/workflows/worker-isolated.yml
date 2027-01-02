@@ -55,6 +55,16 @@ jobs:
             ~/.cargo/bin/worker-codegen
             ~/.cargo/bin/wasm-bindgen
           key: linux-x64-worker-build-0.9.0-wasm-bindgen-0.2.130
+      - name: Qualify separate public asset candidate
+        run: XTL_RELEASE_ASSET_OUTPUT="$RUNNER_TEMP/xtl-public-assets-candidate" bash rust/worker/release/verify-assets.sh
+      - name: Preserve isolated public asset candidate
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: opanquecao-public-assets-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/xtl-public-assets-candidate/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
       - name: Disposable PostgreSQL
         run: |
           export PATH="$(pg_config --bindir):$PATH"

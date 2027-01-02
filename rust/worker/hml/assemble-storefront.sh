@@ -7,8 +7,9 @@ read -r ref < rust/worker/hml/storefront-source.ref
 [[ $ref =~ ^[0-9a-f]{40}$ ]]
 mode=optimized
 if [[ ${1:-} == --pristine ]]; then mode=pristine; shift; fi
+if [[ ${1:-} == --public-candidate ]]; then mode=public-candidate; shift; fi
 if [[ $# != 1 || -z $1 ]]; then
-  echo "Usage: $0 [--pristine] <new-output-directory>" >&2
+  echo "Usage: $0 [--pristine|--public-candidate] <new-output-directory>" >&2
   exit 2
 fi
 out=$(realpath -m -- "$1")
@@ -26,6 +27,8 @@ test -s "$tmp/index.html"
 test -z "$(find "$tmp" -type l -print -quit)"
 if [[ $mode == optimized ]]; then
   node rust/worker/hml/prepare-mobile.mjs "$tmp"
+elif [[ $mode == public-candidate ]]; then
+  node rust/worker/hml/prepare-mobile.mjs "$tmp" --public-candidate
 fi
 if [[ -e $out || -L $out ]]; then exit 2; fi
 mv -T --no-clobber -- "$tmp" "$out"

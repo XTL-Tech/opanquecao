@@ -7,6 +7,8 @@ import {chromium} from "playwright-core";
 import {decorateCheckout} from "./checkout-preview.mjs";
 
 const root = process.argv[2];
+const mode = process.argv[3];
+assert.ok(mode === undefined || mode === "--public-candidate");
 const original = join(root,"img/cardapio-lite");
 const target = join(root,"img/cardapio-small");
 mkdirSync(target);
@@ -73,13 +75,15 @@ writeFileSync(path,html.replace(src,responsive+src)
   .replace("image.src = image.dataset.fullSrc;",'image.removeAttribute("srcset"); image.removeAttribute("sizes"); image.src = image.dataset.fullSrc;'));
 
 // A test response must never persist tracking, empty the cart or look like a sale.
-const cartPath = join(root,"cart.mjs");
-const cart = readFileSync(cartPath,"utf8");
-const testBlock = cart.match(/        if \(registration\.test\) \{\n[^}]+\n        \}/g);
-assert.equal(testBlock?.length,1);
-const digital = "        if(registration.digital){";
-assert.equal(cart.split(digital).length,2);
-const preview=decorateCheckout(readFileSync(path,"utf8"),
-  cart.replace(testBlock[0],"").replace(digital,testBlock[0]+"\n"+digital));
-writeFileSync(path,preview.html);
-writeFileSync(cartPath,preview.cart);
+if (mode !== "--public-candidate") {
+  const cartPath = join(root,"cart.mjs");
+  const cart = readFileSync(cartPath,"utf8");
+  const testBlock = cart.match(/        if \(registration\.test\) \{\n[^}]+\n        \}/g);
+  assert.equal(testBlock?.length,1);
+  const digital = "        if(registration.digital){";
+  assert.equal(cart.split(digital).length,2);
+  const preview=decorateCheckout(readFileSync(path,"utf8"),
+    cart.replace(testBlock[0],"").replace(digital,testBlock[0]+"\n"+digital));
+  writeFileSync(path,preview.html);
+  writeFileSync(cartPath,preview.cart);
+}
