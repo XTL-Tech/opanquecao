@@ -5,7 +5,9 @@ function once(source, before, after) {
 }
 export function decorateCheckout(html,cart) {
   html=once(html,'<body>','<body><aside role="status" style="padding:10px 14px;text-align:center;background:#fff3cd;color:#402b00;font-size:14px;font-weight:700">HOMOLOGAÇÃO • teste apenas com dados fictícios. Não envia pedidos à loja.</aside>');
+  cart='let hmlGuestCheckout=false;\n'+cart;
   cart=once(cart,' if(cpfComanda&&localMode){',` if(c.hmlGuestCheckout===true){
+  hmlGuestCheckout=true;
   const e=checkoutForm.elements;
   e.customerName.value='Cliente de teste';e.customerName.readOnly=true;
   e.customerPhone.value='51900000000';e.customerPhone.readOnly=true;
@@ -18,6 +20,6 @@ export function decorateCheckout(html,cart) {
   cart=once(cart,"byId('sendOrder').textContent='Enviar pedido à loja';",
     "byId('sendOrder').textContent=c.hmlGuestCheckout===true?'Enviar pedido de teste':'Enviar pedido à loja';");
   cart=once(cart,"orderStatus.textContent = 'Pré-pedido de teste registrado.';",
-    "orderStatus.textContent = 'Pedido de teste #' + registration.id + ' registrado. Nada será enviado à loja.';");
+    "orderStatus.textContent = hmlGuestCheckout ? 'Pedido de teste #' + registration.id + ' registrado. Nada será enviado à loja.' : 'Pré-pedido de teste registrado.';");
   return {html,cart};
 }
