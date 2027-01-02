@@ -32,3 +32,6 @@ assert.throws(()=>expandFeatures({...basic,XTL_RELEASE_FEATURES:'{"version":2,"f
 assert.throws(()=>expandFeatures({...basic,XTL_RELEASE_FEATURES:'{"version":1,"flags":[],"extra":true}'}),/release features/);
 assert.throws(()=>expandFeatures({...basic,XTL_RELEASE_FEATURES:'x'.repeat(8193)}),/release features/);
 console.log('PASS versioned compact HML flags, direct conflict/secret/production denial');
+const customerFlags=[['XTL_HML_CUSTOMER_TEST',true],['CUSTOMER_ACCOUNTS_ENABLED',true],['XTL_ACCOUNT_SANDBOX',true],['XTL_CHECKOUT_ENABLED',false],['XTL_PANEL_ENABLED',false]];
+assert.equal(expandFeatures({...basic,XTL_RELEASE_FEATURES:pack(customerFlags)}).XTL_HML_CUSTOMER_TEST,'true');
+for(const k of ['XTL_HML_STAFF_TEST','XTL_HML_CHECKOUT_GUEST'])assert.throws(()=>expandFeatures({...basic,XTL_RELEASE_FEATURES:pack([...customerFlags,[k,true]])}),/release features/);

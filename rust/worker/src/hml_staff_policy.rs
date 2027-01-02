@@ -21,7 +21,7 @@ pub(super) fn allowed(get: impl Fn(&str)->Option<String>, isolated_db: bool, gua
         ("XTL_TELEGRAM_ENABLED","false"),("XTL_ASAAS_CONSOLE_ENABLED","false"),
         ("ASAAS_SANDBOX_ENABLED","false")
     ].iter().all(|(k,v)|get(k).as_deref()==Some(*v))
-    && ["XTL_HML_CHECKOUT_GUEST","XTL_ACCOUNT_SANDBOX","XTL_TELEGRAM_CALLBACK_SANDBOX",
+    && ["XTL_HML_CHECKOUT_GUEST","XTL_HML_CUSTOMER_TEST","XTL_ACCOUNT_SANDBOX","XTL_TELEGRAM_CALLBACK_SANDBOX",
         "XTL_TELEGRAM_QA_SANDBOX","XTL_ASAAS_HOOK_ENABLED","XTL_ASAAS_CONSOLE_NATIVE_SANDBOX",
         "XTL_NIGHTLY_ENABLED","XTL_STORE_NOTICE_ENABLED","XTL_PANEL_STORE_WRITE_ENABLED","XTL_PANEL_CATALOG_WRITE_ENABLED"]
         .iter().all(|k|matches!(get(k).as_deref(),None|Some("false")))
@@ -52,7 +52,7 @@ mod tests {
         let f=fields();
         assert!(check(&f,true,true));assert!(!check(&f,false,true));assert!(!check(&f,true,false));
         for k in f.keys(){let mut bad=f.clone();bad.remove(k);assert!(!check(&bad,true,true),"{k} absent");bad.insert(k,"unexpected");assert!(!check(&bad,true,true),"{k} wrong");}
-        for k in ["XTL_HML_CHECKOUT_GUEST","XTL_ACCOUNT_SANDBOX","XTL_TELEGRAM_CALLBACK_SANDBOX",
+        for k in ["XTL_HML_CHECKOUT_GUEST","XTL_HML_CUSTOMER_TEST","XTL_ACCOUNT_SANDBOX","XTL_TELEGRAM_CALLBACK_SANDBOX",
             "XTL_TELEGRAM_QA_SANDBOX","XTL_ASAAS_HOOK_ENABLED","XTL_ASAAS_CONSOLE_NATIVE_SANDBOX",
             "XTL_NIGHTLY_ENABLED","XTL_STORE_NOTICE_ENABLED","XTL_PANEL_STORE_WRITE_ENABLED","XTL_PANEL_CATALOG_WRITE_ENABLED"] {
             let mut bad=f.clone();bad.insert(k,"true");assert!(!check(&bad,true,true),"{k} on");

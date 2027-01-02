@@ -143,6 +143,12 @@ async fn operation(db: &Client, subject: &str, action: &str, v: &Value, env: &En
     }
 }
 
+fn hml_email_allowed(env:&Env,mail:&str)->bool{
+    !super::release_policy::hml_customer_requested(env) ||
+        env.var("XTL_HML_CUSTOMER_EMAIL").ok().is_some_and(|v|
+            super::hml_customer_policy::email_matches(&v.to_string(),mail))
+}
+
 async fn run(mut req: Request, env: &Env, output: &mut Vec<String>) -> Outcome<Value> {
     let method = req.method();
     if !matches!(method, Method::Post | Method::Get) { return Err(405); }
@@ -199,6 +205,7 @@ async fn run(mut req: Request, env: &Env, output: &mut Vec<String>) -> Outcome<V
     }
     if action == "otp_request" {
         let mail = email(&data["email"])?;
+        if !hml_email_allowed(env,&mail){return Err(DENIED);}
         id::challenge(data["challenge"].as_str().ok_or(DENIED)?,&url,env,"customer_otp")
             .await.map_err(rejection)?;
         let hash = digest(otp_key.as_bytes(),&mail)?;
@@ -212,6 +219,7 @@ async fn run(mut req: Request, env: &Env, output: &mut Vec<String>) -> Outcome<V
     }
     if action == "otp_verify" {
         let mail = email(&data["email"])?;
+        if !hml_email_allowed(env,&mail){return Err(DENIED);}
         let otp = data["otp"].as_str().ok_or(BAD)?;
         if !(6..=8).contains(&otp.len()) || !otp.bytes().all(|b| b.is_ascii_digit()) { return Err(BAD); }
         let (value, cookies) = id::exchange(&endpoint("sign-in/email-otp"),Method::Post,headers,
@@ -227,6 +235,7 @@ async fn run(mut req: Request, env: &Env, output: &mut Vec<String>) -> Outcome<V
         return Ok(result);
     }
     let actor = id::actor(&req,&url,env).await.map_err(rejection)?.ok_or(LOGIN)?;
+    if super::release_policy::hml_customer_requested(env) && !hml_email_allowed(env,actor.email.as_deref().ok_or(LOGIN)?){return Err(DENIED);}
     let db = postgres::account(env).await.map_err(|_| DOWN)?;
     if action == "state" {
         return state(&db,actor.subject(),actor.email.as_deref().ok_or(LOGIN)?).await;

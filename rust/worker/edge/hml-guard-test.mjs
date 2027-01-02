@@ -52,3 +52,7 @@ for(const field of ['VERCEL_ENV','XTL_HML_CHECKOUT_GUEST','XTL_CHECKOUT_ENABLED'
   assert.ok(!(await getCsp('/',{...checkoutEnv,[field]:'false'})).includes('challenges.cloudflare.com'),field);
 }
 console.log('PASS limited HML checkout challenge policy');
+const customerEnv={...env,VERCEL_ENV:'preview',XTL_HML_CUSTOMER_TEST:'true',CUSTOMER_ACCOUNTS_ENABLED:'true',XTL_ACCOUNT_SANDBOX:'true'};
+assert.match(await getCsp('/minha-conta.html',customerEnv),/frame-src https:\/\/challenges\.cloudflare\.com/);
+for(const path of ['/','/backoffice/','/anuncios/'])assert.ok(!(await getCsp(path,customerEnv)).includes('challenges.cloudflare.com'));
+for(const field of ['VERCEL_ENV','XTL_HML_CUSTOMER_TEST','CUSTOMER_ACCOUNTS_ENABLED','XTL_ACCOUNT_SANDBOX'])assert.ok(!(await getCsp('/minha-conta.html',{...customerEnv,[field]:'false'})).includes('challenges.cloudflare.com'));

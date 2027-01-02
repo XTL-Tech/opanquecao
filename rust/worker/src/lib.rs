@@ -6,6 +6,7 @@ mod order_config;
 mod release_policy;
 mod hml_guest_policy;
 mod hml_staff_policy;
+mod hml_customer_policy;
 mod postgres;
 mod reads;
 mod store;

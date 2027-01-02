@@ -27,6 +27,7 @@ fn sandbox_context(
     let account_origin = get("CUSTOMER_ACCOUNT_ORIGIN")?;
     if get("XTL_PUBLIC_ORIGIN").as_deref() != Some(account_origin.as_str())
         || !off(&get, "XTL_HML_STAFF_TEST")
+        || !off(&get, "XTL_HML_CUSTOMER_TEST")
         || !matches!(get("XTL_RELEASE_STAGE").as_deref(), None | Some("sandbox"))
     {
         return None;
@@ -104,7 +105,7 @@ fn commercial_fixture(
         ].iter().any(|(key,value)| get(key).as_deref()!=Some(*value))
         || [
             "XTL_CHECKOUT_SANDBOX", "XTL_ACCOUNT_SANDBOX", "XTL_CHECKOUT_COMPAT_SANDBOX",
-            "XTL_HML_CHECKOUT_GUEST", "XTL_HML_STAFF_TEST", "XTL_HML_LOCAL_TEST",
+            "XTL_HML_CHECKOUT_GUEST", "XTL_HML_STAFF_TEST", "XTL_HML_CUSTOMER_TEST", "XTL_HML_LOCAL_TEST",
             "CPF_COMANDA_ENABLED", "UNIFIED_CPF_COMANDA_ENABLED",
             "PANQUECOINS_CLUB_ENABLED", "PANQUECOINS_ISSUANCE_ENABLED", "PANQUECOINS_ENROLLMENT_ENABLED",
             "ASAAS_SANDBOX_ENABLED", "XTL_ASAAS_HOOK_ENABLED", "XTL_ASAAS_CONSOLE_ENABLED",
@@ -210,7 +211,24 @@ pub(super) fn checkout_allowed(env: &Env) -> bool {
     checkout_sandbox(env) || commercial_rehearsal(env)
 }
 
+pub(super) fn hml_customer_requested(env:&Env)->bool{
+    configured(env,"XTL_HML_CUSTOMER_TEST").as_deref()==Some("true")
+}
+fn hml_customer_allowed(env:&Env)->bool{
+    let get=|key:&str|configured(env,key);
+    let db_ok=env.secret("XTL_ACCOUNT_DATABASE_URL").ok()
+        .and_then(|v|Url::parse(&v.to_string()).ok())
+        .is_some_and(|u|matches!(u.scheme(),"postgres"|"postgresql")
+            && u.username()=="opq_hml_account_api" && u.password().is_some_and(|p|!p.is_empty())
+            && u.path()=="/panquecao_worker_hml" && u.port().unwrap_or(5432)==5432
+            && u.host_str().is_some_and(|h|get("XTL_HML_DB_HOST").as_deref()==Some(h)));
+    let guard=env.secret("XTL_HML_ACCESS_SECRET").ok().is_some_and(|v|{
+        let s=v.to_string();s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())
+    });
+    super::hml_customer_policy::allowed(get,db_ok,guard)
+}
 pub(super) fn account_allowed(env: &Env) -> bool {
+    if hml_customer_requested(env){return hml_customer_allowed(env);}
     account_sandbox(env) || commercial_rehearsal(env)
 }
 
@@ -261,7 +279,7 @@ pub(super) fn production_preflight(
             ("CUSTOMER_ACCOUNTS_ENABLED", "true"),
         ].iter().any(|(key, value)| get(key).as_deref() != Some(*value))
         || ["XTL_CHECKOUT_ENABLED", "XTL_CHECKOUT_SANDBOX", "XTL_ACCOUNT_SANDBOX",
-            "XTL_HML_CHECKOUT_GUEST", "XTL_HML_STAFF_TEST", "XTL_HML_LOCAL_TEST",
+            "XTL_HML_CHECKOUT_GUEST", "XTL_HML_STAFF_TEST", "XTL_HML_CUSTOMER_TEST", "XTL_HML_LOCAL_TEST",
             "XTL_CHECKOUT_COMPAT_SANDBOX", "ASAAS_SANDBOX_ENABLED", "PANQUECOINS_CLUB_ENABLED",
             "PANQUECOINS_ISSUANCE_ENABLED", "PANQUECOINS_ENROLLMENT_ENABLED",
             "PANQUECOINS_PRESENTIAL_ENABLED","PANQUECOINS_RANKING_ENABLED","CPF_COMANDA_ENABLED",
@@ -402,6 +420,8 @@ mod tests {
         assert_eq!(sandbox_context(|key| s.get(key).map(|v| v.to_string()), false), Some(SandboxContext::HmlGuest));
         s.insert("XTL_HML_STAFF_TEST", "true");
         assert_eq!(sandbox_context(|key| s.get(key).map(|v| v.to_string()), false), None);
+        s.remove("XTL_HML_STAFF_TEST");s.insert("XTL_HML_CUSTOMER_TEST","true");
+        assert_eq!(sandbox_context(|key| s.get(key).map(|v| v.to_string()), false), None);
     }
 
     #[test]
@@ -413,7 +433,7 @@ mod tests {
             let mut bad = s.clone(); bad.remove(key);
             assert_eq!(preflight(&bad, ORDER, ACCOUNT, false), ProductionPreflight::Denied, "{key}");
         }
-        for key in ["XTL_CHECKOUT_ENABLED", "XTL_CHECKOUT_SANDBOX", "XTL_ACCOUNT_SANDBOX", "XTL_HML_CHECKOUT_GUEST",
+        for key in ["XTL_CHECKOUT_ENABLED", "XTL_CHECKOUT_SANDBOX", "XTL_ACCOUNT_SANDBOX", "XTL_HML_CHECKOUT_GUEST", "XTL_HML_CUSTOMER_TEST",
                     "XTL_NOTIFY_ENABLED", "XTL_TELEGRAM_ENABLED", "XTL_NIGHTLY_ENABLED", "ASAAS_SANDBOX_ENABLED"] {
             let mut bad = s.clone(); bad.insert(key, "true");
             assert_eq!(preflight(&bad, ORDER, ACCOUNT, false), ProductionPreflight::Denied, "{key}");
