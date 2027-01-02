@@ -1,0 +1,284 @@
+{
+  "version": 1,
+  "mode": "offline-rehearsal-only",
+  "requires": "commercial-core-plan.json",
+  "migrations": [
+    {
+      "path": "rust/worker/hml/118_staff_otp.sql",
+      "sha256": "c7f83069a81276ce0e471f8369a8b2716ea938a472ff3d35124cf0931782734f"
+    },
+    {
+      "path": "rust/worker/hml/119_catalog_write.sql",
+      "sha256": "071c574366799170134f8a4a80d9e5628a21ca860dbb0171a193bd2d18c763c6"
+    },
+    {
+      "path": "rust/worker/hml/120_panel_data.sql",
+      "sha256": "e8b2c340c7d5b2079cf36029b9eccdd5b008aa335e0638d9e33ef810bc67e78a"
+    },
+    {
+      "path": "rust/worker/hml/121_panel_store.sql",
+      "sha256": "a5a6cb35401a31d19df9ed3c6642271d75cb735b8b5d8e61698ed91f3b2cd304"
+    },
+    {
+      "path": "rust/worker/hml/122_panel_dashboard.sql",
+      "sha256": "cce44da5ac387424d9307c229df1d2e30c0b21753e72ab1d092497f1446af61b"
+    },
+    {
+      "path": "rust/worker/hml/123_panel_lite_read.sql",
+      "sha256": "6c4dd20f21597c4d50bbd8f2154f0de21a6c6a55f59b2306e3e496e870df5df1"
+    },
+    {
+      "path": "rust/worker/hml/124_panel_fee.sql",
+      "sha256": "69ffbb3a76de5aa24f8009f694ae3826793b160b04ccc0313d6d0f234db7ef2c"
+    },
+    {
+      "path": "rust/worker/hml/125_panel_order_status.sql",
+      "sha256": "1bc76871c0a6d67dc452e0eddb50f78df3ff374a4f12b9f2a212ac630ad5499d"
+    },
+    {
+      "path": "rust/worker/hml/126_panel_order_paid.sql",
+      "sha256": "7cbdc9f86f7b4f0f3cbc73f451aa1cadd4ad60ed099642b47f473b2165dcf457"
+    },
+    {
+      "path": "rust/worker/hml/127_panel_customer_save.sql",
+      "sha256": "a28d229cb3a4c711d5f9a21acc9d0057e40d0610d8e0b96d3d5a1ab9f20fdc62"
+    },
+    {
+      "path": "rust/worker/hml/128_panel_account_search.sql",
+      "sha256": "577ada887c8e5c71bd4291f9b51c5a9b0db7a154d5f42ca37519a3d67a2721c2"
+    },
+    {
+      "path": "rust/worker/hml/129_panel_ingredient_purchases.sql",
+      "sha256": "f2b9e4ebffd7496cc3ebc96bc0601865fe599cfc66b8f37100003e351166a179"
+    },
+    {
+      "path": "rust/worker/hml/130_panel_ingredient_purchase_save.sql",
+      "sha256": "999b1cda12add1bc8f1e9dcd50c7af090e577aa18ed2accbd62b545336525732"
+    },
+    {
+      "path": "rust/worker/hml/131_panel_ingredient_purchase_void.sql",
+      "sha256": "c7e2e61f6598c0852128af7f695ef3c129bc639d1de03fcadf94d8fbed0eee83"
+    },
+    {
+      "path": "rust/worker/hml/132_panel_operating_costs_read.sql",
+      "sha256": "c13763aada046fe7009edd900c94a807ba784169b3e81749b2d22fe90056ee96"
+    },
+    {
+      "path": "rust/worker/hml/133_panel_operating_cost_save.sql",
+      "sha256": "1cfa9932726bb2b79f2f24f052c1691b5bcf3080ec64f7a3421423c1c2bde25f"
+    },
+    {
+      "path": "rust/worker/hml/134_panel_operating_cost_pay.sql",
+      "sha256": "e87df52e2c840354dcb456f498a78e22002f3da74ebaeb86e95778a05a4386d0"
+    },
+    {
+      "path": "rust/worker/hml/135_panel_operating_cost_void.sql",
+      "sha256": "15bae3c3ca79c6a82e2639f49da7416c62d98247350e7ab2a9e57fae5e9e4c45"
+    },
+    {
+      "path": "rust/worker/hml/136_panel_treasury_read.sql",
+      "sha256": "f8138213978cc27b4d273404c9c77c7139dca0b8a51203ef86eef8b660f5c56e"
+    },
+    {
+      "path": "rust/worker/hml/137_panel_treasury_save.sql",
+      "sha256": "5bf2ba4a1f31e7bce6472a74d3e76849a75c1561f14325ff7fd88c4cc8c1cf16"
+    },
+    {
+      "path": "rust/worker/hml/138_panel_treasury_settle.sql",
+      "sha256": "2a35e7627d4bb8961ae0384dea80ca949efa851ef7367d05af5f7f42be281956"
+    },
+    {
+      "path": "rust/worker/hml/139_panel_treasury_void.sql",
+      "sha256": "484b6ad5ff4ef47adf045f56935f8a4fc90ea840b650833ce2b7077a6d09156a"
+    },
+    {
+      "path": "rust/worker/hml/140_panel_treasury_snapshot.sql",
+      "sha256": "d077fb9277219ffa96fb5edbea9d9520bce7589b8fea2ccd8f1fabf1e47f313c"
+    }
+  ],
+  "expected": {
+    "addedDpTables": [],
+    "addedXtlFunctions": 24,
+    "addedAuditTables": [
+      "xtl_panel_customer.events"
+    ]
+  },
+  "roles": [
+    {
+      "role": "opq_prod_panel_account_search_api",
+      "schema": "xtl_panel_account_search",
+      "function": "search",
+      "args": "text,text,text,text,text,boolean,boolean"
+    },
+    {
+      "role": "opq_prod_panel_catalog_api",
+      "schema": "xtl_panel_catalog",
+      "function": "change_item",
+      "args": "text,text,integer,text,text,text,text,boolean"
+    },
+    {
+      "role": "opq_prod_panel_cost_pay_api",
+      "schema": "xtl_panel_cost_pay",
+      "function": "pay",
+      "args": "text,text,text,text"
+    },
+    {
+      "role": "opq_prod_panel_cost_save_api",
+      "schema": "xtl_panel_cost_save",
+      "function": "save",
+      "args": "text,text,text,jsonb,text"
+    },
+    {
+      "role": "opq_prod_panel_cost_void_api",
+      "schema": "xtl_panel_cost_void",
+      "function": "void_record",
+      "args": "text,text,text,text"
+    },
+    {
+      "role": "opq_prod_panel_costs_api",
+      "schema": "xtl_panel_costs",
+      "function": "list",
+      "args": "text,text,text"
+    },
+    {
+      "role": "opq_prod_panel_customer_api",
+      "schema": "xtl_panel_customer",
+      "function": "save",
+      "args": "text,text,text,text,text,text"
+    },
+    {
+      "role": "opq_prod_panel_dashboard_api",
+      "schema": "xtl_panel_dashboard",
+      "function": "get",
+      "args": "text,text,boolean"
+    },
+    {
+      "role": "opq_prod_panel_data_api",
+      "schema": "xtl_panel_data",
+      "function": "read",
+      "args": "text,text,text,jsonb,boolean"
+    },
+    {
+      "role": "opq_prod_panel_fee_api",
+      "schema": "xtl_panel_fee",
+      "function": "change_fee",
+      "args": "text,text,text,integer,boolean,text,integer"
+    },
+    {
+      "role": "opq_prod_panel_lite_api",
+      "schema": "xtl_panel_lite",
+      "function": "read",
+      "args": "text,text,text,jsonb"
+    },
+    {
+      "role": "opq_prod_panel_paid_api",
+      "schema": "xtl_panel_paid",
+      "function": "register_received",
+      "args": "text,text,text,text,boolean,boolean,text,integer"
+    },
+    {
+      "role": "opq_prod_panel_purchase_save_api",
+      "schema": "xtl_panel_purchase_save",
+      "function": "save",
+      "args": "text,text,text,jsonb,text"
+    },
+    {
+      "role": "opq_prod_panel_purchase_void_api",
+      "schema": "xtl_panel_purchase_void",
+      "function": "void_purchase",
+      "args": "text,text,text,text"
+    },
+    {
+      "role": "opq_prod_panel_purchases_api",
+      "schema": "xtl_panel_purchases",
+      "function": "list",
+      "args": "text,text,text"
+    },
+    {
+      "role": "opq_prod_panel_status_api",
+      "schema": "xtl_panel_status",
+      "function": "transition",
+      "args": "text,text,text,text,boolean,text,integer"
+    },
+    {
+      "role": "opq_prod_panel_store_get_api",
+      "schema": "xtl_panel_store",
+      "function": "get",
+      "args": "text,text"
+    },
+    {
+      "role": "opq_prod_panel_store_save_api",
+      "schema": "xtl_panel_store",
+      "function": "save",
+      "args": "text,text,integer,jsonb,boolean,text,integer,jsonb"
+    },
+    {
+      "role": "opq_prod_panel_treasury_api",
+      "schema": "xtl_panel_treasury",
+      "function": "list",
+      "args": "text,text,text"
+    },
+    {
+      "role": "opq_prod_panel_treasury_save_api",
+      "schema": "xtl_panel_treasury_save",
+      "function": "save",
+      "args": "text,text,text,jsonb,text"
+    },
+    {
+      "role": "opq_prod_panel_treasury_settle_api",
+      "schema": "xtl_panel_treasury_settle",
+      "function": "settle",
+      "args": "text,text,text,text,text,bigint,bigint"
+    },
+    {
+      "role": "opq_prod_panel_treasury_snapshot_api",
+      "schema": "xtl_panel_treasury_snapshot",
+      "function": "save",
+      "args": "text,text,text,text,bigint,bigint"
+    },
+    {
+      "role": "opq_prod_panel_treasury_void_api",
+      "schema": "xtl_panel_treasury_void",
+      "function": "void_record",
+      "args": "text,text,text,text"
+    },
+    {
+      "role": "opq_prod_staff_auth_api",
+      "schema": "xtl_staff_auth",
+      "function": "claim_otp",
+      "args": "text"
+    }
+  ],
+  "readRoles": [
+    {
+      "role": "opq_prod_public_read_api",
+      "tables": {
+        "catalog": [
+          "id",
+          "data"
+        ],
+        "store_operations": [
+          "restaurant_id",
+          "time_zone",
+          "accepting_orders",
+          "enforce_opening_hours",
+          "weekly_schedule",
+          "holiday_exceptions",
+          "manual_state",
+          "manual_override_until"
+        ]
+      }
+    },
+    {
+      "role": "opq_prod_staff_session_api",
+      "tables": {
+        "staff": [
+          "user_id",
+          "email",
+          "role",
+          "active"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "mode": "offline-rehearsal-only",
+  "scope": [
+    "checkout",
+    "account",
+    "address",
+    "delivery-status",
+    "cpf-account-table",
+    "notification-outbox"
+  ],
+  "expected": {
+    "baseTableCount": 36,
+    "addedDpTables": [
+      "xtl_order_outbox"
+    ],
+    "addedXtlFunctions": 19,
+    "preserveViewColumn": "reporting_orders.comanda_id"
+  },
+  "migrations": [
+    {
+      "path": "rust/worker/tests/sql/105_xtl_order_outbox.sql",
+      "sha256": "fea3e36399f754665cd9889de923855da4f1f7a09a75bf0ab016612e31f798a4"
+    },
+    {
+      "path": "rust/worker/tests/sql/106_xtl_notification_worker.sql",
+      "sha256": "be5f0df9a0aae5b7c71ea477dd4562d4f4158618c55141f021c1aa0f6acb6eb0"
+    },
+    {
+      "path": "rust/worker/tests/sql/107_xtl_checkout_permissions.sql",
+      "sha256": "a0e35943054bd7576ea82a3dd245e874a037fbbcaddf40cf01de95327801d86d"
+    },
+    {
+      "path": "rust/worker/tests/sql/108_xtl_delivery_status.sql",
+      "sha256": "4846c1f486791dfbba41dc81bf5eeeded3b81d942660b4890b50e08d2b9f7f03"
+    },
+    {
+      "path": "rust/worker/tests/110_xtl_customer_read.sql",
+      "sha256": "6f3782709f06e25f2b079686650288a756428c9b30b909efed4500a75799a76b"
+    },
+    {
+      "path": "rust/worker/tests/111_xtl_account_auth.sql",
+      "sha256": "24b8826d0569e267c63e4b5883d6fc30e979df2c1806d028fcdfa3fe466d3091"
+    },
+    {
+      "path": "rust/worker/tests/112_account_address.sql",
+      "sha256": "0a4d75e23c7e0119b931cf39ceedb72ed19d1e01c55c2fc565e50b7f14002bbf"
+    },
+    {
+      "path": "rust/worker/hml/141_checkout_comanda.sql",
+      "sha256": "0c89857d0c8e548677b8c62fb7e94b8278d14d8748cb5b8f504cb48fb2be4625"
+    },
+    {
+      "path": "rust/worker/hml/142_checkout_modes.sql",
+      "sha256": "603f7e621ae21281725d804caea06ddb7eefcf59f92c3f78ad8c3d9cff12b0a1"
+    }
+  ],
+  "additionalGrants": [
+    "GRANT EXECUTE ON FUNCTION xtl_checkout.insert_account_order(text,text,text,text,jsonb,text,integer,text) TO xtl_checkout_access;",
+    "GRANT EXECUTE ON FUNCTION xtl_notify.claim_preorder(uuid) TO xtl_notify_access;"
+  ],
+  "roles": {
+    "opq_prod_checkout_api": [
+      "xtl_checkout_access"
+    ],
+    "opq_prod_account_api": [
+      "xtl_account_access",
+      "xtl_customer_read_access"
+    ],
+    "opq_prod_delivery_api": [
+      "xtl_delivery_access"
+    ],
+    "opq_prod_notify_api": [
+      "xtl_notify_access"
+    ]
+  }
+}
