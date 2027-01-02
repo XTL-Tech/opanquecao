@@ -20,6 +20,7 @@ cp -r rust/{Cargo.*,src} "$tmp/rust/"
 cp -r rust/worker/{Cargo.*,src} "$tmp/rust/worker/"
 cp cardapio.json delivery-areas.json "$tmp/"
 # Test-only transport in an untracked copy. No runtime switch in the Worker.
+sed -i 's/const LOCAL_FIXTURE_BUILD: bool = false;/const LOCAL_FIXTURE_BUILD: bool = true;/' "$tmp/rust/worker/src/release_policy.rs"
 sed -i 's/!host.ends_with(".neon.tech")/host != "127.0.0.1"/;s/5432/55433/g;s/SslMode::Require/SslMode::Disable/;s/SecureTransport::StartTls/SecureTransport::Off/' "$tmp/rust/worker/src/postgres.rs"
 sed -i 's|https://api.telegram.org/bot{token}/sendMessage|https://telegram.invalid/botfixture/sendMessage|' "$tmp/rust/worker/src/telegram.rs"
 sed -i 's|https://api.telegram.org/bot{token}/answerCallbackQuery|https://telegram.invalid/botfixture/answerCallbackQuery|' "$tmp/rust/worker/src/telegram_callback.rs"

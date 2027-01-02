@@ -3,6 +3,7 @@ mod checkout;
 mod checkout_identity;
 mod neon;
 mod order_config;
+mod release_policy;
 mod hml_guest_policy;
 mod hml_staff_policy;
 mod postgres;

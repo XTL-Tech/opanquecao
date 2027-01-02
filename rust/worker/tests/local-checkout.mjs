@@ -1215,6 +1215,29 @@ export default class extends worker {
   }
   return options;
 }
+async function testReleaseBoundary(c, options) {
+  const initial=(await c.query("SELECT count(*)::int AS n FROM dp.orders")).rows[0].n;
+  const worker=options.workers[0];
+  for(const [origin,vercel] of [
+    ["https://opanquecao.com.br","production"],
+    ["https://diskpanquecao.com.br","preview"],
+    ["https://checkout.example","production"]
+  ]){
+    const env={...worker.config.env,...Object.fromEntries(Object.entries({
+      XTL_PUBLIC_ORIGIN:origin,CUSTOMER_ACCOUNT_ORIGIN:origin,VERCEL_ENV:vercel
+    }).map(([key,value])=>[key,{type:"text",value}]))};
+    const mf=new Miniflare({...options,workers:[{...worker,config:{...worker.config,env}}]});
+    try{
+      const config=await mf.dispatchFetch(origin+"/api/order-config");
+      assert.equal(config.status,200);
+      const flags=await config.json();assert.equal(flags.digitalOrders,false);assert.equal(flags.siteKey,null);
+      assert.equal((await mf.dispatchFetch(origin+"/api/customer-account?action=config")).status,503);
+      assert.equal((await mf.dispatchFetch(origin+"/api/whatsapp-intent",{method:"POST",headers:{origin,"content-type":"application/json"},body:"{}"})).status,503);
+    }finally{await mf.dispose();}
+  }
+  assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.orders")).rows[0].n,initial);
+  console.log("PASS sandbox credentials and fixture transport never enable commercial origins or production stage");
+}
 async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, consoleURL, pairingURL, panelReadURL, qaURL, qaCleanupURL, qaImageURL) {
   const worker = options.workers[0];
   // Miniflare v5 keeps bindings under worker.config.env. Preserve the
@@ -2137,6 +2160,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       await assert.rejects(qaImageRestricted.query("SELECT * FROM dp.telegram_qa_orders"),denied);
       assert.equal((await qaImageRestricted.query("SELECT xtl_tg_qa_image.claim(gen_random_uuid(),-1001234567890,92) AS r")).rows[0].r,false);
     }finally{await qaImageRestricted.end();}
+    await testReleaseBoundary(c,checkoutOptions);
     await testCompatibility(c,checkoutOptions,"postgres://telegram_callback_fixture:"+callbackPass+"@127.0.0.1:55433/"+database,"postgres://telegram_group_fixture:"+groupPass+"@127.0.0.1:55433/"+database,"postgres://store_notice_fixture:"+noticePass+"@127.0.0.1:55433/"+database,"postgres://asaas_console_fixture:"+consolePass+"@127.0.0.1:55433/"+database,"postgres://telegram_pair_fixture:"+pairPass+"@127.0.0.1:55433/"+database,"postgres://telegram_panel_read_fixture:"+panelReadPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_fixture:"+qaPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_cleanup_fixture:"+qaCleanupPass+"@127.0.0.1:55433/"+database,"postgres://telegram_qa_image_fixture:"+qaImagePass+"@127.0.0.1:55433/"+database);
     await testNightly(c,database);
     await reader.end();

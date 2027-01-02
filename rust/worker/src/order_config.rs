@@ -18,7 +18,7 @@ fn estimate(value: Option<String>) -> Option<u16> {
 pub(super) fn compat_policy(env: &Env) -> Option<CheckoutPolicy> {
     let enabled = |key| env.var(key).is_ok_and(|v| v.to_string() == "true");
     // Explicit sandbox opt-in. No policy change or activation in deployed environments.
-    if !enabled("XTL_CHECKOUT_SANDBOX") || !enabled("XTL_CHECKOUT_COMPAT_SANDBOX") {
+    if !super::release_policy::checkout_sandbox(env) || !enabled("XTL_CHECKOUT_COMPAT_SANDBOX") {
         return None;
     }
     Some(CheckoutPolicy {
@@ -71,16 +71,14 @@ pub async fn response(method: Method, env: &Env) -> Result<Response> {
     let hml_guest = hml_guest_requested(env) && hml_guest_allowed(env);
     let site = get("TURNSTILE_SITE_KEY").filter(|v| {
         !v.trim().is_empty()
-            && active("XTL_CHECKOUT_ENABLED")
-            && active("XTL_CHECKOUT_SANDBOX")
+            && super::release_policy::checkout_sandbox(env)
             && ((!active("CPF_COMANDA_ENABLED") && !active("UNIFIED_CPF_COMANDA_ENABLED")) || policy.is_some())
             && (policy.is_none_or(|p| p.digital) || super::telegram::available(env))
             && present("XTL_ORDER_DATABASE_URL")
             && present("TURNSTILE_SECRET_KEY")
             && get("CUSTOMER_ACCOUNT_ORIGIN").is_some_and(|s| s.starts_with("https://"))
             && (hml_guest || (!hml_guest_requested(env)
-                && active("XTL_ACCOUNT_SANDBOX")
-                && active("CUSTOMER_ACCOUNTS_ENABLED")
+                && super::release_policy::account_sandbox(env)
                 && present("XTL_ACCOUNT_DATABASE_URL")
                 && present("CUSTOMER_OTP_HMAC_KEY")
                 && present("CUSTOMER_CPF_HMAC_KEY")))

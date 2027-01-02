@@ -318,8 +318,7 @@ impl From<identity::Rejection> for Failure {
 async fn submit(mut req: Request, env: &Env) -> Result<Registration, Failure> {
     let enabled = |key| env.var(key).is_ok_and(|v| v.to_string() == "true");
     // Only isolated integration environments with a dedicated database.
-    if !enabled("XTL_CHECKOUT_ENABLED")
-        || !enabled("XTL_CHECKOUT_SANDBOX")
+    if !super::release_policy::checkout_sandbox(env)
         || ((enabled("CPF_COMANDA_ENABLED") || enabled("UNIFIED_CPF_COMANDA_ENABLED")) && !enabled("XTL_CHECKOUT_COMPAT_SANDBOX"))
     {
         return Err(Failure::Unavailable);
@@ -399,13 +398,14 @@ pub(super) async fn response(req: Request, env: &Env) -> worker::Result<Response
                     }
                 }
                 let status = order.plan.receipt_status(&order.notification, order.replayed);
+                let receipt=super::release_policy::sandbox_receipt();
                 if status == 202 {
-                    Response::from_json(&json!({"id":order.reference,"pending":true,"test":true,
+                    Response::from_json(&json!({"id":order.reference,"pending":true,"test":receipt.test,
                         "error":"Pré-pedido registrado. Confirme o envio com a loja antes de repetir."}))?.with_status(202)
                 } else {
                     Response::from_json(&json!({
-                        "id":order.reference,"status":"registered","digital":!order.plan.needs_exact_notification(),"test":true,
-                        "tracking":false,"replayed":order.replayed,"telegramConfirmed":order.notification=="sent",
+                        "id":order.reference,"status":"registered","digital":!order.plan.needs_exact_notification(),"test":receipt.test,
+                        "tracking":receipt.tracking,"replayed":order.replayed,"telegramConfirmed":order.notification=="sent",
                         "prepaidPix":order.prepaid,"deliveryFeeCents":order.fee,
                         "paymentStatus":order.payment_status,"orderStatus":order.order_status
                     }))?.with_status(status)
