@@ -219,3 +219,21 @@ assert.equal((await operations(new Request(origin+'/api/asaas-sandbox'),nativeEn
 assert.equal((await operations(new Request(origin+'/api/telegram-approval?setup=1'),nativeEnv)).status,503);
 assert.equal(routedNative.length,6);
 console.log('PASS selected native Asaas and Telegram routes; no fallback or unsupported sector');
+
+const staffHml={...env,XTL_HML_STAFF_TEST:'true'};
+let staffCalls=0;
+const staffNative=async req=>{staffCalls++;return Response.json({ok:true});};
+for(const [path,options] of [
+ ['telegram-approval',post('{}')],['asaas-sandbox',post('{}')],
+ ['backoffice',post('{"action":"customer_save"}')],
+ ['backoffice',post('{"action":"operational_status"}')],
+ ['backoffice?action=treasury',{}]
+])assert.equal((await operations(new Request(origin+'/api/'+path,options),staffHml,staffNative)).status,503,path);
+assert.equal(staffCalls,0);
+for(const [path,options] of [
+ ['backoffice',post('{"action":"login_otp"}')],
+ ['backoffice',post('{"action":"order_status"}')],
+ ['backoffice?action=dashboard',{}]
+])assert.equal((await operations(new Request(origin+'/api/'+path,options),staffHml,staffNative)).status,200,path);
+assert.equal(staffCalls,3);
+console.log('PASS staff HML uses native-only allowed panel operations');

@@ -64,12 +64,7 @@ pub(super) async fn actor(req: &Request, env: &Env, site: &str) -> Result<std::r
         return Ok(Err(fail(401,"Faça login para continuar.")?));
     };
     let Some(owner)=configured_owner(env) else {return Ok(Err(fail(503,DOWN)?));};
-    let base = env.var("NEON_AUTH_BASE_URL").ok().and_then(|v|identity::https_url(&v.to_string()));
-    let customer = env.var("CUSTOMER_AUTH_BASE_URL").ok().and_then(|v|identity::https_url(&v.to_string()));
-    let (Some(base),Some(customer)) = (base,customer) else { return Ok(Err(fail(503,DOWN)?)); };
-    if base.path()=="/" || base.as_str().trim_end_matches('/')==customer.as_str().trim_end_matches('/') {
-        return Ok(Err(fail(503,DOWN)?));
-    }
+    let Some(base)=auth_base(env) else { return Ok(Err(fail(503,DOWN)?)); };
     let headers=Headers::new();
     headers.set("accept","application/json")?;
     headers.set("origin",site)?;
@@ -904,10 +899,8 @@ fn logout_cookies(raw: &str) -> Vec<String> {
 async fn logout(req: &Request, env: &Env, site: &str) -> Result<Response> {
     let raw=req.headers().get("cookie")?.unwrap_or_default();
     // Revocation is best effort; expiring local staff cookies is unconditional.
-    let base=env.var("NEON_AUTH_BASE_URL").ok().and_then(|v|identity::https_url(&v.to_string()));
-    let customer=env.var("CUSTOMER_AUTH_BASE_URL").ok().and_then(|v|identity::https_url(&v.to_string()));
-    if let (Some(cookie),Some(base),Some(customer))=(staff_cookie(&raw),base,customer) {
-        if base.path()!="/" && base.as_str().trim_end_matches('/')!=customer.as_str().trim_end_matches('/') {
+    if let (Some(cookie),Some(base))=(staff_cookie(&raw),auth_base(env)) {
+        if base.path()!="/" {
             let headers=Headers::new();
             headers.set("accept","application/json")?;
             headers.set("content-type","application/json")?;
@@ -922,8 +915,34 @@ async fn logout(req: &Request, env: &Env, site: &str) -> Result<Response> {
     Ok(response)
 }
 
+// The staff-only HML uses the managed auth service for its isolated database,
+// never a simulated user/session or a fabricated second auth provider.
+fn hml_staff_allowed(env:&Env)->bool {
+    let get=|key:&str|env.var(key).ok().map(|v|v.to_string());
+    let db=|binding:&str,role:&str|env.secret(binding).ok()
+        .and_then(|v|Url::parse(&v.to_string()).ok())
+        .is_some_and(|u|matches!(u.scheme(),"postgres"|"postgresql") && u.username()==role
+            && u.password().is_some_and(|p|!p.is_empty()) && u.path()=="/panquecao_worker_hml"
+            && u.port().unwrap_or(5432)==5432
+            && u.host_str().is_some_and(|host|get("XTL_HML_DB_HOST").as_deref()==Some(host)));
+    let bindings_ok=db("XTL_SESSION_DATABASE_URL","opq_hml_session_login")
+        && db("XTL_STAFF_OTP_DATABASE_URL","opq_hml_staff_otp_login")
+        && [
+            ("XTL_PANEL_DASHBOARD_ENABLED","XTL_PANEL_DASHBOARD_DATABASE_URL","opq_hml_panel_dashboard_api"),
+            ("XTL_PANEL_LITE_READ_ENABLED","XTL_PANEL_LITE_READ_DATABASE_URL","opq_hml_panel_lite_api"),
+            ("XTL_PANEL_DATA_ENABLED","XTL_PANEL_DATA_DATABASE_URL","opq_hml_panel_data_login"),
+            ("XTL_PANEL_FEE_WRITE_ENABLED","XTL_PANEL_FEE_WRITE_DATABASE_URL","opq_hml_panel_fee_api"),
+            ("XTL_PANEL_STATUS_WRITE_ENABLED","XTL_PANEL_STATUS_WRITE_DATABASE_URL","opq_hml_panel_status_api"),
+            ("XTL_PANEL_PAID_WRITE_ENABLED","XTL_PANEL_PAID_WRITE_DATABASE_URL","opq_hml_panel_paid_api"),
+        ].iter().all(|(flag,binding,role)|!enabled(env,flag)||db(binding,role));
+    let guard=env.secret("XTL_HML_ACCESS_SECRET").ok().is_some_and(|v|{
+        let x=v.to_string();x.len()==64&&x.bytes().all(|b|b.is_ascii_hexdigit())
+    });
+    super::hml_staff_policy::allowed(get,bindings_ok,guard)
+}
 fn auth_base(env: &Env) -> Option<Url> {
     let base=identity::https_url(&env.var("NEON_AUTH_BASE_URL").ok()?.to_string())?;
+    if enabled(env,"XTL_HML_STAFF_TEST") {return hml_staff_allowed(env).then_some(base);}
     let customer=identity::https_url(&env.var("CUSTOMER_AUTH_BASE_URL").ok()?.to_string())?;
     (base.path()!="/" && base.as_str().trim_end_matches('/')!=customer.as_str().trim_end_matches('/')).then_some(base)
 }
@@ -1069,12 +1088,15 @@ fn status_configured(staff: &str, public: &str, auth: &str) -> bool {
 }
 
 fn status(env: &Env) -> Result<Response> {
-    let staff=env.secret("XTL_STAFF_DATABASE_URL").ok().map(|v|v.to_string()).unwrap_or_default();
+    let hml=enabled(env,"XTL_HML_STAFF_TEST");
+    let staff_binding=if hml {"XTL_SESSION_DATABASE_URL"} else {"XTL_STAFF_DATABASE_URL"};
+    let staff=env.secret(staff_binding).ok().map(|v|v.to_string()).unwrap_or_default();
     let public=env.secret("DATABASE_URL").ok().map(|v|v.to_string()).unwrap_or_default();
     let auth=env.var("NEON_AUTH_BASE_URL").ok().map(|v|v.to_string()).unwrap_or_default();
     let enabled=enabled(env,"XTL_PANEL_ENABLED") && enabled(env,"XTL_STAFF_AUTH_ENABLED") && enabled(env,"BACKOFFICE_ENABLED")
         && env.var("BACKOFFICE_PROVIDER").is_ok_and(|v|v.to_string()=="neon")
-        && status_configured(&staff,&public,&auth) && configured_owner(env).is_some();
+        && status_configured(&staff,&public,&auth) && configured_owner(env).is_some()
+        && (!hml||hml_staff_allowed(env));
     reads::reply(200,json!({"enabled":enabled,"provider":"neon"}))
 }
 
@@ -1094,6 +1116,10 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         if !req.headers().get("content-type")?.is_some_and(|v|v.split(';').next().is_some_and(|x|x.trim().eq_ignore_ascii_case("application/json"))) {return fail(415,"Envie JSON.");}
         let Ok(stream)=req.stream() else {return fail(400,"Dados inválidos.");};
         let Some(body)=reads::bounded(stream,120000).await else {return fail(400,"Dados inválidos.");};
+        if enabled(env,"XTL_HML_STAFF_TEST") && (!hml_staff_allowed(env) ||
+            !matches!(body["action"].as_str(),Some("logout"|"login"|"request_otp"|"login_otp"|"order_fee"|"order_status"|"order_paid"))) {
+            return fail(503,DOWN);
+        }
         if body["action"]=="logout" {return logout(&req,env,&site).await;}
         if body["action"]=="order_fee" {return change_fee(&req,env,&site,&body).await;}
         if body["action"]=="order_status" {return transition_order(&req,env,&site,&body).await;}
@@ -1123,6 +1149,10 @@ pub(super) async fn response(mut req: Request, env: &Env) -> Result<Response> {
         return fail(503,DOWN);
     }
     let Some(site)=origin(&req,env) else { return fail(403,"Origem inválida."); };
+    if enabled(env,"XTL_HML_STAFF_TEST") && !public_playlist && (!hml_staff_allowed(env)
+       || !matches!(actions[0].as_str(),"session"|"catalog"|"dashboard"|"customers"|"orders"|"events"|"delivery_map"|"account_history"|"store_operations")) {
+        return fail(503,DOWN);
+    }
     match actions[0].as_str() {
         "session"=>session(&req,env,&site).await,
         "catalog"=>catalog(&req,env,&site).await,

@@ -49,6 +49,9 @@ export async function operations(request, env, native) {
   const route = handlers.get(url.pathname);
   if (!route) return error(404, 'Recurso não encontrado.');
   const [handler, flag] = route;
+  // Staff qualification is isolated: never fall through to legacy providers.
+  const staffHml=env.XTL_HML_STAFF_TEST==='true';
+  if(staffHml && handler!==panel) return error(503);
   // One owner for the automatic summary. Query-based operations stay independent.
   if (handler === telegram && request.method === 'GET' && url.search === '' && env.XTL_NIGHTLY_ENABLED === 'true')
     return error(503, 'Resumo automático sob responsabilidade do Worker Rust.');
@@ -66,11 +69,21 @@ export async function operations(request, env, native) {
     if (Object.hasOwn(query,key)) return error(400, 'Parâmetro repetido.');
     query[key] = value;
   }
-  if (handler === panel && method === 'GET' && ['ingredient_purchases','operating_costs','treasury'].includes(query.action)) return native ? native(request) : error(503);
+  if (!staffHml && handler === panel && method === 'GET' && ['ingredient_purchases','operating_costs','treasury'].includes(query.action)) return native ? native(request) : error(503);
   if (method === 'POST' && (handler !== telegram || query.setup === '1') &&
       request.headers.get('origin') !== url.origin) return error(403, 'Origem inválida.');
   const body = method === 'POST' ? await readBody(request, handler === telegram ? 262144 : 120000) : undefined;
   if (body instanceof Response) return body;
+  if(staffHml){
+    const allowed=method==='GET'
+      ? ['', 'status','session','catalog','dashboard','customers','orders','events','delivery_map','account_history','store_operations','ad_playlist'].includes(query.action||'')
+      : ['logout','login','request_otp','login_otp','order_fee','order_status','order_paid'].includes(body.action);
+    if(!allowed||!native)return error(503);
+    if(method==='GET')return native(request);
+    const headers=new Headers(request.headers);
+    headers.delete('content-length');
+    return native(new Request(request.url,{method,headers,body:JSON.stringify(body)}));
+  }
   // Explicit sandbox selection: never send a failed native request to the legacy
   // provider. Sector routes and the legacy scheduler are not native yet.
   const selected = handler === asaas && env.XTL_ASAAS_CONSOLE_NATIVE_SANDBOX === 'true' ||
