@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
-import {plan,management,root} from './verify-commercial-core-plan.mjs';
+import {plan,management,telegram,root} from './verify-commercial-core-plan.mjs';
 // This script constructs PGlite in memory. It does not accept database URLs.
 if(process.argv.length!==3)throw Error('Pass the privately captured schema metadata JSON path only');
 const data=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
@@ -171,6 +171,74 @@ try{
 
 
 
+
+   // Phase C: Telegram integration, with no Telegram requests and no real records.
+   for(const f of telegram.migrations)await run('telegram '+f.path,fs.readFileSync(root+'/'+f.path,'utf8'));
+   for(const [role,functions] of Object.entries(telegram.roles)){
+     const schema=functions[0].split('.')[0];
+     await run('telegram role '+role,`CREATE ROLE ${role} NOLOGIN; GRANT USAGE ON SCHEMA ${schema} TO ${role}; GRANT EXECUTE ON FUNCTION ${functions.join(',')} TO ${role};`);
+     const grants=await check("SELECT count(*)::int AS n FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname LIKE 'xtl_%' AND has_function_privilege($1,p.oid,'EXECUTE')",[role]);
+     assert.equal(grants.n,functions.length,role);
+     await as(role,async()=>{
+       for(const table of ['orders','customers','telegram_operator_links','xtl_order_telegram_receipts'])await assert.rejects(query('SELECT * FROM dp.'+table),e=>e.code==='42501');
+     });
+   }
+   await run('notification grants','GRANT EXECUTE ON FUNCTION '+telegram.notifyGrants.join(',')+' TO xtl_notify_access;');
+   await as('opq_prod_telegram_callback_api',async()=>{await assert.rejects(query("SELECT xtl_nightly.claim()"),e=>e.code==='42501')});
+   await as('opq_prod_nightly_api',async()=>{await assert.rejects(query("SELECT xtl_nightly.claim_at(now())"),e=>e.code==='42501')});
+   await as('opq_prod_telegram_group_api',async()=>{await assert.rejects(query("SELECT xtl_telegram.order_action(NULL,NULL,NULL,NULL,NULL)"),e=>e.code==='42501')});
+   const botFunctions=await query("SELECT n.nspname AS schema,p.proname AS name,oidvectortypes(p.proargtypes) AS args FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('xtl_nightly','xtl_notice','xtl_pair','xtl_telegram','xtl_tg_panel') OR (n.nspname='xtl_notify' AND p.proname IN ('finish_order_confirmed','order_message')) ORDER BY 1,2");
+   assert.equal(botFunctions.rows.length,telegram.expected.addedXtlFunctions);
+   assert.deepEqual((await query("SELECT tablename FROM pg_tables WHERE schemaname='dp' AND tablename LIKE 'xtl_%' AND tablename<>'xtl_order_outbox' ORDER BY 1")).rows.map(r=>r.tablename),telegram.expected.addedDpTables);
+   assert.equal((await check("SELECT count(*)::int AS n FROM pg_proc p JOIN pg_namespace n ON p.pronamespace=n.oid WHERE n.nspname LIKE 'xtl_%' AND has_function_privilege('public',p.oid,'EXECUTE')")).n,0);
+   const pairHash='b'.repeat(64);
+   assert.equal((await check("SELECT xtl_pair.begin_pair('invalid','fixture@example.test',$1) AS ok",[pairHash])).ok,false);
+   assert.equal((await check("SELECT xtl_pair.begin_pair('fixture','fixture@example.test',$1) AS ok",[pairHash])).ok,true);
+   assert.equal((await check("SELECT xtl_pair.redeem('900000001',$1) AS ok",[pairHash])).ok,true);
+   assert.equal((await check("SELECT xtl_pair.redeem('900000002',$1) AS ok",[pairHash])).ok,false);
+   const day=(await check("SELECT (clock_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date::text AS day")).day;
+   const snap=(await check("SELECT xtl_nightly.snapshot($1::date) AS r",[day])).r;
+   assert.equal(snap.paid_total,1050);assert.equal(snap.cash,1050);assert.equal(snap.payments,1);
+   const night=(await check("SELECT xtl_nightly.claim_at(($1::date+time '23:05') AT TIME ZONE 'America/Sao_Paulo') AS r",[day])).r;
+   assert.equal(night.paid_total,1050);
+   assert.equal((await check("SELECT xtl_nightly.claim_at(($1::date+time '23:10') AT TIME ZONE 'America/Sao_Paulo') AS r",[day])).r,null);
+   assert.equal((await check("SELECT xtl_nightly.finish($1,'sent',NULL) AS ok",[day])).ok,false);
+   assert.equal((await check("SELECT xtl_nightly.finish($1,'uncertain',NULL) AS ok",[day])).ok,true);
+   assert.equal((await check("SELECT xtl_nightly.finish($1,'sent',900000011) AS ok",[day])).ok,false);
+   assert.equal((await check("SELECT xtl_telegram.group_command(-900001,100,900000002,'cash','hoje',NULL) AS r")).r.status,403);
+   const cmd=(await check("SELECT xtl_telegram.group_command(-900001,100,900000001,'cash','hoje',NULL) AS r")).r;
+   assert.equal(cmd.status,200);assert.equal(cmd.snapshot.paid_total,1050);
+   assert.equal((await check("SELECT xtl_telegram.group_command(-900001,100,900000001,'cash','hoje',NULL) AS r")).r.duplicate,true);
+   assert.equal((await check("SELECT xtl_telegram.order_action($1,-900001,100,900000001,'refresh') AS r",[requestId])).r.status,403);
+   const cfg=(await check("SELECT xtl_notice.snapshot() AS cfg")).cfg;
+   assert.equal((await check("SELECT xtl_notice.claim(false,$1,$2) AS id",[cfg.revision,cfg.epoch_ms])).id,null);
+   const live=(await check("SELECT xtl_notice.snapshot() AS cfg")).cfg;
+   assert.equal((await check("SELECT xtl_notice.claim(true,$1,$2) AS id",[live.revision-1,live.epoch_ms])).id,null);
+   const event=(await check("SELECT xtl_notice.claim(true,$1,$2) AS id",[live.revision,live.epoch_ms])).id;
+   assert.ok(event);
+   assert.equal((await check("SELECT xtl_notice.finish($1,'uncertain',NULL) AS ok",[event])).ok,true);
+   assert.equal((await check("SELECT xtl_notice.finish($1,'sent',900000011) AS ok",[event])).ok,false);
+   assert.equal((await check("SELECT xtl_tg_panel.daily(-900001,100,900000001,NULL) AS r")).r.status,403);
+   await run('synthetic service actor',"INSERT INTO dp.staff(user_id,email,role) VALUES('service:telegram-group','telegram-group@service.invalid','manager')");
+   const daily=(await check("SELECT xtl_tg_panel.daily(-900001,100,900000001,NULL) AS r")).r;
+   assert.equal(daily.status,200);assert.equal(daily.snapshot.paid_total,1050);assert.equal(daily.expenses.spent,0);
+   assert.equal((await check("SELECT xtl_tg_panel.daily(-900001,100,900000001,NULL) AS r")).r.duplicate,true);
+   assert.equal((await check("SELECT xtl_pair.revoke('fixture','fixture@example.test',false) AS ok")).ok,false);
+   assert.equal((await check("SELECT xtl_pair.revoke('fixture','fixture@example.test',true) AS ok")).ok,true);
+   assert.equal((await check("SELECT xtl_telegram.group_command(-900001,101,900000001,'cash','hoje',NULL) AS r")).r.status,403);
+   const backup=await db.dumpDataDir('gzip',true);
+   const recovered=new PGlite({loadDataDir:backup});await recovered.waitReady;
+   try{
+     const rr=(await recovered.query("SELECT xtl_nightly.snapshot($1::date) AS r",[day])).rows[0].r;
+     assert.deepEqual(rr,snap);
+     assert.equal((await recovered.query("SELECT count(*)::int AS n FROM dp.orders")).rows[0].n,2);
+     assert.equal((await recovered.query("SELECT state FROM dp.telegram_nightly_reports WHERE business_date=$1::date",[day])).rows[0].state,'uncertain');
+     await recovered.exec('SET ROLE opq_prod_telegram_callback_api');
+     await assert.rejects(recovered.query('SELECT * FROM dp.customers'),e=>e.code==='42501');
+     await recovered.exec('RESET ROLE');
+     console.log('PASS restoration of synthetic snapshot, 2 orders, exact cash 1050, report state and denial preserved; backup bytes',backup.size);
+   }finally{await recovered.close();}
+   console.log('PASS isolated Telegram DDL, pairing and revocation, exact cash, daily closing deduplication, uncertain result not retried, shop notice, group access, no messages.');
 
  }
 }finally{await db.close()}

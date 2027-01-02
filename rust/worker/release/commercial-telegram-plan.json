@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "mode": "offline-rehearsal-only",
+  "requires": "commercial-management-plan.json",
+  "migrations": [
+    {
+      "path": "rust/worker/hml/143_nightly_cash.sql",
+      "sha256": "8f85752141a5c85f521652faec4e7dda73fe84f216d03a8209b1867ede020dd0"
+    },
+    {
+      "path": "rust/worker/hml/144_telegram_order_receipts.sql",
+      "sha256": "14bb8a3f984265af93bb015108fcbce6ce4e818ff8d94c5343f1cbc6c8208d50"
+    },
+    {
+      "path": "rust/worker/hml/145_telegram_order_message.sql",
+      "sha256": "ce3d9eb675a434e73ddfbe4f7602e298241f5e2b7e2ef9d75f9fe62951505836"
+    },
+    {
+      "path": "rust/worker/hml/146_telegram_group_commands.sql",
+      "sha256": "15371e75f1b8cb8e56bd63644dee27f242bf49cdbf86821e48ddf1ed7c15bb4f"
+    },
+    {
+      "path": "rust/worker/hml/147_store_notice.sql",
+      "sha256": "597fc1899147afc0a18a02637e7aece6bb984699ddd19f4e436cdcca43f850cf"
+    },
+    {
+      "path": "rust/worker/hml/149_telegram_pairing.sql",
+      "sha256": "b2ef17b67ab4b919ecd90f5c46e11b934de5099bfada22c69b99da9140b26565"
+    },
+    {
+      "path": "rust/worker/hml/150_telegram_panel_read.sql",
+      "sha256": "e2314dabeef9d4a8f1c881e606fbb30677fcdc1865e0cdc53025945a4671267d"
+    },
+    {
+      "path": "rust/worker/hml/151_telegram_daily_summary.sql",
+      "sha256": "e1f5394de313cb93c628fe30f030378c0bf9a1c5f446462c846b38c727e2bf45"
+    },
+    {
+      "path": "rust/worker/hml/156_telegram_operator_guard.sql",
+      "sha256": "9fc7990cd8b4ec5599af1a57d12e6fd75dd366df9da9c78f1fc79e5b2f1ce7fe"
+    }
+  ],
+  "roles": {
+    "opq_prod_nightly_api": [
+      "xtl_nightly.claim()",
+      "xtl_nightly.finish(date,text,bigint)"
+    ],
+    "opq_prod_telegram_callback_api": [
+      "xtl_telegram.order_action(uuid,bigint,bigint,bigint,text)",
+      "xtl_telegram.order_message(uuid,bigint,bigint)"
+    ],
+    "opq_prod_telegram_group_api": [
+      "xtl_telegram.group_command(bigint,bigint,bigint,text,text,integer)"
+    ],
+    "opq_prod_store_notice_api": [
+      "xtl_notice.snapshot()",
+      "xtl_notice.claim(boolean,integer,bigint)",
+      "xtl_notice.finish(bigint,text,bigint)"
+    ],
+    "opq_prod_telegram_pair_api": [
+      "xtl_pair.status(text,text)",
+      "xtl_pair.begin_pair(text,text,text)",
+      "xtl_pair.redeem(text,text)",
+      "xtl_pair.revoke(text,text,boolean)"
+    ],
+    "opq_prod_telegram_panel_api": [
+      "xtl_tg_panel.view(bigint,bigint,bigint,bigint,text)",
+      "xtl_tg_panel.receipt(bigint,bigint)",
+      "xtl_tg_panel.daily(bigint,bigint,bigint,bigint)"
+    ]
+  },
+  "notifyGrants": [
+    "xtl_notify.finish_order_confirmed(uuid,bigint,bigint)",
+    "xtl_notify.order_message(uuid)"
+  ],
+  "expected": {
+    "addedDpTables": [
+      "xtl_order_telegram_receipts",
+      "xtl_store_notice_events",
+      "xtl_store_notice_state",
+      "xtl_telegram_group_commands",
+      "xtl_tg_panel_messages",
+      "xtl_tg_panel_updates"
+    ],
+    "addedXtlFunctions": 22
+  }
+}
