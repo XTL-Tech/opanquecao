@@ -195,10 +195,14 @@ globalThis.fetch=async req=>{
      return Response.json({ok:true,result:{message_id:20+Number(id[7]),chat:{id:body.chat_id}}})
    }
    if(id.startsWith('face640')) {
-     if(!body.text.includes('🧪 TESTE')||!body.text.includes('Aguardando confirmação pelo WhatsApp')||
-       !body.text.includes('Suco')||!body.text.includes('Teste')||
-       !body.reply_markup.inline_keyboard.flat().some(b=>typeof b.url==='string'&&b.url.startsWith('https://wa.me/55'))) return reject()
-     if(id.startsWith('face6402')) return Response.json({ok:true,result:{message_id:302,chat:{id:-1}}})
+     const digital=id.startsWith('face6404')||id.startsWith('face6407');
+     if(!body.text.includes('🧪 TESTE')||!body.text.includes('Suco')||!body.text.includes('Teste'))return reject()
+     if(digital){
+       if(!body.text.includes('COMER NO LOCAL')&&!body.text.includes('PRESENCIAL'))return reject()
+       if(body.text.includes('Aguardando confirmação pelo WhatsApp'))return reject()
+     }else if(!body.text.includes('Aguardando confirmação pelo WhatsApp')||
+       !body.reply_markup.inline_keyboard.flat().some(b=>typeof b.url==='string'&&b.url.startsWith('https://wa.me/55')))return reject()
+     if(id.startsWith('face6402')||id.startsWith('face6407')) return Response.json({ok:true,result:{message_id:300+Number(id[7]),chat:{id:-1}}})
      return Response.json({ok:true,result:{message_id:300+Number(id[7]),chat:{id:body.chat_id}}})
    }
    if(/Teste|51900000000|Sintética|example.test|latitude/.test(JSON.stringify(body))) return reject()
@@ -1389,9 +1393,21 @@ async function testCommercialParity(c,options){
     const delivered=await post(mf,delivery);assert.equal(delivered.status,201);assert.equal(delivered.data.deliveryFeeCents,1000);assert.equal((await row(delivery.requestId)).account_subject,null);
     const table=payload(4,{phone:"51900000000",fulfillment:{type:"table"}});
     assert.equal((await post(mf,table)).status,401);
+    const unrelated=await row("face6300-1111-4111-8111-111111111111");
     const comanda=await post(mf,table,cookie);assert.equal(comanda.status,201);assert.equal(comanda.data.digital,true);
+    assert.equal(comanda.data.telegramConfirmed,true);assert.equal(comanda.data.tracking,true);
+    assert.equal((await row(table.requestId)).state,"sent");assert.equal((await row(table.requestId)).attempts,1);
+    assert.deepEqual(await row("face6300-1111-4111-8111-111111111111"),unrelated);
+    assert.equal((await c.query("SELECT message_id::int AS id FROM dp.xtl_order_telegram_receipts WHERE request_id=$1",[table.requestId])).rows[0].id,304);
     assert.equal((await row(table.requestId)).status,"awaiting_acceptance");assert.ok((await row(table.requestId)).comanda_id);
-    assert.equal((await post(mf,table,cookie)).status,200);
+    const again=await post(mf,table,cookie);assert.equal(again.status,200);assert.equal(again.data.telegramConfirmed,true);assert.equal((await row(table.requestId)).attempts,1);
+    const uncertainTable=payload(7,{phone:"51900000000",fulfillment:{type:"table"}});
+    const unconfirmed=await post(mf,uncertainTable,cookie);assert.equal(unconfirmed.status,201);
+    assert.equal(unconfirmed.data.telegramConfirmed,false);assert.equal(unconfirmed.data.tracking,true);
+    assert.equal((await row(uncertainTable.requestId)).state,"uncertain");
+    const repeated=await post(mf,uncertainTable,cookie);assert.equal(repeated.status,200);assert.equal(repeated.data.telegramConfirmed,false);
+    assert.equal((await row(uncertainTable.requestId)).attempts,1);
+    assert.equal((await c.query("SELECT count(*)::int AS n FROM dp.xtl_order_telegram_receipts WHERE request_id=$1",[uncertainTable.requestId])).rows[0].n,0);
     const linked=payload(5,{phone:"51900000000",linkAccount:true});
     assert.equal((await post(mf,linked)).status,401);
     assert.equal((await post(mf,linked,cookie)).status,201);assert.equal((await row(linked.requestId)).account_subject,"alpha");
@@ -1402,7 +1418,7 @@ async function testCommercialParity(c,options){
     assert.equal(await move(11,"paused"),true);
     assert.equal((await post(mf,payload(6))).status,503);assert.equal(await row(payload(6).requestId),undefined);
     assert.equal(await move(12,"legacy"),true);
-    console.log("PASS observed commercial modes with database fence: preorder confirmed/uncertain, guest delivery, CPF comanda, optional account link without loyalty, no real provider");
+    console.log("PASS observed commercial modes with database fence: preorder confirmed/uncertain, guest delivery, exact CPF comanda notification/uncertainty/replay, optional account link without loyalty, no real provider");
   }finally{await blocked.dispose();await mf.dispose();}
 }
 async function testCompatibility(c, options, callbackURL, groupURL, noticeURL, consoleURL, pairingURL, panelReadURL, qaURL, qaCleanupURL, qaImageURL) {
@@ -2250,7 +2266,8 @@ for (const name of ["delivery", "checkout", "migrations"]) {
     await c.query(read("rust/worker/hml/155_telegram_qa_image_cleanup.sql"));
     await c.query(read("rust/worker/hml/156_telegram_operator_guard.sql"));
     await c.query("INSERT INTO dp.staff(user_id,email,role,active) VALUES('service:telegram-group','telegram-group@service.invalid','manager',true) ON CONFLICT DO NOTHING");
-    await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint),xtl_notify.order_message(uuid) TO xtl_notify_access");
+    await c.query(read("rust/worker/hml/157_exact_digital_notification.sql"));
+    await c.query("GRANT EXECUTE ON FUNCTION xtl_notify.finish_order_confirmed(uuid,bigint,bigint),xtl_notify.order_message(uuid),xtl_notify.claim_digital(uuid) TO xtl_notify_access");
     const callbackPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE telegram_callback_fixture LOGIN PASSWORD '"+callbackPass+"'; GRANT USAGE ON SCHEMA xtl_telegram TO telegram_callback_fixture; GRANT EXECUTE ON FUNCTION xtl_telegram.order_action(uuid,bigint,bigint,bigint,text),xtl_telegram.order_message(uuid,bigint,bigint) TO telegram_callback_fixture");
     const cbRestricted=await db(database,"telegram_callback_fixture",callbackPass);
@@ -2260,6 +2277,7 @@ for (const name of ["delivery", "checkout", "migrations"]) {
       assert.equal((await cbRestricted.query("SELECT xtl_telegram.order_message($1,$2,$3) AS r",[qa,-1001234567890,99])).rows[0].r,null);
       await assert.rejects(cbRestricted.query("SELECT xtl_notify.order_message($1)",[qa]),denied);
       await assert.rejects(cbRestricted.query("SELECT xtl_notify.finish_order_confirmed($1,$2,$3)",[qa,-1001234567890,99]),denied);
+      await assert.rejects(cbRestricted.query("SELECT * FROM xtl_notify.claim_digital($1)",[qa]),denied);
     } finally {await cbRestricted.end();}
     const groupPass=randomBytes(16).toString("hex");
     await c.query("CREATE ROLE telegram_group_fixture LOGIN PASSWORD '"+groupPass+"'; GRANT USAGE ON SCHEMA xtl_telegram TO telegram_group_fixture; GRANT EXECUTE ON FUNCTION xtl_telegram.group_command(bigint,bigint,bigint,text,text,integer) TO telegram_group_fixture");

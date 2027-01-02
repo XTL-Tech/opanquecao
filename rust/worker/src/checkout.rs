@@ -362,7 +362,7 @@ async fn submit(mut req: Request, env: &Env) -> Result<Registration, Failure> {
         .map_err(|_| Failure::Unavailable)?;
     let policy = super::order_config::compat_policy(env);
     let plan = CheckoutPlan::select(policy, &raw.fulfillment, raw.link_account)?;
-    if plan.needs_exact_notification() && !super::telegram::preorder_available(env).await {
+    if (plan.needs_exact_notification() || super::release_policy::commercial_parity_rehearsal(env)) && !super::telegram::preorder_available(env).await {
         return Err(Failure::Unavailable);
     }
     fulfillment_for_mode(&raw.fulfillment, &areas, plan.mode)
@@ -400,6 +400,12 @@ pub(super) async fn response(req: Request, env: &Env) -> worker::Result<Response
                 if order.plan.needs_exact_notification() && !order.replayed && order.notification == "pending" {
                     if let Ok(result) = super::telegram::process_preorder(env, &order.request_id).await {
                         order.notification = result;
+                    }
+                }
+                if !order.plan.needs_exact_notification() && super::release_policy::commercial_parity_rehearsal(env)
+                    && !order.replayed && order.notification=="pending" {
+                    if let Ok(result)=super::telegram::process_digital_exact(env,&order.request_id).await {
+                        order.notification=result;
                     }
                 }
                 let status = order.plan.receipt_status(&order.notification, order.replayed);

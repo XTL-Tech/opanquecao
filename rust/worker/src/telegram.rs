@@ -135,13 +135,29 @@ pub(super) async fn preorder_available(env:&Env)->bool{
 
 /// A pre-order may report successful submission only for its own confirmed
 /// notification. The ordinary digital notification worker cannot claim it.
-pub(super) async fn process_preorder(env: &Env, id: &str) -> worker::Result<String> {
-    let fail = |_| worker::Error::RustError("Preorder notification unavailable".into());
+pub(super) async fn process_preorder(env:&Env,id:&str)->worker::Result<String>{
+    process_exact(env,id,true).await
+}
+
+pub(super) async fn process_digital_exact(env:&Env,id:&str)->worker::Result<String>{
+    // Only the disposable commercial rehearsal has qualified this route.
+    if !super::release_policy::commercial_parity_rehearsal(env) {
+        return Err(worker::Error::RustError("Digital notification disabled".into()));
+    }
+    process_exact(env,id,false).await
+}
+
+async fn process_exact(env: &Env, id: &str, preorder:bool) -> worker::Result<String> {
+    let fail = |_| worker::Error::RustError("Exact notification unavailable".into());
     let target = Target::configured(env)
         .ok_or_else(|| worker::Error::RustError("Notification disabled".into()))?;
     let mut db = postgres::connect(env,"XTL_NOTIFY_DATABASE_URL").await?;
     let fence=super::release_policy::notification_fence(env);
-    let sql="SELECT request_id::text,ref_code,items,fulfillment->>'type',subtotal_cents,delivery_fee_cents FROM xtl_notify.claim_preorder($1::text::uuid)";
+    let sql=if preorder{
+        "SELECT request_id::text,ref_code,items,fulfillment->>'type',subtotal_cents,delivery_fee_cents FROM xtl_notify.claim_preorder($1::text::uuid)"
+    }else{
+        "SELECT request_id::text,ref_code,items,fulfillment->>'type',subtotal_cents,delivery_fee_cents FROM xtl_notify.claim_digital($1::text::uuid)"
+    };
     // Commit the claim BEFORE making the provider call, never roll it back
     // to pending after an ambiguous send. A second fenced transaction records
     // the provider receipt; loss of authority leaves a claimed item for review.
@@ -160,8 +176,10 @@ pub(super) async fn process_preorder(env: &Env, id: &str) -> worker::Result<Stri
         payload(target.chat, &claimed, row.try_get(1).map_err(fail)?, &row.try_get(2).map_err(fail)?,
                        row.try_get(3).map_err(fail)?, row.try_get(4).map_err(fail)?, row.try_get(5).map_err(fail)?)
         .and_then(|mut value| {
-            let text=value["text"].as_str()?;
-            value["text"]=json!(format!("Pré-pedido WhatsApp · aguardando cliente\n{text}"));
+            if preorder {
+                let text=value["text"].as_str()?;
+                value["text"]=json!(format!("Pré-pedido WhatsApp · aguardando cliente\n{text}"));
+            }
             Some(value)
         })
     };

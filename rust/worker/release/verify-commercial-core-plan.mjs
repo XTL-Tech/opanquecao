@@ -58,7 +58,7 @@ console.log('PASS management plan: ordered definitions, 24 distinct execute role
 export const telegram=JSON.parse(fs.readFileSync(new URL('./commercial-telegram-plan.json',import.meta.url),'utf8'));
 assert.equal(telegram.version,1);assert.equal(telegram.mode,'offline-rehearsal-only');
 assert.equal(telegram.requires,'commercial-management-plan.json');
-assert.deepEqual(telegram.migrations.map(x=>Number(path.basename(x.path).slice(0,3))),[143,144,145,146,147,149,150,151,156]);
+assert.deepEqual(telegram.migrations.map(x=>Number(path.basename(x.path).slice(0,3))),[143,144,145,146,147,149,150,151,156,157]);
 for(const entry of telegram.migrations){
  assert.match(entry.path,/^rust\/worker\/hml\/1[45][0-9]_[a-z_]+\.sql$/);
  const f=path.join(root,entry.path);assert.ok(fs.lstatSync(f).isFile());assert.equal(createHash('sha256').update(fs.readFileSync(f)).digest('hex'),entry.sha256,entry.path);
@@ -71,6 +71,6 @@ assert.deepEqual(telegram.roles,{
  opq_prod_telegram_pair_api:['xtl_pair.status(text,text)','xtl_pair.begin_pair(text,text,text)','xtl_pair.redeem(text,text)','xtl_pair.revoke(text,text,boolean)'],
  opq_prod_telegram_panel_api:['xtl_tg_panel.view(bigint,bigint,bigint,bigint,text)','xtl_tg_panel.receipt(bigint,bigint)','xtl_tg_panel.daily(bigint,bigint,bigint,bigint)']
 });
-assert.deepEqual(telegram.notifyGrants,['xtl_notify.finish_order_confirmed(uuid,bigint,bigint)','xtl_notify.order_message(uuid)']);
-assert.deepEqual(telegram.expected,{addedDpTables:['xtl_order_telegram_receipts','xtl_store_notice_events','xtl_store_notice_state','xtl_telegram_group_commands','xtl_tg_panel_messages','xtl_tg_panel_updates'],addedXtlFunctions:22});
-console.log('PASS Telegram plan: nine ordered definitions, six distinct service roles, no live bot or deployment.');
+assert.deepEqual(telegram.notifyGrants,['xtl_notify.finish_order_confirmed(uuid,bigint,bigint)','xtl_notify.order_message(uuid)','xtl_notify.claim_digital(uuid)']);
+assert.deepEqual(telegram.expected,{addedDpTables:['xtl_order_telegram_receipts','xtl_store_notice_events','xtl_store_notice_state','xtl_telegram_group_commands','xtl_tg_panel_messages','xtl_tg_panel_updates'],addedXtlFunctions:23});
+console.log('PASS Telegram plan: ten ordered definitions, six distinct service roles, no live bot or deployment.');

@@ -38,6 +38,10 @@
     {
       "path": "rust/worker/hml/156_telegram_operator_guard.sql",
       "sha256": "9fc7990cd8b4ec5599af1a57d12e6fd75dd366df9da9c78f1fc79e5b2f1ce7fe"
+    },
+    {
+      "path": "rust/worker/hml/157_exact_digital_notification.sql",
+      "sha256": "9eeac5ddcf35f61a2f7c2d67327c809d30477618da54c677faa7f58b4b89289e"
     }
   ],
   "roles": {
@@ -71,7 +75,8 @@
   },
   "notifyGrants": [
     "xtl_notify.finish_order_confirmed(uuid,bigint,bigint)",
-    "xtl_notify.order_message(uuid)"
+    "xtl_notify.order_message(uuid)",
+    "xtl_notify.claim_digital(uuid)"
   ],
   "expected": {
     "addedDpTables": [
@@ -82,6 +87,6 @@
       "xtl_tg_panel_messages",
       "xtl_tg_panel_updates"
     ],
-    "addedXtlFunctions": 22
+    "addedXtlFunctions": 23
   }
 }

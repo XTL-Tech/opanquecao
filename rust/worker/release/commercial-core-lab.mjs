@@ -187,10 +187,22 @@ try{
    await as('opq_prod_telegram_callback_api',async()=>{await assert.rejects(query("SELECT xtl_nightly.claim()"),e=>e.code==='42501')});
    await as('opq_prod_nightly_api',async()=>{await assert.rejects(query("SELECT xtl_nightly.claim_at(now())"),e=>e.code==='42501')});
    await as('opq_prod_telegram_group_api',async()=>{await assert.rejects(query("SELECT xtl_telegram.order_action(NULL,NULL,NULL,NULL,NULL)"),e=>e.code==='42501')});
-   const botFunctions=await query("SELECT n.nspname AS schema,p.proname AS name,oidvectortypes(p.proargtypes) AS args FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('xtl_nightly','xtl_notice','xtl_pair','xtl_telegram','xtl_tg_panel') OR (n.nspname='xtl_notify' AND p.proname IN ('finish_order_confirmed','order_message')) ORDER BY 1,2");
+   const botFunctions=await query("SELECT n.nspname AS schema,p.proname AS name,oidvectortypes(p.proargtypes) AS args FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('xtl_nightly','xtl_notice','xtl_pair','xtl_telegram','xtl_tg_panel') OR (n.nspname='xtl_notify' AND p.proname IN ('finish_order_confirmed','order_message','claim_digital')) ORDER BY 1,2");
    assert.equal(botFunctions.rows.length,telegram.expected.addedXtlFunctions);
    assert.deepEqual((await query("SELECT tablename FROM pg_tables WHERE schemaname='dp' AND tablename LIKE 'xtl_%' AND tablename<>'xtl_order_outbox' ORDER BY 1")).rows.map(r=>r.tablename),telegram.expected.addedDpTables);
    assert.equal((await check("SELECT count(*)::int AS n FROM pg_proc p JOIN pg_namespace n ON p.pronamespace=n.oid WHERE n.nspname LIKE 'xtl_%' AND has_function_privilege('public',p.oid,'EXECUTE')")).n,0);
+   await as('opq_prod_checkout_api',async()=>{
+     await query("INSERT INTO dp.xtl_order_outbox(request_id,event_type) VALUES($1,'order_registered')",[tableId]);
+     await assert.rejects(query("SELECT * FROM xtl_notify.claim_digital($1)",[tableId]),e=>e.code==='42501');
+   });
+   await as('opq_prod_notify_api',async()=>{
+     assert.equal((await query("SELECT * FROM xtl_notify.claim_digital($1)",[requestId])).rows.length,0);
+     const result=(await query("SELECT request_id::text AS id FROM xtl_notify.claim_digital($1)",[tableId])).rows;
+     assert.deepEqual(result,[{id:tableId}]);
+     assert.equal((await query("SELECT * FROM xtl_notify.claim_digital($1)",[tableId])).rows.length,0);
+     assert.equal((await check("SELECT xtl_notify.finish_order($1,'uncertain') AS ok",[tableId])).ok,true);
+     assert.equal((await query("SELECT * FROM xtl_notify.claim_digital($1)",[tableId])).rows.length,0);
+   });
    const pairHash='b'.repeat(64);
    assert.equal((await check("SELECT xtl_pair.begin_pair('invalid','fixture@example.test',$1) AS ok",[pairHash])).ok,false);
    assert.equal((await check("SELECT xtl_pair.begin_pair('fixture','fixture@example.test',$1) AS ok",[pairHash])).ok,true);
